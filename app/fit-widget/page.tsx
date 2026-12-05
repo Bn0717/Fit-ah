@@ -17,9 +17,12 @@ import { jeansState, type PantsData } from '../fit-lab/jeansFit';
 import { layerShirtOverPants, suggestTop, type GridMeta } from '../fit-lab/engine';
 
 const ROOT = '/models/fitlab/widget';
-type Info = { name: string; brand: string; sizes: string[]; body?: string; meta?: string; women?: boolean; kind?: 'top' | 'pants'; intended_fit?: string | null };
+type Info = { name: string; brand: string; sizes: string[]; body?: string; meta?: string; women?: boolean; kind?: 'top' | 'pants'; intended_fit?: string | null;
+  body_size?: Record<string, { chest?: [number, number] }> | null };
 // a top's simulated numbers on each grid body (blender/build_shirt_meta.py, via scripts/fitlab/widget_product.mjs --top)
-type TopNums = { chest_cm: number; length_cm: number; shoulder_cm: number; hem_cm: number; stretch_p95: number };
+// pose 'apose': this size was simulated with the arms out (a snug sleeve cannot follow the arm down), so it is drawn
+// on the arms-out body, <body dir>_apose (blender/armsdown_apose_pairs.py)
+type TopNums = { chest_cm: number; length_cm: number; shoulder_cm: number; hem_cm: number; stretch_p95: number; pose?: 'apose' };
 type TopFit = { chart: { chest: number; length: number; shoulder: number } | null; bodies: Record<string, TopNums> };
 const PRODUCTS: Record<string, Info> = {
   xin: { name: '"Xin" Denim Biker Pants', brand: 'TNT CO', sizes: ['M', 'L', 'XL', '2XL'] },
@@ -203,12 +206,16 @@ export default function FitWidget() {
   }, [meta, pants, pick, belt, waist, hip, info]);
 
   // a top: chest room on this body -> the fit tier (engine.ts fitTier, the same words as the fitting room); suggested =
-  // the smallest size that reaches the fit the brand designed it for (intended_fit, e.g. "Regular": not "between slim
-  // and regular") and is not stretched; shown with the next size up
+  // the brand's size for this chest (its body size chart, info.body_size), or the next size up if that one is stretched
+  // on this body; with no chart, the smallest size that reaches the fit the brand designed it for (intended_fit) and is
+  // not stretched (engine.ts suggestTop); shown with the next size up
   const topRows = useMemo(() => {
     if (!isTop || !tops || !pick || !info) return [];
     const nums = info.sizes.map(z => tops[z]?.bodies[pick.key] ?? null);
-    const sg = suggestTop(nums, pick.body.chest, info.intended_fit ?? 'Regular');
+    // the chart is a men's / unisex chest chart: a woman's bust is not a men's chest (it sent a 150 cm woman, bust 88,
+    // from XS to M), so women's widgets keep the simulation rule until the brand gives a women's chart
+    const ranges = info.body_size && !women ? info.sizes.map(z => info.body_size?.[z]?.chest ?? null) : null;
+    const sg = suggestTop(nums, pick.body.chest, info.intended_fit ?? 'Regular', ranges);
     const all = info.sizes.map((z, k) => {
       const r = sg.rows[k];
       return r ? { z, n: nums[k], ease: r.ease, label: r.label, color: r.color, tight: r.tight, tooSmall: r.tooSmall } : { z, n: null, ease: 0, label: '', color: '', tight: false, tooSmall: false };
@@ -217,7 +224,7 @@ export default function FitWidget() {
     if (i < 0) return all.slice(0, 2).map(r => ({ ...r, yours: false }));
     const j = i + 1 < all.length ? i + 1 : i - 1;
     return [{ ...all[i], yours: true }, ...(j >= 0 ? [{ ...all[j], yours: false }] : [])].sort((a, b) => info.sizes.indexOf(a.z) - info.sizes.indexOf(b.z));
-  }, [isTop, tops, pick, info]);
+  }, [isTop, tops, pick, info, women]);
 
   if (off || !product || !info) return null;
   const mode = belt || !hasDrop ? 'belt' : 'drop', bodyDir = info.body ?? 'body', bustWord = women ? 'Bust' : 'Chest';
@@ -241,7 +248,7 @@ export default function FitWidget() {
           <section key={z} className="space-y-1">
             <div className="flex items-baseline gap-2"><span className="font-semibold">{z}</span>{yours && <span className="text-xs rounded-full px-2" style={{ background: '#1c1917', color: '#fff' }}>suggested</span>}</div>
             {!n || !pick || tooSmall ? <div className="w-full flex items-center justify-center p-3 text-center text-sm" style={{ aspectRatio: '3 / 4', background: '#f4efe7', borderRadius: 16, color: '#b91c1c' }}>{n && tooSmall ? 'Too small to put on' : 'Not simulated for this body yet'}</div>
-              : <View garment={`${ROOT}/${product}/${z}`} top bodyKey={pick.key} centre={meta!.centre} bodyDir={bodyDir} heightM={pick.body.height / 100} />}
+              : <View garment={`${ROOT}/${product}/${z}`} top bodyKey={pick.key} centre={meta!.centre} bodyDir={n.pose === 'apose' ? `${bodyDir}_apose` : bodyDir} heightM={pick.body.height / 100} />}
             {n && <div className="text-xs space-y-0.5">
               <div className="font-semibold" style={{ color }}>{label}</div>
               <div>{bustWord}: {ease >= 0 ? `${ease.toFixed(0)} cm of room` : `${(-ease).toFixed(0)} cm too small`}</div>

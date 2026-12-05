@@ -62,3 +62,26 @@ test('an oversized brand: the oversized tier is reachable, so a small body is no
   assert.equal(r.index, 1);
 });
 
+
+// Uniqlo's men's / unisex body chart (chest ranges, cm)
+const UQ = [[78, 84], [80, 88], [88, 96], [96, 104], [104, 112], [112, 120], [120, 128], [128, 136]];
+
+test("with the brand's body chart: the brand's size, not the size that measures oversized", () => {
+  // AIRism Oversized on 175/101 (5 Dec 2026): L = 16 % room; the tier rule went to XXL (32 cm). Uniqlo: L (96-104).
+  const r = suggestTop(rows(100.7, 105.4, 111.5, 117.4, 125.1, 133.4, 141, 149), 101, 'Oversized', UQ);
+  assert.equal(r.index, 3);
+});
+
+test("with the brand's body chart: a size that is tight on this body steps up", () => {
+  const r = suggestTop(rows(95, { chest_cm: 110, stretch_p95: 14 }, 118), 100, 'Regular', [[88, 96], [96, 104], [104, 112]]);
+  assert.equal(r.index, 2);
+});
+
+test('brandSize: two ranges -> nearer middle (tie goes up); outside every range -> nearest end; gaps ignored', async () => {
+  const { brandSize } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`);
+  assert.equal(brandSize(UQ, 82), 0);                       // XS 78-84 (middle 81) and S 80-88 (84)
+  assert.equal(brandSize(UQ, 96), 3);                       // M 88-96 and L 96-104, equally near: up
+  assert.equal(brandSize(UQ, 70), 0);
+  assert.equal(brandSize(UQ, 150), 7);
+  assert.equal(brandSize([null, [88, 96], null], 90), 1);
+});

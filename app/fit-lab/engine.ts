@@ -550,7 +550,23 @@ export function fitTier(easeCm: number, bodyCm: number, droppedShoulder = true) 
 // A size whose knit would have to stretch past what knit can (about 25 %) does not go on: not drawn, said in words
 // (the same limit as the fitting room's SHIRT_STRETCH_MAX).
 export const KNIT_STRETCH_MAX = 25;
-export function suggestTop(rows: ({ chest_cm: number; stretch_p95: number } | null)[], bodyChest: number, intended = 'Regular') {
+// The brand's own body size chart, when published (bodyRanges[i] = the chest range size i is made for, null = not given):
+// the suggestion starts at the brand's size for this chest, the size the merchant stands behind and the one a shopper
+// following the brand's advice buys (5 Dec 2026: the tier rule sent a 101 cm chest to AIRism Oversized XXL, 32 cm of
+// room, where Uniqlo says L: an oversized cut is oversized at its normal size). The simulation is the safety net: if
+// that size is tight or too small on this body, the next size up that is not. Chest in two ranges: the one whose middle
+// is nearer (a tie goes up); outside every range: the nearest end.
+export function brandSize(bodyRanges: ([number, number] | null)[], chest: number) {
+  let best = -1, d = Infinity;
+  bodyRanges.forEach((r, i) => {
+    if (!r) return;
+    const inside = chest >= r[0] && chest <= r[1], dd = inside ? Math.abs(chest - (r[0] + r[1]) / 2) - 1e6 : Math.min(Math.abs(chest - r[0]), Math.abs(chest - r[1]));
+    if (dd <= d) { best = i; d = dd; }
+  });
+  return best;
+}
+export function suggestTop(rows: ({ chest_cm: number; stretch_p95: number } | null)[], bodyChest: number, intended = 'Regular',
+                           bodyRanges?: ([number, number] | null)[] | null) {
   const out = rows.map(n => {
     if (!n) return null;
     const ease = n.chest_cm - bodyChest, t = fitTier(ease, bodyChest, intended === 'Oversized'), tight = ease < 0 || n.stretch_p95 >= 10;
@@ -564,7 +580,8 @@ export function suggestTop(rows: ({ chest_cm: number; stretch_p95: number } | nu
     const k = TIERS.findIndex(t => t.name === r.tier);
     return k > want || (k === want && !r.label.startsWith(`Between ${TIERS[want - 1].name}`));
   };
-  let i = out.findIndex(r => !!r && !r.tight && reaches(r));
+  const b = bodyRanges ? brandSize(bodyRanges, bodyChest) : -1;
+  let i = b >= 0 ? out.findIndex((r, k) => k >= b && !!r && !r.tight) : out.findIndex(r => !!r && !r.tight && reaches(r));
   // none reaches it: every wearable size is tighter than intended (a looser one would count as reaching it), so the
   // roomiest of them is the closest to the intended fit
   if (i < 0) i = out.map(r => !!r && !r.tight).lastIndexOf(true);
