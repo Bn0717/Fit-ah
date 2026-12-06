@@ -212,9 +212,9 @@ export default function FitWidget() {
   const topRows = useMemo(() => {
     if (!isTop || !tops || !pick || !info) return [];
     const nums = info.sizes.map(z => tops[z]?.bodies[pick.key] ?? null);
-    // the chart is a men's / unisex chest chart: a woman's bust is not a men's chest (it sent a 150 cm woman, bust 88,
-    // from XS to M), so women's widgets keep the simulation rule until the brand gives a women's chart
-    const ranges = info.body_size && !women ? info.sizes.map(z => info.body_size?.[z]?.chest ?? null) : null;
+    // women too, bust read on the brand's chart: these Uniqlo tees are unisex and "follow men's sizing"; women's reviews
+    // (6 Dec 2026: 171 cm / 60 kg -> S, 175 / 63 -> M, ~157 -> S) match the chart, the simulation rule was 1-2 sizes big
+    const ranges = info.body_size ? info.sizes.map(z => info.body_size?.[z]?.chest ?? null) : null;
     const sg = suggestTop(nums, pick.body.chest, info.intended_fit ?? 'Regular', ranges);
     const all = info.sizes.map((z, k) => {
       const r = sg.rows[k];
@@ -222,9 +222,10 @@ export default function FitWidget() {
     });
     const i = sg.index;
     if (i < 0) return all.slice(0, 2).map(r => ({ ...r, yours: false }));
-    const j = i + 1 < all.length ? i + 1 : i - 1;
+    // beside it: the brand's other size when the chest is between two (e.g. bust 88 = S or M), else the next size up
+    const j = sg.alt >= 0 ? sg.alt : i + 1 < all.length ? i + 1 : i - 1;
     return [{ ...all[i], yours: true }, ...(j >= 0 ? [{ ...all[j], yours: false }] : [])].sort((a, b) => info.sizes.indexOf(a.z) - info.sizes.indexOf(b.z));
-  }, [isTop, tops, pick, info, women]);
+  }, [isTop, tops, pick, info]);
 
   if (off || !product || !info) return null;
   const mode = belt || !hasDrop ? 'belt' : 'drop', bodyDir = info.body ?? 'body', bustWord = women ? 'Bust' : 'Chest';

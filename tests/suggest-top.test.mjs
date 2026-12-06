@@ -85,3 +85,14 @@ test('brandSize: two ranges -> nearer middle (tie goes up); outside every range 
   assert.equal(brandSize(UQ, 150), 7);
   assert.equal(brandSize([null, [88, 96], null], 90), 1);
 });
+
+test("between two of the brand's sizes: the other one is offered beside the suggestion", () => {
+  // bust 88 = top of S (80-88) and bottom of M (88-96): M suggested (a tie goes up), S beside it
+  const r = suggestTop(rows(98, 104, 108, 114), 88, 'Regular', UQ.slice(0, 4));
+  assert.equal(r.index, 2);
+  assert.equal(r.alt, 1);
+  // inside one range only: no other size
+  assert.equal(suggestTop(rows(98, 104, 108, 114), 92, 'Regular', UQ.slice(0, 4)).alt, -1);
+  // without a chart: none
+  assert.equal(suggestTop(rows(98, 104, 108), 88).alt, -1);
+});

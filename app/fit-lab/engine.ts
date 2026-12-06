@@ -585,7 +585,9 @@ export function suggestTop(rows: ({ chest_cm: number; stretch_p95: number } | nu
   // none reaches it: every wearable size is tighter than intended (a looser one would count as reaching it), so the
   // roomiest of them is the closest to the intended fit
   if (i < 0) i = out.map(r => !!r && !r.tight).lastIndexOf(true);
-  return { index: i, rows: out };
+  // between two of the brand's sizes (the chest is in both ranges): the other one, to show beside the suggestion
+  const alt = b >= 0 && i === b ? bodyRanges!.findIndex((r, k) => k !== b && !!r && bodyChest >= r[0] && bodyChest <= r[1] && !!out[k] && !out[k]!.tooSmall) : -1;
+  return { index: i, rows: out, alt };
 }
 
 // Estimated fit, not contact pressure. These legacy strain bands are display heuristics,
