@@ -14,7 +14,7 @@
 //    no code change (16 Nov 2026, women's bodies).
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { jeansState, type PantsData } from '../fit-lab/jeansFit';
-import { layerShirtOverPants, suggestTop, type GridMeta } from '../fit-lab/engine';
+import { layerShirtOverPants, lengthWords, suggestTop, type GridMeta } from '../fit-lab/engine';
 
 const ROOT = '/models/fitlab/widget';
 type Info = { name: string; brand: string; sizes: string[]; body?: string; meta?: string; women?: boolean; kind?: 'top' | 'pants'; intended_fit?: string | null;
@@ -22,7 +22,8 @@ type Info = { name: string; brand: string; sizes: string[]; body?: string; meta?
 // a top's simulated numbers on each grid body (blender/build_shirt_meta.py, via scripts/fitlab/widget_product.mjs --top)
 // pose 'apose': this size was simulated with the arms out (a snug sleeve cannot follow the arm down), so it is drawn
 // on the arms-out body, <body dir>_apose (blender/armsdown_apose_pairs.py)
-type TopNums = { chest_cm: number; length_cm: number; shoulder_cm: number; hem_cm: number; stretch_p95: number; pose?: 'apose' };
+type TopNums = { chest_cm: number; length_cm: number; shoulder_cm: number; hem_cm: number; stretch_p95: number; pose?: 'apose';
+  hem_front_cm?: number; crotch_cm?: number };
 type TopFit = { chart: { chest: number; length: number; shoulder: number } | null; bodies: Record<string, TopNums> };
 const PRODUCTS: Record<string, Info> = {
   xin: { name: '"Xin" Denim Biker Pants', brand: 'TNT CO', sizes: ['M', 'L', 'XL', '2XL'] },
@@ -253,7 +254,7 @@ export default function FitWidget() {
             {n && <div className="text-xs space-y-0.5">
               <div className="font-semibold" style={{ color }}>{label}</div>
               <div>{bustWord}: {ease >= 0 ? `${ease.toFixed(0)} cm of room` : `${(-ease).toFixed(0)} cm too small`}</div>
-              <div>Length: {n.length_cm.toFixed(0)} cm</div>
+              <div>Length: {n.hem_front_cm != null && n.crotch_cm != null && pick ? `${lengthWords(n.hem_front_cm, n.crotch_cm, pick.body.height)} (${n.length_cm.toFixed(0)} cm)` : `${n.length_cm.toFixed(0)} cm`}</div>
             </div>}
           </section>
         ))}

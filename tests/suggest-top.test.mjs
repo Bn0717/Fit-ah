@@ -96,3 +96,12 @@ test("between two of the brand's sizes: the other one is offered beside the sugg
   // without a chart: none
   assert.equal(suggestTop(rows(98, 104, 108), 88).alt, -1);
 });
+
+test('lengthWords: where the hem ends, scaled to the height', async () => {
+  const { lengthWords } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`);
+  assert.equal(lengthWords(84.8, 83.2, 175), 'Covers the seat');                  // men's M on 175 / 101
+  assert.equal(lengthWords(90.3, 83.2, 175), 'Ends at the hips');                 // XS on the same body
+  assert.equal(lengthWords(55, 70.5, 150), 'Very long: reaches mid-thigh, like a short dress');  // XL, 150 cm, bust 106
+  assert.equal(lengthWords(65.6, 75.6, 160), 'Long: reaches the top of the thighs');
+  assert.equal(lengthWords(95, 70, 150), 'Cropped: ends above the hips');
+});

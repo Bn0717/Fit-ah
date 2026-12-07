@@ -927,3 +927,16 @@ export function loadPacked(THREE: any, loader: any, url: string, onLoad: (g: any
     loader.parse(buf, url.replace(/[^/]*$/, ''), (gltf: any) => { unpackGltf(THREE, gltf); onLoad(gltf); }, (e: unknown) => onError?.(e));
   })().catch(e => onError?.(e));
 }
+
+// Where a top ends on this body, in words a shopper can picture (shop widget, 6 Dec 2026): from the front-centre hem
+// (a full bust lifts the front) against the body's own crotch height, as a share of the height so that 10 cm means
+// more on a 150 cm woman than on a 190 cm man. Unisex tees are graded for men (more chest = more length), so a petite
+// full-busted woman sized by her bust can get a tee that reaches mid-thigh: she should know before she buys.
+export function lengthWords(hemFrontCm: number, crotchCm: number, heightCm: number) {
+  const d = (hemFrontCm - crotchCm) / heightCm * 100;
+  if (d >= 9) return 'Cropped: ends above the hips';
+  if (d >= 4) return 'Ends at the hips';
+  if (d >= -2) return 'Covers the seat';
+  if (d >= -7) return 'Long: reaches the top of the thighs';
+  return 'Very long: reaches mid-thigh, like a short dress';
+}
