@@ -143,6 +143,26 @@ export function gridWeights(meta: GridMeta, h: number, c: number): Record<string
   return w;
 }
 
+// Arms-down tops (Dec 2026, app/fit-lab/armsPose.ts): a product with arms 'down' is drawn arms-down, unless a body this
+// blend uses kept its arms-out result for that size ("pose": "apose": a snug sleeve tears arms-down); then the whole size
+// is drawn from the all-arms-out export on the arms-out body. Never both poses at once. null: an arms-out-only product.
+export type ArmsPose = 'down' | 'apose' | null;
+
+/** The pose a top's size is drawn in for a body of this height / chest (null: an arms-out-only product). */
+export function shirtPose(product: ShirtProduct | null | undefined, meta: GridMeta | null | undefined,
+  size: string, height: number, chest: number): ArmsPose {
+  if (product?.arms !== 'down' || !meta) return null;
+  const pairs = product.shirt?.[size] ?? {};
+  const snugHere = Object.keys(gridWeights(meta, height, chest)).some(k => pairs[k]?.pose === 'apose');
+  return snugHere && product.apose_grid ? 'apose' : 'down';
+}
+
+/** The folder of the shirt_<size>.glb to load for that pose (undefined: the caller's default, the Gon tee). */
+export function shirtGrid(product: ShirtProduct | null | undefined, pose: ArmsPose): string | undefined {
+  if (!product) return undefined;
+  return pose === 'apose' && product.apose_grid ? product.apose_grid : `${product.dir}/grid`;
+}
+
 export const blend = (w: Record<string, number>, f: (k: string) => number) =>
   Object.entries(w).reduce((s, [k, v]) => s + v * f(k), 0);
 export const clamp = (x: number, a: number, b: number) => Math.min(Math.max(x, a), b);
@@ -445,13 +465,14 @@ export function shirtShapeOk(meta: GridMeta, h: number, c: number) {
 export interface ShirtProduct {
   id: string; name: string; brand: string; kind: 'top'; dir: string; sizes: string[];
   chart: Record<string, { chest: number; shoulder: number; length: number; sleeve: number }>;
-  shirt: Record<string, Record<string, ShirtNums>>;
+  shirt: Record<string, Record<string, ShirtNums & { pose?: 'apose' }>>;   // pose: kept its arms-out result (armsPose.ts)
   shirt_var_grid?: Record<string, Record<string, Partial<Record<Variant, ShirtNums>>>>;
   intended_fit?: 'Regular' | 'Oversized' | 'Slim' | null; fabric?: string;
   body_size?: Record<string, { chest?: number[]; waist?: number[] }> | null;   // brand's body size chart (cm ranges)
   colours?: { hex: string; name: string; code?: string; card?: string }[];   // the brand's colours (plain fabrics: recoloured); card = that colour's flat photo on white
   base_hex?: string | null;                                   // the colour of the simulated texture
   simulated?: Record<string, string[]>;           // per size: the grid bodies it was simulated on
+  arms?: 'down'; apose_grid?: string;             // re-simulated arms-down; the all-arms-out export (app/fit-lab/armsPose.ts)
 }
 // The body grid (meta.json) with a shirt product's numbers in place of the TNT tee's, so every fit function
 // (fitNumbers, shirtShapeOk, ...) works for that shirt unchanged.

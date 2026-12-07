@@ -15,6 +15,7 @@ import { xinWalkAssets } from './xinAssets';
 import { BODY_GRID_DIR, BODY_WALK_DIR, GON, XIN } from './paths';
 import { applySkinTone, realisticSkin, type SkinToneId } from './skinTone';
 import { hideCoveredFeet } from './bodyCover';
+import { setBodyPose } from './armsPose';
 import { applyTopColour, loadPantsColour } from './ColourSwatches';
 
 
@@ -36,11 +37,12 @@ export interface FitViewerProps {
   background?: string; className?: string; style?: React.CSSProperties;
   skinTone?: SkinToneId | null;               // Monk Skin Tone Scale id; null = the model's own skin
   shirtDir?: string;                          // a shirt product's grid folder (default: the TNT Gon tee)
+  armsDown?: boolean;                         // that grid is arms-down: draw it on the arms-down body (armsPose.ts)
   shirtColour?: { product: ShirtProduct; hex: string | null } | null;   // a shirt product's chosen colour
 }
 
 export default function FitViewer({ meta, height, chest, shoulder, waist, size, mode, walking, photos, showShirt = true,
-  belly = 0, jeans = null, onWalking, onWalkStatus, background = C.cream, className, style, skinTone = null, shirtDir = GON.grid, shirtColour = null }: FitViewerProps) {
+  belly = 0, jeans = null, onWalking, onWalkStatus, background = C.cream, className, style, skinTone = null, shirtDir = GON.grid, shirtColour = null, armsDown = false }: FitViewerProps) {
   const jOn = !!jeans && !jeans.hidden;
   const canvasRef = useRef<HTMLCanvasElement>(null);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -106,7 +108,7 @@ export default function FitViewer({ meta, height, chest, shoulder, waist, size, 
       const S = sceneRef.current;
       // gen: which scene this is; a shirt / jeans download that finishes for an older scene is dropped (it would
       // otherwise land in this scene untracked: never recoloured, shaped or hidden)
-      Object.assign(S, { THREE, scene, loader, gen: (S.gen ?? 0) + 1, bodyMeshes: [], shirts: {} as Record<string, unknown>, jeans: {} as Record<string, unknown> });
+      Object.assign(S, { THREE, scene, loader, gen: (S.gen ?? 0) + 1, bodyMeshes: [], bodySets: {}, bodyRoot: null, shirts: {} as Record<string, unknown>, jeans: {} as Record<string, unknown> });
       loader.load(`${BODY_GRID_DIR}/body.glb`,
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         (g: any) => {
@@ -167,6 +169,11 @@ export default function FitViewer({ meta, height, chest, shoulder, waist, size, 
     return () => { cancelled = true; cleanup(); };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [meta?.body]);   // the body grid only: switching shirts (withShirt gives a new meta) must not rebuild the scene
+
+  // the body in the shown top's pose (arms down / out); ready re-applies the morphs
+  useEffect(() => {
+    if (!loading) setBodyPose(sceneRef.current, armsDown, () => setReady(r => r + 1));
+  }, [armsDown, loading, ready]);
 
   // ── load the selected size's shirt on demand ───────────────────────────────────
   useEffect(() => {

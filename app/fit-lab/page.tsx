@@ -24,7 +24,7 @@ import { useAuth } from '@/lib/contexts/AuthContext';
 import { loadImage, loadRef, makeTexture, type Ref, type Result } from './colourway';
 import { makePantsTexture, loadPantsRef, type PantsResult, type PantsOutline } from './pantsSwap';
 import { applyStaticLayers, elasticBandColor, blendFitAttribute, selectWalk, loadPacked, fetchBin, cpuMorphed, pushOutside, layerShirtOverPants, joinParts, shirtShapeOk, fitColor, fitTier, FIT_LEGEND, applyColourway, applyPantsSkin, SIZES, VARIANTS, gridWeights, blend, clamp, makeTrack, applyFrame, refreshWalkNormals, rootPath, solveBody,
-  type Size, type ViewMode, type GridMeta, withShirt, type ShirtProduct, type Tape, type ShirtNums, type Variant, type ProductWalk, type WalkTrack, type JeansSim, type JeansBody, jeansVarWeights } from './engine';
+  type Size, type ViewMode, type GridMeta, withShirt, type ShirtProduct, type Tape, type ShirtNums, type Variant, type ProductWalk, type WalkTrack, type JeansSim, type JeansBody, jeansVarWeights, shirtPose, shirtGrid } from './engine';
 import { WardrobeGrid, AddItemModal, ItemModal, PantsModal, type PantsChart, type PantsSizeFit, loadStored, storeItem, unstoreItem, type LabItem, type SizeFit } from './Wardrobe';
 import { XIN_GRID_DIR, xinWalkAssets } from './xinAssets';
 import { BODY_GRID_DIR, BODY_WALK_DIR, GRID_META_URL, PRODUCTS_INDEX_URL, TOPS_INDEX_URL, GON as GON_FILES, XIN } from './paths';
@@ -33,6 +33,7 @@ import { SkinTonePicker } from './SkinTonePicker';
 import { type GarmentColour } from './garmentColour';
 import { useTopColours, currentHex, applyTopColour, ColourSwatches, pantsSwatches, pantsColourFiles, loadPantsColour, pantsTint, colourCard, userColourProduct, topTint, type PantsColour, type PantsColours } from './ColourSwatches';
 import { hideCoveredFeet } from './bodyCover';
+import { setBodyPose } from './armsPose';
 import { jeansState, wornBody, type PantsData, type TapeMeasures } from './jeansFit';
 import { useStored, matchChart, notSimText, OutfitCard, UserGuideModal, type Outfit, type SizeChartData, type SizeMatch } from './WardrobeExtras';
 // a pants product made by blender/new_pants.sh (public/models/fitlab/brands/<brand>/<id>/product.json, listed in brands/index.json)
@@ -159,7 +160,9 @@ function FitLab() {
   const meta = React.useMemo(() => baseMeta && withShirt(baseMeta, topProduct), [baseMeta, topProduct]);
   const sizesOfTop = (it?: LabItem | null) => (topProductOf(it)?.sizes ?? SIZES) as Size[];
   const topSizes = sizesOfTop(items.find(i => i.id === activeId));
-  const shirtKey = `${topProduct?.id ?? 'gon'}:${size}`;              // loaded shirt files: one per product and size
+  // arms-down tops: this size on the arms-down body, or (a snug size here) its all-arms-out export (armsPose.ts)
+  const pose = shirtPose(topProduct, meta, size, height, chest);
+  const shirtKey = `${topProduct?.id ?? 'gon'}:${size}${pose === 'apose' ? ':apose' : ''}`;   // loaded shirt files: one per product, size and pose
   // colour of a shirt product (same cut, same fit), remembered in this browser and shared with My fitting room
   const { chosen: topColour, pick: pickTopColour } = useTopColours();
   // shirt products into the wardrobe (built-in tops next to the Gon tee); hidden ones stay out until checked
@@ -305,7 +308,7 @@ function FitLab() {
       const S = sceneRef.current;
       // gen: which scene this is; a shirt / jeans download that finishes for an older scene is dropped (it would
       // otherwise land in this scene untracked: never recoloured, shaped or hidden)
-      Object.assign(S, { THREE, scene, loader, gen: (S.gen ?? 0) + 1, bodyMeshes: [], shirts: {} as Record<string, unknown>, jeans: {} as Record<string, unknown> });
+      Object.assign(S, { THREE, scene, loader, gen: (S.gen ?? 0) + 1, bodyMeshes: [], bodySets: {}, bodyRoot: null, shirts: {} as Record<string, unknown>, jeans: {} as Record<string, unknown> });
       // development only: lets automated checks turn the camera (front / side / back views); not in the live build
       if (process.env.NODE_ENV !== 'production') Object.assign(S, { camera, controls }), Object.assign(window, { __fitlabScene: S });
       loader.load(`${BODY_GRID_DIR}/body.glb`,
@@ -386,7 +389,7 @@ function FitLab() {
     S.shirts[key] = 'loading';
     const gen = S.gen;
     setShirtProg({ size, pct: 0 });
-    loadPacked(S.THREE, S.loader, `${topProduct ? `${topProduct.dir}/grid` : GON_FILES.grid}/shirt_${size}.glb.gz`,
+    loadPacked(S.THREE, S.loader, `${shirtGrid(topProduct, pose) ?? GON_FILES.grid}/shirt_${size}.glb.gz`,
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       (g: any) => {
         if (S.gen !== gen) return;               // a download that finishes after the scene was rebuilt (page reload / live edit): its scene is gone, drop it
@@ -663,6 +666,11 @@ function FitLab() {
       f.needsUpdate = true;
     }
   }, [shirtKey, topColour, topProduct, ready, activeId, items]);
+
+  // the body in the pose of the shown top (arms down / out); the morphs are re-applied by the effect below
+  useEffect(() => {
+    if (!loading) setBodyPose(sceneRef.current, pose === 'down', () => setReady(r => r + 1));
+  }, [pose, loading, ready]);   // ready: also after a rebuilt scene's body has loaded (setBodyPose is idempotent)
 
   // ── apply sliders: morph weights on body + shirt, blended fit map ───────────────
   useEffect(() => {
