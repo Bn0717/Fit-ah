@@ -955,6 +955,35 @@ export function loadPacked(THREE: any, loader: any, url: string, onLoad: (g: any
   })().catch(e => onError?.(e));
 }
 
+// Bust from a bra size (shop widget, 7 Dec 2026), for women who know their bra size but not their bust in cm. Systems
+// disagree on the cup steps, so the answer is a range and the widget says a tape measure is exact. What holds in every
+// system: bust ~ band + cup.
+//   - band 60-120 = centimetres (EU / Asia, e.g. 75B): band ~ underbust; cup = bust - underbust, EN 13402 (AA 11, A 13,
+//     B 15 ... cm, 2 cm a letter) or Japan's JIS (AA 7.5, A 10, B 12.5 ... 2.5 cm a letter): the range spans both
+//   - band 28-48 = inches (UK / US, e.g. 34C): bust ~ band + one inch a cup letter; UK and US letters differ from E up
+//     (UK DD E F FF G = 5-9 in, US DD/E DDD/F G = 5-7 in): the range spans both
+// (SizeUSA, Sohn & Kim 2026: bust - underbust averages 16.7 cm, SD 3.9, i.e. a C-D cup.)
+const CUP_UK: Record<string, number> = { AA: 0, A: 1, B: 2, C: 3, D: 4, DD: 5, E: 6, F: 7, FF: 8, G: 9, GG: 10, H: 11, HH: 12, J: 13 };
+const CUP_US: Record<string, number> = { AA: 0, A: 1, B: 2, C: 3, D: 4, DD: 5, E: 5, DDD: 6, F: 6, G: 7, H: 8, I: 9, J: 10 };
+const CUP_EU = ['AA', 'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J'];
+export function bustFromBra(text: string): { low: number; high: number; bust: number } | null {
+  const m = /^\s*(\d{2,3})\s*([a-z]{1,3})\s*$/i.exec(text);
+  if (!m) return null;
+  const band = +m[1], cup = m[2].toUpperCase();
+  let low: number, high: number;
+  if (band >= 60 && band <= 120) {
+    const i = CUP_EU.indexOf(cup === 'DD' ? 'E' : cup);
+    if (i < 0) return null;
+    low = band + 7.5 + 2.5 * i; high = band + 11 + 2 * i;           // JIS .. EN 13402
+  } else if (band >= 28 && band <= 48) {
+    const v = [CUP_UK[cup], CUP_US[cup]].filter((x): x is number => x !== undefined);
+    if (!v.length) return null;
+    low = (band + Math.min(...v)) * 2.54; high = (band + Math.max(...v)) * 2.54;
+  } else return null;
+  const r = (x: number) => Math.round(x * 10) / 10;
+  return { low: r(low), high: r(high), bust: Math.round((low + high) / 2) };
+}
+
 // Where a top ends on this body, in words a shopper can picture (shop widget, 6 Dec 2026): from the front-centre hem
 // (a full bust lifts the front) against the body's own crotch height, as a share of the height so that 10 cm means
 // more on a 150 cm woman than on a 190 cm man. Unisex tees are graded for men (more chest = more length), so a petite
