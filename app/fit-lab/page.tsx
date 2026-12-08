@@ -161,7 +161,7 @@ function FitLab() {
   const sizesOfTop = (it?: LabItem | null) => (topProductOf(it)?.sizes ?? SIZES) as Size[];
   const topSizes = sizesOfTop(items.find(i => i.id === activeId));
   // arms-down tops: this size on the arms-down body, or (a snug size here) its all-arms-out export (armsPose.ts)
-  const pose = shirtPose(topProduct, meta, size, height, chest);
+  const pose = shirtPose(topProduct ?? meta, meta, size, height, chest);   // no product: the Gon mesh (Gon / photo shirts)
   const shirtKey = `${topProduct?.id ?? 'gon'}:${size}${pose === 'apose' ? ':apose' : ''}`;   // loaded shirt files: one per product, size and pose
   // colour of a shirt product (same cut, same fit), remembered in this browser and shared with My fitting room
   const { chosen: topColour, pick: pickTopColour } = useTopColours();
@@ -389,7 +389,7 @@ function FitLab() {
     S.shirts[key] = 'loading';
     const gen = S.gen;
     setShirtProg({ size, pct: 0 });
-    loadPacked(S.THREE, S.loader, `${shirtGrid(topProduct, pose) ?? GON_FILES.grid}/shirt_${size}.glb.gz`,
+    loadPacked(S.THREE, S.loader, `${shirtGrid(topProduct, pose, meta) ?? GON_FILES.grid}/shirt_${size}.glb.gz`,
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       (g: any) => {
         if (S.gen !== gen) return;               // a download that finishes after the scene was rebuilt (page reload / live edit): its scene is gone, drop it

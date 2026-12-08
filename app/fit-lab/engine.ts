@@ -79,7 +79,8 @@ export interface GridMeta {
   centre: string;                         // e.g. "h175_c101"
   body: Record<string, { height: number; chest: number; waist: number; hip: number; shoulder?: number; belly?: number }>;
   chart: Record<Size, { chest: number; shoulder: number; length: number; sleeve: number }>;
-  shirt: Record<Size, Record<string, { chest_cm: number; length_cm: number; shoulder_cm: number; hem_cm: number; stretch_p95: number }>>;
+  shirt: Record<Size, Record<string, { chest_cm: number; length_cm: number; shoulder_cm: number; hem_cm: number; stretch_p95: number; pose?: 'apose' }>>;
+  arms?: 'down'; apose_grid?: string;     // the Gon tee re-simulated arms-down (stage 3); its all-arms-out export
   videos?: { beauty?: string; fit?: string };
   shape?: Record<string, Record<Variant, Tape>>;          // cm change when a variant is fully applied
   shirt_var?: Record<Size, Partial<Record<Variant, ShirtNums>>>;
@@ -148,8 +149,11 @@ export function gridWeights(meta: GridMeta, h: number, c: number): Record<string
 // is drawn from the all-arms-out export on the arms-out body. Never both poses at once. null: an arms-out-only product.
 export type ArmsPose = 'down' | 'apose' | null;
 
+/** What the pose rule reads: a shirt product, or the grid meta itself for the Gon tee (and photo shirts on its mesh). */
+export type PoseSource = { arms?: 'down'; apose_grid?: string; shirt?: Record<string, Record<string, { pose?: 'apose' }>> };
+
 /** The pose a top's size is drawn in for a body of this height / chest (null: an arms-out-only product). */
-export function shirtPose(product: ShirtProduct | null | undefined, meta: GridMeta | null | undefined,
+export function shirtPose(product: PoseSource | null | undefined, meta: GridMeta | null | undefined,
   size: string, height: number, chest: number): ArmsPose {
   if (product?.arms !== 'down' || !meta) return null;
   const pairs = product.shirt?.[size] ?? {};
@@ -157,9 +161,10 @@ export function shirtPose(product: ShirtProduct | null | undefined, meta: GridMe
   return snugHere && product.apose_grid ? 'apose' : 'down';
 }
 
-/** The folder of the shirt_<size>.glb to load for that pose (undefined: the caller's default, the Gon tee). */
-export function shirtGrid(product: ShirtProduct | null | undefined, pose: ArmsPose): string | undefined {
-  if (!product) return undefined;
+/** The folder of the shirt_<size>.glb to load for that pose. No product = the Gon tee: its arms-out export from the
+ *  grid meta when snug, else undefined (the caller's default Gon folder). */
+export function shirtGrid(product: ShirtProduct | null | undefined, pose: ArmsPose, gonMeta?: GridMeta | null): string | undefined {
+  if (!product) return pose === 'apose' && gonMeta?.apose_grid ? gonMeta.apose_grid : undefined;
   return pose === 'apose' && product.apose_grid ? product.apose_grid : `${product.dir}/grid`;
 }
 
@@ -478,7 +483,8 @@ export interface ShirtProduct {
 // (fitNumbers, shirtShapeOk, ...) works for that shirt unchanged.
 export function withShirt(meta: GridMeta, top: ShirtProduct | null | undefined): GridMeta {
   if (!top) return meta;
-  return { ...meta, chart: top.chart as GridMeta['chart'], shirt: top.shirt as GridMeta['shirt'], shirt_var: undefined,
+  return { ...meta, arms: undefined, apose_grid: undefined,   // Gon's pose fields: a shirt product has its own
+    chart: top.chart as GridMeta['chart'], shirt: top.shirt as GridMeta['shirt'], shirt_var: undefined,
     shirt_var_grid: top.shirt_var_grid as GridMeta['shirt_var_grid'] };
 }
 

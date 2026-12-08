@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import ts from 'typescript';
 const source = readFileSync(new URL('../app/fit-lab/engine.ts', import.meta.url), 'utf8');
 const compiled = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.ES2020 } }).outputText;
-const { shirtPose, shirtGrid } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`);
+const { shirtPose, shirtGrid, withShirt } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`);
 
 // a 2 x 2 grid: heights 170 / 180, chests 90 / 100
 const meta = { heights: [170, 180], chests: [90, 100] };
@@ -40,4 +40,21 @@ test('the shirt folder follows the pose', () => {
   assert.equal(shirtGrid(product(), 'apose'), '/p/grid_apose');
   assert.equal(shirtGrid(product(), null), '/p/grid');
   assert.equal(shirtGrid(null, null), undefined);
+});
+
+// the Gon tee (and photo shirts on its mesh) has no product: its pose fields live in the grid meta itself
+const gonMeta = (extra = {}) => ({ ...meta, arms: 'down', apose_grid: '/gon/grid_apose', shirt: product().shirt, ...extra });
+
+test('Gon: the grid meta is the pose source (same per-size rule), its arms-out folder only when snug', () => {
+  assert.equal(shirtPose(gonMeta(), gonMeta(), 'L', 175, 95), 'down');
+  assert.equal(shirtPose(gonMeta(), gonMeta(), 'S', 175, 95), 'apose');
+  assert.equal(shirtGrid(null, 'apose', gonMeta()), '/gon/grid_apose');
+  assert.equal(shirtGrid(null, 'down', gonMeta()), undefined);          // the caller's Gon folder
+  assert.equal(shirtPose(meta, meta, 'S', 175, 95), null);             // before stage 3: no arms field, arms-out as today
+});
+
+test('a shirt product never inherits Gon\'s pose fields from the base meta', () => {
+  const m = withShirt(gonMeta(), product({ arms: undefined, apose_grid: undefined }));
+  assert.equal(m.arms, undefined);
+  assert.equal(m.apose_grid, undefined);
 });

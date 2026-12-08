@@ -24,7 +24,7 @@ import FitViewer from '../fit-lab/FitViewer';
 import { XIN_GRID_DIR } from '../fit-lab/xinAssets';
 import { GRID_META_URL, PRODUCTS_INDEX_URL, TOPS_INDEX_URL, GON, XIN } from '../fit-lab/paths';
 import { useTopColours, currentHex, ColourSwatches, pantsSwatches, pantsColourFiles, pantsTint, type PantsColours } from '../fit-lab/ColourSwatches';
-import { SIZES, solveBody, shirtShapeOk, fitNumbers, clamp, fitTier, gridRange, withShirt, FIT_LEGEND, shirtPose, type Size, type ViewMode, type GridMeta, type ShirtProduct } from '../fit-lab/engine';
+import { SIZES, solveBody, shirtShapeOk, fitNumbers, clamp, fitTier, gridRange, withShirt, FIT_LEGEND, shirtPose, shirtGrid, type Size, type ViewMode, type GridMeta, type ShirtProduct } from '../fit-lab/engine';
 import { loadRef, makeTexture, type Ref, type Result } from '../fit-lab/colourway';
 import { makePantsTexture, loadPantsRef, type PantsOutline } from '../fit-lab/pantsSwap';
 import { jeansState, wornBody, type PantsData, type JeansState } from '../fit-lab/jeansFit';
@@ -224,7 +224,8 @@ export default function MyFittingRoom() {
   // ── the body on screen ─────────────────────────────────────────────────────────
   const simH = clamp(body.height, RANGE.height[0], RANGE.height[1]), simC = clamp(body.chest, RANGE.chest[0], RANGE.chest[1]);
   // arms-down tops: the worn size on the arms-down body, or (snug here) its all-arms-out export (fit-lab/armsPose.ts)
-  const topPose = shirtPose(topProductOf(topItem), meta, (top?.size as Size) || 'M', simH, simC);
+  const onGonMesh = topItem?.kind === 'gon' || topItem?.kind === 'shirt';   // the Gon tee and photo shirts share its mesh
+  const topPose = shirtPose(topProductOf(topItem) ?? (onGonMesh ? meta : null), meta, (top?.size as Size) || 'M', simH, simC);
   // shoulder / waist can only move within what was simulated for this height and chest (beyond it the 3D would be
   // stretched past the simulations): the 3D uses the nearest simulated value and the panel says so
   const sb0 = meta ? solveBody(meta, simH, simC, null, null, 0) : null;
@@ -535,7 +536,7 @@ export default function MyFittingRoom() {
     <div className="relative flex h-full w-full flex-col" style={{ background: C.cream }}>
       {meta ? (
         <FitViewer skinTone={skinTone} shirtColour={topProductOf(topItem) ? { product: topProductOf(topItem)!, hex: currentHex(topProductOf(topItem)!, topColour) } : null} shirtDir={topItem?.kind === 'top' && topItem.dir
-            ? (topPose === 'apose' ? topProductOf(topItem)!.apose_grid : `${topItem.dir}/grid`) : undefined} armsDown={topPose === 'down'} meta={meta} height={simH} chest={simC} shoulder={simS} waist={simW} belly={simB}
+            ? (topPose === 'apose' ? topProductOf(topItem)!.apose_grid : `${topItem.dir}/grid`) : onGonMesh && topPose === 'apose' ? shirtGrid(null, topPose, meta) : undefined} armsDown={topPose === 'down'} meta={meta} height={simH} chest={simC} shoulder={simS} waist={simW} belly={simB}
           size={(top?.size as Size) || 'M'} mode={mode} walking={walking} photos={photos} showShirt={!!top?.size && topSupported(topItem, top.size)}
           jeans={jeansUrl && bottom ? { url: jeansUrl, size: bottom.size, hidden: !!js?.hide, belt, elastic: js?.now?.elasticExtension != null && js.now.elasticLimit != null ? { extension: js.now.elasticExtension, limit: js.now.elasticLimit } : undefined, productWalk: P?.walk, builtinXin: bottomItem?.kind === 'xin', walk: bottomItem?.kind === 'xin' || bottomItem?.kind === 'swap',
             skin: bottomItem?.kind === 'swap' ? skins[bottomItem.id] ?? null : null,
