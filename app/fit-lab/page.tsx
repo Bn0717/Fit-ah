@@ -311,7 +311,8 @@ function FitLab() {
       Object.assign(S, { THREE, scene, loader, gen: (S.gen ?? 0) + 1, bodyMeshes: [], bodySets: {}, bodyRoot: null, shirts: {} as Record<string, unknown>, jeans: {} as Record<string, unknown> });
       // development only: lets automated checks turn the camera (front / side / back views); not in the live build
       if (process.env.NODE_ENV !== 'production') Object.assign(S, { camera, controls }), Object.assign(window, { __fitlabScene: S });
-      loader.load(`${BODY_GRID_DIR}/body.glb`,
+      loadPacked(THREE, loader, `${BODY_GRID_DIR}/body.glb.gz`,   // packed (blender/pack_web.sh); falls back to the .glb
+       
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         (g: any) => {
           if (cancelled) return;

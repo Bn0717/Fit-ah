@@ -10,6 +10,7 @@
 import { BODY_ARMSDOWN_DIR } from './paths';
 import { applySkinTone, realisticSkin } from './skinTone';
 import { hideCoveredFeet } from './bodyCover';
+import { loadPacked } from './engine';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type BodySet = { root: any; meshes: any[] };
@@ -30,7 +31,7 @@ export function setBodyPose(S: any, down: boolean, onChange: () => void) {
   if (set) { if (activate(S, set)) onChange(); return; }
   S.bodySets[want] = 'loading';
   const gen = S.gen;
-  S.loader.load(`${BODY_ARMSDOWN_DIR}/body.glb`, (g: any) => {
+  loadPacked(S.THREE, S.loader, `${BODY_ARMSDOWN_DIR}/body.glb.gz`, (g: any) => {
     if (S.gen !== gen) return;                         // the scene was rebuilt meanwhile
     const meshes: any[] = [];
     g.scene.traverse((o: any) => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; if (o.morphTargetDictionary) meshes.push(o); } });

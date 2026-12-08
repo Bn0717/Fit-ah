@@ -109,7 +109,8 @@ export default function FitViewer({ meta, height, chest, shoulder, waist, size, 
       // gen: which scene this is; a shirt / jeans download that finishes for an older scene is dropped (it would
       // otherwise land in this scene untracked: never recoloured, shaped or hidden)
       Object.assign(S, { THREE, scene, loader, gen: (S.gen ?? 0) + 1, bodyMeshes: [], bodySets: {}, bodyRoot: null, shirts: {} as Record<string, unknown>, jeans: {} as Record<string, unknown> });
-      loader.load(`${BODY_GRID_DIR}/body.glb`,
+      loadPacked(THREE, loader, `${BODY_GRID_DIR}/body.glb.gz`,   // packed (blender/pack_web.sh); falls back to the .glb
+       
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         (g: any) => {
           if (cancelled) return;
