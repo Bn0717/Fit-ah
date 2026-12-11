@@ -230,6 +230,10 @@ export default function FitWidget() {
   }, [isTop, tops, pick, info]);
 
   if (off || !product || !info) return null;
+  // one shown size drawn arms-out (snug: blender/armsdown_apose_pairs.py) beside an arms-down one: the arms-out one looks
+  // wider than it is, so it says why (scripts/fitlab/widget_pose_check.mjs lists the bodies where this happens)
+  const shownPoses = topRows.filter(r => r.n && !r.tooSmall).map(r => r.n!.pose === 'apose');
+  const mixedPose = shownPoses.includes(true) && shownPoses.includes(false);
   const mode = belt || !hasDrop ? 'belt' : 'drop', bodyDir = info.body ?? 'body', bustWord = women ? 'Bust' : 'Chest';
   const hr = meta ? [meta.heights[0], meta.heights[meta.heights.length - 1]] : [155, 195];
   return (
@@ -261,6 +265,7 @@ export default function FitWidget() {
               : <View garment={`${ROOT}/${product}/${z}`} top bodyKey={pick.key} centre={meta!.centre} bodyDir={n.pose === 'apose' ? `${bodyDir}_apose` : bodyDir} heightM={pick.body.height / 100} />}
             {n && <div className="text-xs space-y-0.5">
               <div className="font-semibold" style={{ color }}>{label}</div>
+              {n.pose === 'apose' && mixedPose && <div style={{ opacity: 0.7 }}>Drawn with the arms out: this size is snug, so the sleeves could not follow the arms down. It looks a little wider here than it will be.</div>}
               <div>{bustWord}: {ease >= 0 ? `${ease.toFixed(0)} cm of room` : `${(-ease).toFixed(0)} cm too small`}</div>
               <div>Length: {n.hem_front_cm != null && n.crotch_cm != null && pick ? `${lengthWords(n.hem_front_cm, n.crotch_cm, pick.body.height)} (${n.length_cm.toFixed(0)} cm)` : `${n.length_cm.toFixed(0)} cm`}</div>
             </div>}
