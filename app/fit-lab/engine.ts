@@ -79,7 +79,8 @@ export interface GridMeta {
   centre: string;                         // e.g. "h175_c101"
   body: Record<string, { height: number; chest: number; waist: number; hip: number; shoulder?: number; belly?: number }>;
   chart: Record<Size, { chest: number; shoulder: number; length: number; sleeve: number }>;
-  shirt: Record<Size, Record<string, { chest_cm: number; length_cm: number; shoulder_cm: number; hem_cm: number; stretch_p95: number }>>;
+  shirt: Record<Size, Record<string, { chest_cm: number; length_cm: number; shoulder_cm: number; hem_cm: number; stretch_p95: number; pose?: 'apose' }>>;
+  arms?: 'down'; apose_grid?: string;     // the Gon tee re-simulated arms-down (stage 3); its all-arms-out export
   videos?: { beauty?: string; fit?: string };
   shape?: Record<string, Record<Variant, Tape>>;          // cm change when a variant is fully applied
   shirt_var?: Record<Size, Partial<Record<Variant, ShirtNums>>>;
@@ -91,7 +92,7 @@ export interface GridMeta {
   jeans?: { name: string; sizes: Record<string, JeansSim>; drop?: Record<string, JeansSim>; belt?: Record<string, JeansSim> };
 }
 export type JeansBody = { waistband_height_cm: number; natural_waist_height_cm: number; body_girth_at_waistband_cm?: number; hem_lowest_cm: number; crotch_drop_cm: number;
-    stretch_p50: number; floor_cm?: number; hem_on_floor_frac?: number; drop_cm?: number; seam_gap_mean_cm?: number;
+    stretch_p50: number; stretch_p95?: number; floor_cm?: number; hem_on_floor_frac?: number; drop_cm?: number; seam_gap_mean_cm?: number;
     put_on_failed?: boolean };   // the simulation could not get them on (a leg stuck at the thigh)
 // variants = the same jeans simulated on the centre body's slim / full waist and flat / round belly versions
 // chart.elastic_waist: relaxed elastic (flat cm) of an elastic-waist product; chart.waist is then the fabric width
@@ -141,6 +142,30 @@ export function gridWeights(meta: GridMeta, h: number, c: number): Record<string
   // only (a new product) must not count as "not simulated" because of a corner it does not use
   for (const k of Object.keys(w)) if (w[k] < 1e-9) delete w[k];
   return w;
+}
+
+// Arms-down tops (Dec 2026, app/fit-lab/armsPose.ts): a product with arms 'down' is drawn arms-down, unless a body this
+// blend uses kept its arms-out result for that size ("pose": "apose": a snug sleeve tears arms-down); then the whole size
+// is drawn from the all-arms-out export on the arms-out body. Never both poses at once. null: an arms-out-only product.
+export type ArmsPose = 'down' | 'apose' | null;
+
+/** What the pose rule reads: a shirt product, or the grid meta itself for the Gon tee (and photo shirts on its mesh). */
+export type PoseSource = { arms?: 'down'; apose_grid?: string; shirt?: Record<string, Record<string, { pose?: 'apose' }>> };
+
+/** The pose a top's size is drawn in for a body of this height / chest (null: an arms-out-only product). */
+export function shirtPose(product: PoseSource | null | undefined, meta: GridMeta | null | undefined,
+  size: string, height: number, chest: number): ArmsPose {
+  if (product?.arms !== 'down' || !meta) return null;
+  const pairs = product.shirt?.[size] ?? {};
+  const snugHere = Object.keys(gridWeights(meta, height, chest)).some(k => pairs[k]?.pose === 'apose');
+  return snugHere && product.apose_grid ? 'apose' : 'down';
+}
+
+/** The folder of the shirt_<size>.glb to load for that pose. No product = the Gon tee: its arms-out export from the
+ *  grid meta when snug, else undefined (the caller's default Gon folder). */
+export function shirtGrid(product: ShirtProduct | null | undefined, pose: ArmsPose, gonMeta?: GridMeta | null): string | undefined {
+  if (!product) return pose === 'apose' && gonMeta?.apose_grid ? gonMeta.apose_grid : undefined;
+  return pose === 'apose' && product.apose_grid ? product.apose_grid : `${product.dir}/grid`;
 }
 
 export const blend = (w: Record<string, number>, f: (k: string) => number) =>
@@ -247,16 +272,17 @@ export function applyFrame(t: WalkTrack, f: number, fit: boolean, fabric: keyof 
 export function refreshWalkNormals(t: WalkTrack) {
   const g = t.mesh.geometry, pos = g.attributes.position, a = pos.array as Float32Array, vid = t.vid;
   g.attributes.position.needsUpdate = true;
-  // normals accumulated per Blender vertex, so UV seams (split vertices) stay smooth
-  const acc = t.acc; acc.fill(0);
+  // normals accumulated per Blender vertex, so UV seams (split vertices) stay smooth (folds: see foldAwareNormals)
+  const acc = t.acc;
   const idx = g.index.array, nrm = g.attributes.normal;
-  for (let k = 0; k < idx.length; k += 3) {
-    const A = idx[k] * 3, B = idx[k + 1] * 3, Cc = idx[k + 2] * 3;
-    const ux = a[B] - a[A], uy = a[B + 1] - a[A + 1], uz = a[B + 2] - a[A + 2];
-    const vx = a[Cc] - a[A], vy = a[Cc + 1] - a[A + 1], vz = a[Cc + 2] - a[A + 2];
-    const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
-    for (const v of [vid[idx[k]], vid[idx[k + 1]], vid[idx[k + 2]]]) { acc[v * 3] += nx; acc[v * 3 + 1] += ny; acc[v * 3 + 2] += nz; }
-  }
+  foldAwareNormals(acc.length / 3, acc, f => {
+    for (let k = 0; k < idx.length; k += 3) {
+      const A = idx[k] * 3, B = idx[k + 1] * 3, Cc = idx[k + 2] * 3;
+      const ux = a[B] - a[A], uy = a[B + 1] - a[A + 1], uz = a[B + 2] - a[A + 2];
+      const vx = a[Cc] - a[A], vy = a[Cc + 1] - a[A + 1], vz = a[Cc + 2] - a[A + 2];
+      f(vid[idx[k]], vid[idx[k + 1]], vid[idx[k + 2]], uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx);
+    }
+  });
   for (let i = 0; i < pos.count; i++) {
     const v = vid[i] * 3, l = Math.hypot(acc[v], acc[v + 1], acc[v + 2]) || 1;
     nrm.setXYZ(i, acc[v] / l, acc[v + 1] / l, acc[v + 2] / l);
@@ -301,25 +327,59 @@ export function prepareStaticSurface(parts: any[]) {
   return surface;
 }
 
+// Smooth normals = face normals summed per shared vertex. Where the cloth folds back on itself (a hem tucked
+// under on the shoe, a cuff), the faces of the two sides cancel and the plain sum is a sideways normal, which
+// lights a band of triangles dark (the "blocky patch" at the hem). Such vertices (sum much shorter than the
+// sum of the face-normal lengths) take the normal of the larger side of the fold instead.
+type FaceVisitor = (f: (va: number, vb: number, vc: number, nx: number, ny: number, nz: number) => void) => void;
+function foldAwareNormals(count: number, acc: Float32Array, eachFace: FaceVisitor) {
+  const len = new Float32Array(count); acc.fill(0);
+  eachFace((va, vb, vc, nx, ny, nz) => {
+    const l = Math.hypot(nx, ny, nz);
+    for (const v of [va, vb, vc]) { const o = v * 3; acc[o] += nx; acc[o + 1] += ny; acc[o + 2] += nz; len[v] += l; }
+  });
+  const fold = new Uint8Array(count); let folds = 0;
+  for (let v = 0; v < count; v++) {
+    const o = v * 3;
+    if (len[v] > 0 && Math.hypot(acc[o], acc[o + 1], acc[o + 2]) < 0.6 * len[v]) { fold[v] = 1; folds++; acc[o] = acc[o + 1] = acc[o + 2] = 0; }
+  }
+  if (!folds) return;
+  const seed = new Float32Array(count * 3), other = new Float32Array(count * 3), seeded = new Uint8Array(count);
+  eachFace((va, vb, vc, nx, ny, nz) => {
+    for (const v of [va, vb, vc]) {
+      if (!fold[v]) continue;
+      const o = v * 3;
+      if (!seeded[v]) { seeded[v] = 1; seed[o] = nx; seed[o + 1] = ny; seed[o + 2] = nz; }
+      const t = nx * seed[o] + ny * seed[o + 1] + nz * seed[o + 2] >= 0 ? acc : other;
+      t[o] += nx; t[o + 1] += ny; t[o + 2] += nz;
+    }
+  });
+  for (let v = 0; v < count; v++) {
+    const o = v * 3;
+    if (fold[v] && Math.hypot(other[o], other[o + 1], other[o + 2]) > Math.hypot(acc[o], acc[o + 1], acc[o + 2])) {
+      acc[o] = other[o]; acc[o + 1] = other[o + 1]; acc[o + 2] = other[o + 2];
+    }
+  }
+}
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function refreshStaticNormals(parts: any[]) {
   if (!parts.length) return;
   const surface = parts[0].staticSurface ?? prepareStaticSurface(parts);
-  const acc = surface.acc as Float32Array; acc.fill(0);
-  for (const part of parts) {
-    const g = part.mesh.geometry, a = g.attributes.position.array, idx = g.index?.array;
-    const vertexCount = g.attributes.position.count;
-    for (let k = 0, end = idx?.length ?? vertexCount; k < end; k += 3) {
-      const ia = idx ? idx[k] : k, ib = idx ? idx[k + 1] : k + 1, ic = idx ? idx[k + 2] : k + 2;
-      const A = ia * 3, B = ib * 3, C = ic * 3;
-      const ux = a[B] - a[A], uy = a[B + 1] - a[A + 1], uz = a[B + 2] - a[A + 2];
-      const vx = a[C] - a[A], vy = a[C + 1] - a[A + 1], vz = a[C + 2] - a[A + 2];
-      const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
-      for (const i of [ia, ib, ic]) {
-        const v = part.smoothGroups[i] * 3; acc[v] += nx; acc[v + 1] += ny; acc[v + 2] += nz;
+  const acc = surface.acc as Float32Array;
+  foldAwareNormals(acc.length / 3, acc, f => {
+    for (const part of parts) {
+      const g = part.mesh.geometry, a = g.attributes.position.array, idx = g.index?.array, sg = part.smoothGroups;
+      const vertexCount = g.attributes.position.count;
+      for (let k = 0, end = idx?.length ?? vertexCount; k < end; k += 3) {
+        const ia = idx ? idx[k] : k, ib = idx ? idx[k + 1] : k + 1, ic = idx ? idx[k + 2] : k + 2;
+        const A = ia * 3, B = ib * 3, C = ic * 3;
+        const ux = a[B] - a[A], uy = a[B + 1] - a[A + 1], uz = a[B + 2] - a[A + 2];
+        const vx = a[C] - a[A], vy = a[C + 1] - a[A + 1], vz = a[C + 2] - a[A + 2];
+        f(sg[ia], sg[ib], sg[ic], uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx);
       }
     }
-  }
+  });
   for (const part of parts) {
     const normal = part.mesh.geometry.attributes.normal;
     for (let i = 0; i < normal.count; i++) {
@@ -331,19 +391,31 @@ export function refreshStaticNormals(parts: any[]) {
   }
 }
 
+// pantsPos: pants positions already worked out on the CPU (pantsBlend.ts, placed relative to the body), per part;
+// null / missing = the plain morph mix.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export function applyStaticLayers(shirts: any[], pants: any[], shirtVisible: boolean) {
+export function applyStaticLayers(shirts: any[], pants: any[], shirtVisible: boolean, pantsPos: (Float32Array | null)[] = []) {
   for (const parts of [shirts, pants]) if (parts.length && !parts[0].staticSurface) prepareStaticSurface(parts);
   if (!shirtVisible || !shirts.length || !pants.length) {
-    for (const p of [...shirts, ...pants]) if (p.layered) {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const reset = (p: any) => {
+      if (!p.layered) return;
       const g = p.mesh.geometry;
       g.attributes.position.array.set(p.basePos); g.attributes.position.needsUpdate = true;
       g.attributes.normal.array.set(p.baseNormal); g.attributes.normal.needsUpdate = true;
       p.layered = false;
-    }
+    };
+    shirts.forEach(reset);
+    pants.forEach((p, i) => {
+      const q = pantsPos[i];
+      if (!q) { reset(p); return; }
+      const pos = p.mesh.geometry.attributes.position; pos.array.set(q); pos.needsUpdate = true;
+      p.mesh.morphTargetInfluences?.fill(0); p.layered = true;
+    });
+    if (pantsPos.some(Boolean)) refreshStaticNormals(pants);
     return;
   }
-  const all = [...shirts, ...pants], positions = all.map(p => cpuMorphed(p.mesh, p.basePos));
+  const all = [...shirts, ...pants], positions = all.map((p, i) => i >= shirts.length && pantsPos[i - shirts.length] ? pantsPos[i - shirts.length]!.slice() : cpuMorphed(p.mesh, p.basePos));
   layerShirtOverPants(positions.slice(0, shirts.length), positions.slice(shirts.length));
   all.forEach((p, i) => {
     const pos = p.mesh.geometry.attributes.position; pos.array.set(positions[i]); pos.needsUpdate = true;
@@ -398,19 +470,21 @@ export function shirtShapeOk(meta: GridMeta, h: number, c: number) {
 export interface ShirtProduct {
   id: string; name: string; brand: string; kind: 'top'; dir: string; sizes: string[];
   chart: Record<string, { chest: number; shoulder: number; length: number; sleeve: number }>;
-  shirt: Record<string, Record<string, ShirtNums>>;
+  shirt: Record<string, Record<string, ShirtNums & { pose?: 'apose' }>>;   // pose: kept its arms-out result (armsPose.ts)
   shirt_var_grid?: Record<string, Record<string, Partial<Record<Variant, ShirtNums>>>>;
   intended_fit?: 'Regular' | 'Oversized' | 'Slim' | null; fabric?: string;
   body_size?: Record<string, { chest?: number[]; waist?: number[] }> | null;   // brand's body size chart (cm ranges)
-  colours?: { hex: string; name: string; code?: string }[];   // the brand's colours (plain fabrics: recoloured)
+  colours?: { hex: string; name: string; code?: string; card?: string }[];   // the brand's colours (plain fabrics: recoloured); card = that colour's flat photo on white
   base_hex?: string | null;                                   // the colour of the simulated texture
   simulated?: Record<string, string[]>;           // per size: the grid bodies it was simulated on
+  arms?: 'down'; apose_grid?: string;             // re-simulated arms-down; the all-arms-out export (app/fit-lab/armsPose.ts)
 }
 // The body grid (meta.json) with a shirt product's numbers in place of the TNT tee's, so every fit function
 // (fitNumbers, shirtShapeOk, ...) works for that shirt unchanged.
 export function withShirt(meta: GridMeta, top: ShirtProduct | null | undefined): GridMeta {
   if (!top) return meta;
-  return { ...meta, chart: top.chart as GridMeta['chart'], shirt: top.shirt as GridMeta['shirt'], shirt_var: undefined,
+  return { ...meta, arms: undefined, apose_grid: undefined,   // Gon's pose fields: a shirt product has its own
+    chart: top.chart as GridMeta['chart'], shirt: top.shirt as GridMeta['shirt'], shirt_var: undefined,
     shirt_var_grid: top.shirt_var_grid as GridMeta['shirt_var_grid'] };
 }
 
@@ -491,6 +565,56 @@ export function fitTier(easeCm: number, bodyCm: number, droppedShoulder = true) 
   else if (hi - easeCm < 1.5 && i < TIERS.length - 1) label = `Between ${t.name} and ${TIERS[i + 1].name}`;
   if (!droppedShoulder && pct >= 0.25) label = 'Regular, sized up (loose)';
   return { tier: t.name, label, color: t.color, pct };
+}
+
+// Which top size to suggest on one body (shop widget, 18 Nov 2026): rows = the sizes in order with the shirt's simulated
+// chest girth and stretch on that body (null = not simulated). Each row gets the fit tier of its chest room; the
+// suggested size is the smallest one that reaches the fit the brand designed it for (intended, e.g. "Regular": not
+// "between slim and regular") and is not stretched (chest smaller than the body, or 10 %+ of the fabric stretched);
+// if none does, the roomiest one that is not stretched. A brand that designs a top oversized intends the dropped-shoulder
+// look, so its oversized tier must be reachable (it was not: 4XL was suggested to a 150 cm woman, 20 Nov 2026).
+// Returns the suggestion's index (-1 = none) and the rows.
+// A size whose knit would have to stretch past what knit can (about 25 %) does not go on: not drawn, said in words
+// (the same limit as the fitting room's SHIRT_STRETCH_MAX).
+export const KNIT_STRETCH_MAX = 25;
+// The brand's own body size chart, when published (bodyRanges[i] = the chest range size i is made for, null = not given):
+// the suggestion starts at the brand's size for this chest, the size the merchant stands behind and the one a shopper
+// following the brand's advice buys (5 Dec 2026: the tier rule sent a 101 cm chest to AIRism Oversized XXL, 32 cm of
+// room, where Uniqlo says L: an oversized cut is oversized at its normal size). The simulation is the safety net: if
+// that size is tight or too small on this body, the next size up that is not. Chest in two ranges: the one whose middle
+// is nearer (a tie goes up); outside every range: the nearest end.
+export function brandSize(bodyRanges: ([number, number] | null)[], chest: number) {
+  let best = -1, d = Infinity;
+  bodyRanges.forEach((r, i) => {
+    if (!r) return;
+    const inside = chest >= r[0] && chest <= r[1], dd = inside ? Math.abs(chest - (r[0] + r[1]) / 2) - 1e6 : Math.min(Math.abs(chest - r[0]), Math.abs(chest - r[1]));
+    if (dd <= d) { best = i; d = dd; }
+  });
+  return best;
+}
+export function suggestTop(rows: ({ chest_cm: number; stretch_p95: number } | null)[], bodyChest: number, intended = 'Regular',
+                           bodyRanges?: ([number, number] | null)[] | null) {
+  const out = rows.map(n => {
+    if (!n) return null;
+    const ease = n.chest_cm - bodyChest, t = fitTier(ease, bodyChest, intended === 'Oversized'), tight = ease < 0 || n.stretch_p95 >= 10;
+    const tooSmall = n.stretch_p95 > KNIT_STRETCH_MAX;
+    const label = tooSmall ? `Too small to put on: the fabric would have to stretch ${n.stretch_p95.toFixed(0)} % (knit gives about ${KNIT_STRETCH_MAX} % at most). Try a larger size.`
+      : tight ? 'Tight: the fabric is stretched' : t.label;
+    return { ease, tier: t.tier, label, color: tight ? '#b91c1c' : t.color, tight, tooSmall };
+  });
+  const want = Math.max(1, TIERS.findIndex(t => t.name === intended));
+  const reaches = (r: NonNullable<(typeof out)[number]>) => {
+    const k = TIERS.findIndex(t => t.name === r.tier);
+    return k > want || (k === want && !r.label.startsWith(`Between ${TIERS[want - 1].name}`));
+  };
+  const b = bodyRanges ? brandSize(bodyRanges, bodyChest) : -1;
+  let i = b >= 0 ? out.findIndex((r, k) => k >= b && !!r && !r.tight) : out.findIndex(r => !!r && !r.tight && reaches(r));
+  // none reaches it: every wearable size is tighter than intended (a looser one would count as reaching it), so the
+  // roomiest of them is the closest to the intended fit
+  if (i < 0) i = out.map(r => !!r && !r.tight).lastIndexOf(true);
+  // between two of the brand's sizes (the chest is in both ranges): the other one, to show beside the suggestion
+  const alt = b >= 0 && i === b ? bodyRanges!.findIndex((r, k) => k !== b && !!r && bodyChest >= r[0] && bodyChest <= r[1] && !!out[k] && !out[k]!.tooSmall) : -1;
+  return { index: i, rows: out, alt };
 }
 
 // Estimated fit, not contact pressure. These legacy strain bands are display heuristics,
@@ -829,4 +953,46 @@ export function loadPacked(THREE: any, loader: any, url: string, onLoad: (g: any
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     loader.parse(buf, url.replace(/[^/]*$/, ''), (gltf: any) => { unpackGltf(THREE, gltf); onLoad(gltf); }, (e: unknown) => onError?.(e));
   })().catch(e => onError?.(e));
+}
+
+// Bust from a bra size (shop widget, 7 Dec 2026), for women who know their bra size but not their bust in cm. Systems
+// disagree on the cup steps, so the answer is a range and the widget says a tape measure is exact. What holds in every
+// system: bust ~ band + cup.
+//   - band 60-120 = centimetres (EU / Asia, e.g. 75B): band ~ underbust; cup = bust - underbust, EN 13402 (AA 11, A 13,
+//     B 15 ... cm, 2 cm a letter) or Japan's JIS (AA 7.5, A 10, B 12.5 ... 2.5 cm a letter): the range spans both
+//   - band 28-48 = inches (UK / US, e.g. 34C): bust ~ band + one inch a cup letter; UK and US letters differ from E up
+//     (UK DD E F FF G = 5-9 in, US DD/E DDD/F G = 5-7 in): the range spans both
+// (SizeUSA, Sohn & Kim 2026: bust - underbust averages 16.7 cm, SD 3.9, i.e. a C-D cup.)
+const CUP_UK: Record<string, number> = { AA: 0, A: 1, B: 2, C: 3, D: 4, DD: 5, E: 6, F: 7, FF: 8, G: 9, GG: 10, H: 11, HH: 12, J: 13 };
+const CUP_US: Record<string, number> = { AA: 0, A: 1, B: 2, C: 3, D: 4, DD: 5, E: 5, DDD: 6, F: 6, G: 7, H: 8, I: 9, J: 10 };
+const CUP_EU = ['AA', 'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J'];
+export function bustFromBra(text: string): { low: number; high: number; bust: number } | null {
+  const m = /^\s*(\d{2,3})\s*([a-z]{1,3})\s*$/i.exec(text);
+  if (!m) return null;
+  const band = +m[1], cup = m[2].toUpperCase();
+  let low: number, high: number;
+  if (band >= 60 && band <= 120) {
+    const i = CUP_EU.indexOf(cup === 'DD' ? 'E' : cup);
+    if (i < 0) return null;
+    low = band + 7.5 + 2.5 * i; high = band + 11 + 2 * i;           // JIS .. EN 13402
+  } else if (band >= 28 && band <= 48) {
+    const v = [CUP_UK[cup], CUP_US[cup]].filter((x): x is number => x !== undefined);
+    if (!v.length) return null;
+    low = (band + Math.min(...v)) * 2.54; high = (band + Math.max(...v)) * 2.54;
+  } else return null;
+  const r = (x: number) => Math.round(x * 10) / 10;
+  return { low: r(low), high: r(high), bust: Math.round((low + high) / 2) };
+}
+
+// Where a top ends on this body, in words a shopper can picture (shop widget, 6 Dec 2026): from the front-centre hem
+// (a full bust lifts the front) against the body's own crotch height, as a share of the height so that 10 cm means
+// more on a 150 cm woman than on a 190 cm man. Unisex tees are graded for men (more chest = more length), so a petite
+// full-busted woman sized by her bust can get a tee that reaches mid-thigh: she should know before she buys.
+export function lengthWords(hemFrontCm: number, crotchCm: number, heightCm: number) {
+  const d = (hemFrontCm - crotchCm) / heightCm * 100;
+  if (d >= 9) return 'Cropped: ends above the hips';
+  if (d >= 4) return 'Ends at the hips';
+  if (d >= -2) return 'Covers the seat';
+  if (d >= -7) return 'Long: reaches the top of the thighs';
+  return 'Very long: reaches mid-thigh, like a short dress';
 }
