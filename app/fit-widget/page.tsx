@@ -14,7 +14,7 @@
 //    no code change (16 Nov 2026, women's bodies).
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { jeansState, type PantsData } from '../fit-lab/jeansFit';
-import { bustFromBra, layerShirtOverPants, lengthWords, suggestTop, type GridMeta } from '../fit-lab/engine';
+import { bustFromBra, lengthWords, pushOutside, suggestTop, type GridMeta } from '../fit-lab/engine';
 
 const ROOT = '/models/fitlab/widget';
 type Info = { name: string; brand: string; sizes: string[]; body?: string; meta?: string; women?: boolean; kind?: 'top' | 'pants'; intended_fit?: string | null;
@@ -115,10 +115,12 @@ function View({ garment, top, bodyKey, centre, bodyDir, heightM }: { garment: st
         const scene = new THREE.Scene(); scene.add(new THREE.HemisphereLight(0xffffff, 0xcfc8bc, 2.4));
         const d = new THREE.DirectionalLight(0xffffff, 2.2); d.position.set(1.5, 3, 3); scene.add(d);
         const bodyD = decode(bodyP), gD = decode(pantsP);
-        // a top was simulated on the skin: it is moved out over the body's basic leggings (the fitting room's own
-        // layering, engine.ts), or they poke through its hem
+        // a top was simulated on the skin: it is moved out over the body's basic leggings (engine.ts pushOutside), or
+        // they poke through its hem. Only the shirt moves: the leggings are painted on the skin, so pressing them in
+        // under the hem (layerShirtOverPants' pressUnder, made for real jeans) sank them into the body and bare hip
+        // skin showed below the hem (men's crew S/M/L, 14 Dec 2026)
         const legs = top ? partOf(bodyL, bodyD.P, 'Pants') : null;
-        if (legs) layerShirtOverPants([gD.P], [legs]);
+        if (legs) pushOutside(gD.P, legs);
         scene.add(build(THREE, bodyL, bodyD, p => p.mesh === (top ? 'Top' : 'Pants')));   // the body's basic layer is under the product
         scene.add(build(THREE, pantsL, gD, () => false));
         // a top: from just under the chin (the light bodies have no hair) to the hips
@@ -142,6 +144,8 @@ export default function FitWidget() {
     const p = new URLSearchParams(window.location.search).get('p') ?? 'xin';
     return /^[a-z0-9_-]{1,64}$/i.test(p) ? p : 'xin';
   });
+  // ?all=1: every size of a top side by side (QA / merchant review), not only the suggested one and its neighbour
+  const [showAll] = useState(() => typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('all') === '1');
   const [info, setInfo] = useState<Info | null>(null);
   const [meta, setMeta] = useState<GridMeta | null>(null); const [pants, setPants] = useState<PantsData | null>(null);
   const [off, setOff] = useState(false);
@@ -223,11 +227,12 @@ export default function FitWidget() {
       return r ? { z, n: nums[k], ease: r.ease, label: r.label, color: r.color, tight: r.tight, tooSmall: r.tooSmall } : { z, n: null, ease: 0, label: '', color: '', tight: false, tooSmall: false };
     });
     const i = sg.index;
+    if (showAll) return all.map((r, k) => ({ ...r, yours: k === i }));
     if (i < 0) return all.slice(0, 2).map(r => ({ ...r, yours: false }));
     // beside it: the brand's other size when the chest is between two (e.g. bust 88 = S or M), else the next size up
     const j = sg.alt >= 0 ? sg.alt : i + 1 < all.length ? i + 1 : i - 1;
     return [{ ...all[i], yours: true }, ...(j >= 0 ? [{ ...all[j], yours: false }] : [])].sort((a, b) => info.sizes.indexOf(a.z) - info.sizes.indexOf(b.z));
-  }, [isTop, tops, pick, info]);
+  }, [isTop, tops, pick, info, showAll]);
 
   if (off || !product || !info) return null;
   // one shown size drawn arms-out (snug: blender/armsdown_apose_pairs.py) beside an arms-down one: the arms-out one looks
@@ -237,7 +242,7 @@ export default function FitWidget() {
   const mode = belt || !hasDrop ? 'belt' : 'drop', bodyDir = info.body ?? 'body', bustWord = women ? 'Bust' : 'Chest';
   const hr = meta ? [meta.heights[0], meta.heights[meta.heights.length - 1]] : [155, 195];
   return (
-    <main className="mx-auto max-w-2xl p-4 space-y-3" style={{ color: '#1c1917' }}>
+    <main className={`mx-auto ${showAll ? 'max-w-6xl' : 'max-w-2xl'} p-4 space-y-3`} style={{ color: '#1c1917' }}>
       <header>
         <div className="text-xs uppercase tracking-wide" style={{ opacity: 0.6 }}>{info.brand}</div>
         <h1 className="text-lg font-semibold">{info.name}: see your size</h1>
@@ -257,7 +262,7 @@ export default function FitWidget() {
           : <span style={{ color: '#b91c1c' }}>Write it as band + cup, e.g. 75B or 34C</span>)}
       </div>)(bustFromBra(bra))}
       {pick && <p className="text-xs" style={{ opacity: 0.7 }}>Shown on the nearest simulated body: {pick.body.height.toFixed(0)} cm tall, {bustWord.toLowerCase()} {pick.body.chest.toFixed(0)}, hips {(pick.body.hip ?? 0).toFixed(0)}, waist {(pick.body.waist ?? 0).toFixed(0)} cm{pick.byTape ? ' (matched to your tape numbers)' : ''}. Your numbers stay on this page.</p>}
-      {isTop && <div className="grid grid-cols-2 gap-3">
+      {isTop && <div className={`grid ${showAll ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-2'} gap-3`}>
         {topRows.map(({ z, n, ease, label, color, yours, tooSmall }) => (
           <section key={z} className="space-y-1">
             <div className="flex items-baseline gap-2"><span className="font-semibold">{z}</span>{yours && <span className="text-xs rounded-full px-2" style={{ background: '#1c1917', color: '#fff' }}>suggested</span>}</div>
