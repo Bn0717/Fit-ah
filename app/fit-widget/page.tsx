@@ -15,6 +15,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { jeansState, type PantsData } from '../fit-lab/jeansFit';
 import { bustFromBra, lengthWords, pushOutside, suggestTop, type GridMeta } from '../fit-lab/engine';
+import WomenInputs, { bustOf, rangesOf, readIn, saveIn, waistHipOf, type WomenIn } from './WomenInputs';
 import { browColour, headFrame, pushHairOut, readLook, readPart, relaxHands, saveLook, type LookChoice, type LookIndex, type PackPart } from './look';
 
 const ROOT = '/models/fitlab/widget';
@@ -362,6 +363,12 @@ export default function FitWidget() {
       .catch(() => use(PRODUCTS[product] ?? null));
   }, [product]);
   const women = !!info?.women, isTop = info?.kind === 'top';
+  // women's tops: height + bra size (or bust) pick the body; shape / waist / hips only feed the honest notes (WomenInputs.tsx)
+  const wIn = women && isTop;
+  const [wi, setWi] = useState<WomenIn>(readIn);
+  const changeWi = (v: WomenIn) => { setWi(v); saveIn(v); };
+  const wBust = bustOf(wi)?.bust ?? wi.bust;
+  const hUse = wIn ? wi.h : height, cUse = wIn ? wBust : chest;
   // women's look (hair, skin tone): the list loads with the product; the choice is remembered on this device. The
   // pictures wait for the list (else the body's men's hair would flash), but a list that fails is simply not used
   const [lookIdx, setLookIdx] = useState<LookIndex | null>(null), [lookDone, setLookDone] = useState(false);
@@ -403,12 +410,12 @@ export default function FitWidget() {
     let best: { k: string; d: number } | null = null;
     for (const k of keys) {
       const b = meta.body[k]; if (!b) continue;
-      const d = Math.abs(b.height - height) / 5 + (w === null && hp === null ? Math.abs(b.chest - chest) / 5
+      const d = Math.abs(b.height - hUse) / 5 + (w === null && hp === null ? Math.abs(b.chest - cUse) / 5
         : (w !== null ? Math.abs((b.waist ?? 0) - w) / 4 : 0) + (hp !== null ? Math.abs((b.hip ?? 0) - hp) / 4 : 0));
       if (!best || d < best.d) best = { k, d };
     }
     return best && { key: best.k, body: meta.body[best.k], byTape: w !== null || hp !== null };
-  }, [meta, pants, tops, isTop, height, chest, waist, hip, info]);
+  }, [meta, pants, tops, isTop, hUse, cUse, waist, hip, info]);
 
   const rows = useMemo(() => {
     if (!meta || !pants || !pick || !info) return [];
@@ -432,7 +439,10 @@ export default function FitWidget() {
     // women too, bust read on the brand's chart: these Uniqlo tees are unisex and "follow men's sizing"; women's reviews
     // (6 Dec 2026: 171 cm / 60 kg -> S, 175 / 63 -> M, ~157 -> S) match the chart, the simulation rule was 1-2 sizes big
     const ranges = info.body_size ? info.sizes.map(z => info.body_size?.[z]?.chest ?? null) : null;
-    const sg = suggestTop(nums, pick.body.chest, info.intended_fit ?? 'Regular', ranges);
+    // her own bust when it is past the simulated bodies (more than a grid step away): a bust of 125 read on the 106 body
+    // would suggest a size too small; inside the grid the drawn body's bust keeps the room numbers matching the picture
+    const bc = cUse != null && Math.abs(cUse - pick.body.chest) > 6 ? cUse : pick.body.chest;
+    const sg = suggestTop(nums, bc, info.intended_fit ?? 'Regular', ranges);
     const all = info.sizes.map((z, k) => {
       const r = sg.rows[k];
       return r ? { z, n: nums[k], ease: r.ease, label: r.label, color: r.color, tight: r.tight, tooSmall: r.tooSmall } : { z, n: null, ease: 0, label: '', color: '', tight: false, tooSmall: false };
@@ -443,8 +453,38 @@ export default function FitWidget() {
     // beside it: the brand's other size when the chest is between two (e.g. bust 88 = S or M), else the next size up
     const j = sg.alt >= 0 ? sg.alt : i + 1 < all.length ? i + 1 : i - 1;
     return [{ ...all[i], yours: true }, ...(j >= 0 ? [{ ...all[j], yours: false }] : [])].sort((a, b) => info.sizes.indexOf(a.z) - info.sizes.indexOf(b.z));
-  }, [isTop, tops, pick, info, showAll]);
+  }, [isTop, tops, pick, info, showAll, cUse]);
 
+  // women's tops: her waist / hips (shape estimate or slider) against the body drawn. The body's waist and hips are
+  // locked to its bust, so a gap over 3 cm is said in words; the hem room uses the brand's chest width (the brand gives
+  // no hem width; a straight tee's hem is about as wide as its chest)
+  const G = meta && wIn ? rangesOf(meta) : null;   // what the simulated bodies cover
+  const wh = wIn ? waistHipOf(wi, wBust) : null;
+  const dW = wh?.waist != null && pick?.body.waist ? Math.round(wh.waist - pick.body.waist) : 0;
+  const dH = wh?.hip != null && pick?.body.hip ? Math.round(wh.hip - pick.body.hip) : 0;
+  const notes: string[] = [];
+  // outside the simulated bodies: the nearest one is shown, said kindly, with what it means for this tee and the verdict
+  const out = (x: number | null | undefined, r: [number, number] | undefined) => (x == null || !r ? 0 : x > r[1] ? 1 : x < r[0] ? -1 : 0);
+  const oH = out(wIn ? wi.h : null, G?.h), oB = out(wIn ? wBust : null, G?.b), oHip = out(wh?.hip, G?.hp), oW = out(wh?.waist, G?.w);
+  if (pick && oH) notes.push(oH > 0 ? `We haven't simulated a body this tall yet, so you're seeing the closest one (${pick.body.height.toFixed(0)} cm). On you, the tee will end higher than drawn, and the length words are for that body.`
+    : `We haven't simulated a body this petite yet, so you're seeing the closest one (${pick.body.height.toFixed(0)} cm). On you, the tee will reach lower than drawn, and the length words are for that body.`);
+  if (pick && oB) notes.push(oB > 0 ? `We haven't simulated a body with a bust this full yet, so you're seeing the closest one (bust ${pick.body.chest.toFixed(0)}). The chest will fit closer than drawn, and the suggested size is less certain for you: compare it with the size up.`
+    : `We haven't simulated a body with a bust this slim yet, so you're seeing the closest one (bust ${pick.body.chest.toFixed(0)}). The tee will be roomier than drawn, and the suggested size is less certain for you: compare it with the size down.`);
+  if (pick && oHip) notes.push(oHip > 0 ? `We haven't simulated a body with hips this full yet, so you're seeing the closest one (hips ${(pick.body.hip ?? 0).toFixed(0)}). The fit at the hips will be closer than drawn.`
+    : `We haven't simulated a body with hips this slim yet, so you're seeing the closest one (hips ${(pick.body.hip ?? 0).toFixed(0)}). The hem will hang looser than drawn.`);
+  if (pick && oW) notes.push(oW > 0 ? `We haven't simulated a body with a waist this full yet, so you're seeing the closest one (waist ${(pick.body.waist ?? 0).toFixed(0)}). The tee will sit closer at the waist than drawn.`
+    : `We haven't simulated a body with a waist this slim yet, so you're seeing the closest one (waist ${(pick.body.waist ?? 0).toFixed(0)}). The tee will hang looser at the waist than drawn.`);
+  if (!oHip && Math.abs(dH) > 3) notes.push(dH > 0 ? `Your hips are about ${dH} cm fuller than the body shown: where this tee reaches the hips, it may sit closer there than drawn.`
+    : `Your hips are about ${-dH} cm slimmer than the body shown: the hem may hang a little looser than drawn.`);
+  if (!oW && Math.abs(dW) > 3) notes.push(dW > 0 ? `Your waist is about ${dW} cm fuller than the body shown: the tee may sit closer at the waist than drawn.`
+    : `Your waist is about ${-dW} cm slimmer than the body shown: the tee may hang a little looser at the waist than drawn.`);
+  const hemRoom = (z: string, n: TopNums) => {
+    const c = tops?.[z]?.chart?.chest;
+    if (!c || !wh?.hip || Math.abs(dH) <= 3 || !pick || n.hem_front_cm == null || n.crotch_cm == null) return null;
+    if ((n.hem_front_cm - n.crotch_cm) / pick.body.height * 100 >= 9) return 'Hips: this size ends above them';
+    const r = Math.round(c * 2 - wh.hip);
+    return r >= 0 ? `Hips: about ${r} cm of room at the hem (from the brand's chest width)` : `Hips: about ${-r} cm more than the hem is wide; it may ride up (from the brand's chest width)`;
+  };
   if (off || !product || !info) return null;
   // one shown size drawn arms-out (snug: blender/armsdown_apose_pairs.py) beside an arms-down one: the arms-out one looks
   // wider than it is, so it says why (scripts/fitlab/widget_pose_check.mjs lists the bodies where this happens)
@@ -458,21 +498,23 @@ export default function FitWidget() {
         <div className="text-xs uppercase tracking-wide" style={{ opacity: 0.6 }}>{info.brand}</div>
         <h1 className="text-lg font-semibold">{info.name}: see your size</h1>
       </header>
-      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-sm">
+      {wIn && <WomenInputs value={wi} onChange={changeWi} shownWaist={pick?.body.waist ?? null} shownHip={pick?.body.hip ?? null} />}
+      {!wIn && <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-sm">
         <label className="flex flex-col gap-1">Height (cm)<input type="number" min={hr[0] - 5} max={hr[1] + 5} value={height} onChange={e => setHeight(+e.target.value)} className="rounded-lg border px-2 py-1" /></label>
         <label className="flex flex-col gap-1">{bustWord} (cm)<input type="number" min={70} max={136} value={chest} onChange={e => setChest(+e.target.value)} className="rounded-lg border px-2 py-1" /></label>
         {!isTop && <><label className="flex flex-col gap-1">Waist (cm, optional)<input type="number" min={55} max={125} value={waist} onChange={e => setWaist(e.target.value)} placeholder="tape" className="rounded-lg border px-2 py-1" /></label>
         <label className="flex flex-col gap-1">Hips (cm, optional)<input type="number" min={70} max={140} value={hip} onChange={e => setHip(e.target.value)} placeholder="tape" className="rounded-lg border px-2 py-1" /></label>
         {hasDrop && <label className="flex items-end gap-2 pb-1"><input type="checkbox" checked={belt} onChange={e => setBelt(e.target.checked)} />with a belt</label>}</>}
-      </div>
-      {women && (b => <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+      </div>}
+      {women && !isTop && (b => <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
         <label className="flex items-center gap-2">Don&apos;t know your bust? Bra size<input value={bra} onChange={e => setBra(e.target.value)} placeholder="e.g. 75B or 34C" aria-label="Bra size" className="w-28 rounded-lg border px-2 py-1" /></label>
         {bra.trim() && (b
           ? <><span>bust about {b.low === b.high ? b.bust : `${Math.round(b.low)}-${Math.round(b.high)}`} cm (bra sizes vary by brand; a tape measure is exact)</span>
             {b.bust !== chest && <button type="button" onClick={() => setChest(b.bust)} className="rounded-lg border px-2 py-1">Use {b.bust} cm</button>}</>
           : <span style={{ color: '#b91c1c' }}>Write it as band + cup, e.g. 75B or 34C</span>)}
       </div>)(bustFromBra(bra))}
-      {pick && <p className="text-xs" style={{ opacity: 0.7 }}>Shown on the nearest simulated body: {pick.body.height.toFixed(0)} cm tall, {bustWord.toLowerCase()} {pick.body.chest.toFixed(0)}, hips {(pick.body.hip ?? 0).toFixed(0)}, waist {(pick.body.waist ?? 0).toFixed(0)} cm{pick.byTape ? ' (matched to your tape numbers)' : ''}. Your numbers stay on this page.</p>}
+      {pick && <p className="text-xs" style={{ opacity: 0.7 }}>Shown on the nearest simulated body: {pick.body.height.toFixed(0)} cm tall, {bustWord.toLowerCase()} {pick.body.chest.toFixed(0)}, hips {(pick.body.hip ?? 0).toFixed(0)}, waist {(pick.body.waist ?? 0).toFixed(0)} cm{pick.byTape ? ' (matched to your tape numbers)' : ''}. {wIn ? ' Only height and bust choose this body.' : ' Your numbers stay on this page.'}</p>}
+      {wIn && notes.length > 0 && <div className="space-y-1 rounded-xl px-3 py-2 text-xs" style={{ background: '#fdf6e7', color: '#78350f' }}>{notes.map(t => <p key={t}>{t}</p>)}</div>}
       {lookProp && <div className="text-xs">
         <button type="button" onClick={() => setLookOpen(o => !o)} aria-expanded={lookOpen} aria-controls="look-picker"
           className="rounded-full border px-3 py-1" style={{ background: lookOpen ? '#1c1917' : '#fff', color: lookOpen ? '#fff' : '#1c1917' }}>Edit look</button>
@@ -504,6 +546,7 @@ export default function FitWidget() {
               <div className="font-semibold" style={{ color }}>{label}</div>
               {n.pose === 'apose' && mixedPose && <div style={{ opacity: 0.7 }}>Drawn with the arms out: this size is snug, so the sleeves could not follow the arms down. It looks a little wider here than it will be.</div>}
               <div>{bustWord}: {ease >= 0 ? `${ease.toFixed(0)} cm of room` : `${(-ease).toFixed(0)} cm too small`}</div>
+              {wIn && (h => h && <div>{h}</div>)(hemRoom(z, n))}
               <div>Length: {n.hem_front_cm != null && n.crotch_cm != null && pick ? `${lengthWords(n.hem_front_cm, n.crotch_cm, pick.body.height)} (${n.length_cm.toFixed(0)} cm)` : `${n.length_cm.toFixed(0)} cm`}</div>
             </div>}
           </section>
