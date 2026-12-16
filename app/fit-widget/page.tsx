@@ -445,7 +445,8 @@ export default function FitWidget() {
     const sg = suggestTop(nums, bc, info.intended_fit ?? 'Regular', ranges);
     const all = info.sizes.map((z, k) => {
       const r = sg.rows[k];
-      return r ? { z, n: nums[k], ease: r.ease, label: r.label, color: r.color, tight: r.tight, tooSmall: r.tooSmall } : { z, n: null, ease: 0, label: '', color: '', tight: false, tooSmall: false };
+      return r ? { z, n: nums[k], ease: r.ease, label: r.label, tier: r.tier, color: r.color, tight: r.tight, tooSmall: r.tooSmall, onChart: !!ranges?.[k] && bc >= ranges[k]![0] && bc <= ranges[k]![1] }
+        : { z, n: null, ease: 0, label: '', tier: '', color: '', tight: false, tooSmall: false, onChart: false };
     });
     const i = sg.index;
     if (showAll) return all.map((r, k) => ({ ...r, yours: k === i }));
@@ -463,27 +464,35 @@ export default function FitWidget() {
   const dW = wh?.waist != null && pick?.body.waist ? Math.round(wh.waist - pick.body.waist) : 0;
   const dH = wh?.hip != null && pick?.body.hip ? Math.round(wh.hip - pick.body.hip) : 0;
   const notes: string[] = [];
-  // outside the simulated bodies: the nearest one is shown, said kindly, with what it means for this tee and the verdict
+  // outside the simulated bodies: the nearest one is shown, said kindly and short (one line each)
   const out = (x: number | null | undefined, r: [number, number] | undefined) => (x == null || !r ? 0 : x > r[1] ? 1 : x < r[0] ? -1 : 0);
-  const oH = out(wIn ? wi.h : null, G?.h), oB = out(wIn ? wBust : null, G?.b), oHip = out(wh?.hip, G?.hp), oW = out(wh?.waist, G?.w);
-  if (pick && oH) notes.push(oH > 0 ? `We haven't simulated a body this tall yet, so you're seeing the closest one (${pick.body.height.toFixed(0)} cm). On you, the tee will end higher than drawn, and the length words are for that body.`
-    : `We haven't simulated a body this petite yet, so you're seeing the closest one (${pick.body.height.toFixed(0)} cm). On you, the tee will reach lower than drawn, and the length words are for that body.`);
-  if (pick && oB) notes.push(oB > 0 ? `We haven't simulated a body with a bust this full yet, so you're seeing the closest one (bust ${pick.body.chest.toFixed(0)}). The chest will fit closer than drawn, and the suggested size is less certain for you: compare it with the size up.`
-    : `We haven't simulated a body with a bust this slim yet, so you're seeing the closest one (bust ${pick.body.chest.toFixed(0)}). The tee will be roomier than drawn, and the suggested size is less certain for you: compare it with the size down.`);
-  if (pick && oHip) notes.push(oHip > 0 ? `We haven't simulated a body with hips this full yet, so you're seeing the closest one (hips ${(pick.body.hip ?? 0).toFixed(0)}). The fit at the hips will be closer than drawn.`
-    : `We haven't simulated a body with hips this slim yet, so you're seeing the closest one (hips ${(pick.body.hip ?? 0).toFixed(0)}). The hem will hang looser than drawn.`);
-  if (pick && oW) notes.push(oW > 0 ? `We haven't simulated a body with a waist this full yet, so you're seeing the closest one (waist ${(pick.body.waist ?? 0).toFixed(0)}). The tee will sit closer at the waist than drawn.`
-    : `We haven't simulated a body with a waist this slim yet, so you're seeing the closest one (waist ${(pick.body.waist ?? 0).toFixed(0)}). The tee will hang looser at the waist than drawn.`);
-  if (!oHip && Math.abs(dH) > 3) notes.push(dH > 0 ? `Your hips are about ${dH} cm fuller than the body shown: where this tee reaches the hips, it may sit closer there than drawn.`
-    : `Your hips are about ${-dH} cm slimmer than the body shown: the hem may hang a little looser than drawn.`);
-  if (!oW && Math.abs(dW) > 3) notes.push(dW > 0 ? `Your waist is about ${dW} cm fuller than the body shown: the tee may sit closer at the waist than drawn.`
-    : `Your waist is about ${-dW} cm slimmer than the body shown: the tee may hang a little looser at the waist than drawn.`);
-  const hemRoom = (z: string, n: TopNums) => {
-    const c = tops?.[z]?.chart?.chest;
-    if (!c || !wh?.hip || Math.abs(dH) <= 3 || !pick || n.hem_front_cm == null || n.crotch_cm == null) return null;
-    if ((n.hem_front_cm - n.crotch_cm) / pick.body.height * 100 >= 9) return 'Hips: this size ends above them';
-    const r = Math.round(c * 2 - wh.hip);
-    return r >= 0 ? `Hips: about ${r} cm of room at the hem (from the brand's chest width)` : `Hips: about ${-r} cm more than the hem is wide; it may ride up (from the brand's chest width)`;
+  const oH = out(wIn ? wi.h : null, G?.h), oB = out(wIn ? wBust : null, G?.b);
+  if (pick && oH) notes.push(`${oH > 0 ? 'Taller' : 'More petite'} than our bodies so far: shown on the closest (${pick.body.height.toFixed(0)} cm). The tee will end ${oH > 0 ? 'higher' : 'lower'} on you.`);
+  if (pick && oB) notes.push(`Bust ${oB > 0 ? 'fuller' : 'slimmer'} than our bodies so far: shown on the closest (${pick.body.chest.toFixed(0)}). Sizes are read from your bust; it will be ${oB > 0 ? 'closer' : 'roomier'} than drawn.`);
+  // waist / hips, per size under each picture: the grid's waist and hips follow its bust, so her own are said in words.
+  // Hem room = the brand's chest width x 2 - her hips (the brand gives no hem width; a straight tee's hem is about as wide)
+  const usedChart = wh?.hip != null && Math.abs(dH) > 3 && topRows.some(r => !!tops?.[r.z]?.chart?.chest);
+  const shapeLines = (z: string, n: TopNums) => {
+    const L: string[] = [];
+    if (!pick || !wh) return L;
+    if (wh.hip != null && Math.abs(dH) > 3) {
+      const c = tops?.[z]?.chart?.chest, cropped = n.hem_front_cm != null && n.crotch_cm != null && (n.hem_front_cm - n.crotch_cm) / pick.body.height * 100 >= 9;
+      if (cropped) L.push('Hips: it ends above them.');
+      else if (c) {
+        const r = Math.round(c * 2 - wh.hip);
+        L.push(r < 0 ? `Hips: ${-r} cm more than the hem; it may ride up.` : r < 4 ? `Hips: ${r} cm of room at the hem; it may sit close.`
+          : `Hips: ${r} cm of room at the hem, ${dH > 0 ? 'closer' : 'looser'} than drawn.`);
+      } else L.push(`Hips: ${Math.abs(dH)} cm ${dH > 0 ? 'fuller' : 'slimmer'} than shown, so ${dH > 0 ? 'closer' : 'looser'} there.`);
+    }
+    if (wh.waist != null && Math.abs(dW) > 3) L.push(`Waist: ${Math.abs(dW)} cm ${dW > 0 ? 'fuller' : 'slimmer'} than shown, so ${dW > 0 ? 'closer' : 'looser'} there.`);
+    return L;
+  };
+  // why this size, in one line from the numbers: the room at her bust and how it compares with the cut the brand designed
+  const intended = (info?.intended_fit ?? 'Regular').toLowerCase();
+  const why = (z: string, ease: number, tier: string, onChart: boolean) => {
+    const t = tier.toLowerCase(), k = ['compression', 'slim', 'regular', 'relaxed', 'oversized'];
+    const look = t === intended ? `the ${t} fit this tee is designed for` : k.indexOf(t) > k.indexOf(intended) ? `a ${t} fit, roomier than its ${intended} cut` : `a ${t} fit, closer than its ${intended} cut`;
+    return `${onChart ? `${info?.brand ?? 'The brand'}'s size for your bust. ` : ''}${Math.round(ease)} cm of room at the bust: ${look}.`;
   };
   if (off || !product || !info) return null;
   // one shown size drawn arms-out (snug: blender/armsdown_apose_pairs.py) beside an arms-down one: the arms-out one looks
@@ -537,16 +546,17 @@ export default function FitWidget() {
         </div>}
       </div>}
       {isTop && (!women || lookDone) && <div className={`grid ${showAll ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-2'} gap-3`}>
-        {topRows.map(({ z, n, ease, label, color, yours, tooSmall }) => (
+        {topRows.map(({ z, n, ease, label, tier, color, yours, tooSmall, onChart }) => (
           <section key={z} className="space-y-1">
             <div className="flex items-baseline gap-2"><span className="font-semibold">{z}</span>{yours && <span className="text-xs rounded-full px-2" style={{ background: '#1c1917', color: '#fff' }}>suggested</span>}</div>
             {!n || !pick || tooSmall ? <div className="w-full flex items-center justify-center p-3 text-center text-sm" style={{ aspectRatio: '3 / 4', background: '#f4efe7', borderRadius: 16, color: '#b91c1c' }}>{n && tooSmall ? 'Too small to put on' : 'Not simulated for this body yet'}</div>
               : <View garment={`${ROOT}/${product}/${z}`} top bodyKey={pick.key} centre={meta!.centre} bodyDir={n.pose === 'apose' ? `${bodyDir}_apose` : bodyDir} heightM={pick.body.height / 100} look={lookProp} />}
             {n && <div className="text-xs space-y-0.5">
               <div className="font-semibold" style={{ color }}>{label}</div>
+              {wIn && yours && !tooSmall && <div style={{ opacity: 0.8 }}>{why(z, ease, tier, onChart)}</div>}
               {n.pose === 'apose' && mixedPose && <div style={{ opacity: 0.7 }}>Drawn with the arms out: this size is snug, so the sleeves could not follow the arms down. It looks a little wider here than it will be.</div>}
-              <div>{bustWord}: {ease >= 0 ? `${ease.toFixed(0)} cm of room` : `${(-ease).toFixed(0)} cm too small`}</div>
-              {wIn && (h => h && <div>{h}</div>)(hemRoom(z, n))}
+              {!(wIn && yours && !tooSmall) && <div>{bustWord}: {ease >= 0 ? `${ease.toFixed(0)} cm of room` : `${(-ease).toFixed(0)} cm too small`}</div>}
+              {wIn && shapeLines(z, n).map(t => <div key={t} style={{ color: '#92400e' }}>{t}</div>)}
               <div>Length: {n.hem_front_cm != null && n.crotch_cm != null && pick ? `${lengthWords(n.hem_front_cm, n.crotch_cm, pick.body.height)} (${n.length_cm.toFixed(0)} cm)` : `${n.length_cm.toFixed(0)} cm`}</div>
             </div>}
           </section>
@@ -570,7 +580,7 @@ export default function FitWidget() {
           );
         })}
       </div>}
-      <p className="text-xs" style={{ opacity: 0.55 }}>A cloth simulation of this garment on a body close to yours, not a photo. Drag to turn.</p>
+      <p className="text-xs" style={{ opacity: 0.55 }}>A cloth simulation of this garment on a body close to yours, not a photo. Drag to turn.{usedChart ? ' Hem room uses the brand’s chest width.' : ''}</p>
     </main>
   );
 }

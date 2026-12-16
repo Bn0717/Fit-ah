@@ -53,11 +53,11 @@ export function bustOf(v: WomenIn) {
 // a shape picture's waist / hips as offsets from the bust: rough starting points the sliders fine-tune (the grid's own
 // bodies are bust - 16 / bust + 7, between pear and hourglass)
 const SHAPES: { id: Shape; label: string; w: number; hp: number; sil: [number, number, number, number] }[] = [
-  { id: 'straight', label: 'Straight', w: -8, hp: 3, sil: [10, 10, 9, 10] },
-  { id: 'pear', label: 'Pear', w: -14, hp: 14, sil: [8.5, 9, 7, 13] },
-  { id: 'hourglass', label: 'Hourglass', w: -24, hp: 2, sil: [10, 11, 6.5, 11] },
-  { id: 'apple', label: 'Apple', w: -3, hp: -1, sil: [10, 11, 11.5, 10] },
-  { id: 'inverted', label: 'Inverted triangle', w: -14, hp: -6, sil: [12.5, 11.5, 8, 8.5] },
+  { id: 'straight', label: 'Straight', w: -8, hp: 3, sil: [9.5, 9.5, 9, 9.5] },
+  { id: 'pear', label: 'Pear', w: -14, hp: 14, sil: [7, 7.5, 6, 14.5] },
+  { id: 'hourglass', label: 'Hourglass', w: -24, hp: 2, sil: [10.5, 12, 5, 12] },
+  { id: 'apple', label: 'Apple', w: -3, hp: -1, sil: [9.5, 11, 13, 9] },
+  { id: 'inverted', label: 'Inverted triangle', w: -14, hp: -6, sil: [14.5, 12, 7.5, 7] },
 ];
 // waist / hips used for the notes: a slider value wins, else the shape's estimate, else unknown (null)
 export function waistHipOf(v: WomenIn, bust: number) {
@@ -81,9 +81,9 @@ function Silhouette({ sil }: { sil: [number, number, number, number] }) {
     d += ` C${(p1[0] + (p2[0] - p0[0]) / 6).toFixed(1)},${(p1[1] + (p2[1] - p0[1]) / 6).toFixed(1)} ${(p2[0] - (p3[0] - p1[0]) / 6).toFixed(1)},${(p2[1] - (p3[1] - p1[1]) / 6).toFixed(1)} ${p2[0]},${p2[1]}`;
   }
   return (
-    <svg viewBox="0 0 40 54" width={34} height={46} aria-hidden="true">
-      <circle cx={c} cy={3.2} r={3.2} fill="currentColor" opacity={0.35} />
-      <path d={`${d} Z`} fill="currentColor" opacity={0.35} />
+    <svg viewBox="0 0 40 54" width={36} height={49} aria-hidden="true">
+      <circle cx={c} cy={3.2} r={3.2} fill="currentColor" />
+      <path d={`${d} Z`} fill="currentColor" />
     </svg>
   );
 }
@@ -163,7 +163,7 @@ export default function WomenInputs({ value: v, onChange, shownWaist, shownHip }
             <select value={v.cup} onChange={e => set({ cup: e.target.value })} aria-label="Cup" className={sel} style={{ minHeight: 36 }}>
               {CUPS[v.sys].map(x => <option key={x} value={x}>{x}</option>)}</select>
           </div>
-          <p className="text-xs" style={{ opacity: 0.7 }}>{b ? <>Bust about {b.low === b.high ? b.bust : `${Math.round(b.low)}–${Math.round(b.high)}`} cm. Bra sizes vary by brand; a tape measure is exact. Cup is not drawn yet: the body has a typical cup for this bust.</> : 'This band + cup is not on our chart: try bust in cm.'}</p>
+          <p className="text-xs" style={{ opacity: 0.7 }}>{b ? <>Bust about {b.low === b.high ? b.bust : `${Math.round(b.low)}–${Math.round(b.high)}`} cm. Your size is worked out from your bust; the body shows a typical cup for it.</> : 'This band + cup is not on our chart: try bust in cm.'}</p>
         </> : <Slider label="Bust (fullest part)" value={clamp(v.bust, R.b)} range={R.b} onChange={x => set({ bust: x })} shown={`${clamp(v.bust, R.b)} cm`} />}
       </div>
 
@@ -174,7 +174,7 @@ export default function WomenInputs({ value: v, onChange, shownWaist, shownHip }
             const on = v.shape === s.id;
             return (
               <button key={s.id} type="button" role="radio" aria-checked={on} onClick={() => set({ shape: on ? null : s.id, waist: null, hip: null })}
-                className="flex flex-col items-center gap-0.5 rounded-lg border px-0.5 py-1 text-xs leading-tight" style={{ borderColor: on ? '#1c1917' : '#e7e1d8', borderWidth: on ? 2 : 1, background: '#fff', color: on ? '#1c1917' : '#57534e' }}>
+                className="flex flex-col items-center gap-0.5 rounded-lg border px-0.5 py-1 text-xs leading-tight" style={{ borderColor: on ? '#1c1917' : '#e7e1d8', borderWidth: on ? 2 : 1, background: on ? '#f4efe7' : '#fff', color: on ? '#1c1917' : '#a8a29e' }}>
                 <Silhouette sil={s.sil} /><span className="text-center" style={{ fontSize: 11 }}>{s.id === 'inverted' ? <>Inverted<br />triangle</> : s.label}</span>
               </button>);
           })}
@@ -190,9 +190,10 @@ export default function WomenInputs({ value: v, onChange, shownWaist, shownHip }
         </>}
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-xs" style={{ opacity: 0.6 }}>Saved only on this device. Your numbers are never sent.</p>
-        <button type="button" onClick={() => set({ done: true })} className="rounded-full px-4 py-2 text-sm" style={{ background: '#1c1917', color: '#fff', minHeight: 40 }}>Show my size</button>
+      {/* sticky while editing: "Show my size" stays in reach on a phone however far down the form she is */}
+      <div className="sticky bottom-0 -mx-3 -mb-3 flex items-center justify-between gap-2 rounded-b-xl border-t px-3 py-2" style={{ background: '#fbf8f3', borderColor: '#e7e1d8' }}>
+        <p className="min-w-0 text-xs" style={{ opacity: 0.6 }}>Saved only on this device, never sent.</p>
+        <button type="button" onClick={() => set({ done: true })} className="shrink-0 rounded-full px-4 py-2 text-sm" style={{ background: '#1c1917', color: '#fff', minHeight: 40 }}>Show my size</button>
       </div>
     </div>
   );
