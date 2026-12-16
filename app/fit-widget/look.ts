@@ -12,7 +12,7 @@ export type LookIndex = {
 };
 export type LookChoice = { hair: string; skin: string };
 export type PackPart = { name: string; verts: number; indices: number; texture: string;
-  color?: [number, number, number]; alphaTest?: number; roughness?: number; opaque?: boolean };
+  color?: [number, number, number]; alphaTest?: number; roughness?: number; opaque?: boolean; transparent?: boolean; opacity?: number };
 
 // the shopper's choice, remembered on this device (private windows / blocked storage: just not remembered)
 const KEY = 'fitah.look.v1';
@@ -83,13 +83,13 @@ export function pushHairOut(hair: Float32Array, shirt: Float32Array, gapM = 0.00
   return moved;
 }
 
-// PROTOTYPE (round 3, off unless ?hands=1): relax the claw hands of an arms-down body by curling the fingers a little
+// Round 3 prototype, on since round 4 (?hands=0 turns it off): relax the claw hands of an arms-down body by curling the fingers a little
 // toward the palm (the palms face the thighs). Body vertices only, past the knuckles only: wrists, arms and every
 // garment vertex stay as simulated. The hands are found from the mesh itself: below elbow height the two forearms
 // are separate pieces (joined across texture seams by position); in each, the last 5.5 % of the height from the
-// fingertips is bent round a line at the knuckles (a cylinder bend, ~0.8 rad at the tips) and the fingers' spread
+// fingertips is bent round a line at the knuckles (a cylinder bend, ~1 rad at the tips) and the fingers' spread
 // front-to-back is drawn in a little.
-export function relaxHands(P: Float32Array, idx: ArrayLike<number>, heightM: number, maxRad = 0.8) {
+export function relaxHands(P: Float32Array, idx: ArrayLike<number>, heightM: number, maxRad = 1.0) {
   const n = P.length / 3, yCut = 0.6 * heightM, par = new Int32Array(n).map((_, i) => i);
   const find = (a: number): number => { while (par[a] !== a) { par[a] = par[par[a]]; a = par[a]; } return a; };
   const join = (a: number, b: number) => { a = find(a); b = find(b); if (a !== b) par[a] = b; };
@@ -126,4 +126,15 @@ export function relaxHands(P: Float32Array, idx: ArrayLike<number>, heightM: num
     }
   }
   return bent;
+}
+
+// brow colour (round 5): follows the skin tone (a soft, lighter brown on fair skin, dark brown on deep skin) and leans
+// 40 % toward the hair's own hue; a multiplier on the dark brow texture, in linear colour
+export function browColour(toneIndex: number, toneCount: number, hair: number[] | null): [number, number, number] {
+  const t = toneCount > 1 ? toneIndex / (toneCount - 1) : 0.5;
+  const fair = [0.62, 0.47, 0.36], deep = [0.24, 0.17, 0.13];
+  const base = fair.map((f, k) => f + (deep[k] - f) * t);
+  if (!hair) return base as [number, number, number];
+  const m = Math.max(...hair, 1e-4), hue = hair.map(h => h / m), bm = Math.max(...base);
+  return base.map((b, k) => b * 0.6 + bm * hue[k] * 0.4) as [number, number, number];
 }

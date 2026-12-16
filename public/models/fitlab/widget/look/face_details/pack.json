@@ -6,12 +6,9 @@
    "verts": 124,
    "indices": 576,
    "texture": "tex_0.webp",
-   "color": [
-    0.45,
-    0.36,
-    0.3
-   ],
-   "alphaTest": 0.3
+   "alphaTest": 0.3,
+   "transparent": true,
+   "opacity": 0.85
   },
   {
    "name": "eyelashes",
@@ -31,7 +28,12 @@
    "indices": 516,
    "texture": "tex_2.webp",
    "roughness": 0.18,
-   "opaque": true
+   "opaque": true,
+   "color": [
+    0.8,
+    0.76,
+    0.7
+   ]
   }
  ],
  "layout": "per part: uint16 indices, uint16 uv x2 (/65535), 6 float32 (min xyz, step xyz) + uint16 xyz = head-frame local position"

@@ -300,9 +300,9 @@
   13155
  ],
  "scalp_color": [
-  0.0694,
-  0.0402,
-  0.0227
+  0.0674,
+  0.0391,
+  0.0221
  ],
  "layout": "per part: uint16 indices, uint16 uv x2 (/65535), 6 float32 (min xyz, step xyz) + uint16 xyz = head-frame local position"
 }

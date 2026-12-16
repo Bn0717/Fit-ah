@@ -15,7 +15,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { jeansState, type PantsData } from '../fit-lab/jeansFit';
 import { bustFromBra, lengthWords, pushOutside, suggestTop, type GridMeta } from '../fit-lab/engine';
-import { headFrame, pushHairOut, readLook, readPart, relaxHands, saveLook, type LookChoice, type LookIndex, type PackPart } from './look';
+import { browColour, headFrame, pushHairOut, readLook, readPart, relaxHands, saveLook, type LookChoice, type LookIndex, type PackPart } from './look';
 
 const ROOT = '/models/fitlab/widget';
 type Info = { name: string; brand: string; sizes: string[]; body?: string; meta?: string; women?: boolean; kind?: 'top' | 'pants'; intended_fit?: string | null;
@@ -58,7 +58,7 @@ const loadTextures = async (THREE: typeof import('three'), L: { base: { parts: {
 };
 // women's look packs (./look.ts, blender/hair_pack.py): the list once, a hair / face pack only when it is shown
 const LOOK = `${ROOT}/look`;
-const HANDS = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('hands') === '1';
+const HANDS = typeof window === 'undefined' || new URLSearchParams(window.location.search).get('hands') !== '0';   // relaxed hands: on (?hands=0 = as simulated)
 const loadLookIndex = () => once('look index', async (): Promise<LookIndex> => {
   const r = await fetch(`${LOOK}/index.json`); if (!r.ok) throw new Error(`look: ${r.status}`); return r.json();
 });
@@ -173,8 +173,11 @@ async function packGroup(s: Stage, id: string, fr: { o: number[]; s: number[] },
     geo.setAttribute('position', new THREE.BufferAttribute(r.P, 3)); geo.setAttribute('uv', new THREE.BufferAttribute(r.uv, 2));
     geo.setIndex(new THREE.BufferAttribute(r.idx, 1)); geo.computeVertexNormals();
     // hair: matte (rough, no metal), cut out by its strand alpha; brows / lashes / eyes: their own colour / gloss
-    const mat = new THREE.MeshStandardMaterial(p.opaque ? { roughness: p.roughness ?? 0.4, metalness: 0 }
-      : { roughness: p.roughness ?? 0.85, metalness: 0, side: THREE.DoubleSide, alphaTest: p.alphaTest ?? 0.45, alphaToCoverage: true });
+    // cards (hair, brows, lashes): matte (no specular) and a plain alpha cut-out. Round 4: alpha-to-coverage was the
+    // cause of the white dotted lines along hairlines, the nape and curl outlines (checked by switching only it off in
+    // the browser: the lines went; the texture's colour under its see-through texels was already the hair colour)
+    const mat = p.opaque ? new THREE.MeshStandardMaterial({ roughness: p.roughness ?? 0.4, metalness: 0 })
+      : new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, alphaTest: p.alphaTest ?? 0.45, transparent: !!p.transparent, opacity: p.opacity ?? 1, depthWrite: !p.transparent });
     if (p.color) mat.color.setRGB(p.color[0], p.color[1], p.color[2]);
     const t = tex.get(p.texture); if (t) mat.map = t;
     g.add(new THREE.Mesh(geo, mat));
@@ -211,7 +214,12 @@ async function applyLook(s: Stage, L: LookProp | null, alive: () => boolean) {
   hair.add(await scalpMesh(s, style.pack, c, fr));
   if (!alive() || s.ctx !== c || c.seq !== seq) { disposeTree(hair); if (face) disposeTree(face); return; }
   const g = new s.THREE.Group(); g.add(hair);
-  if (face) { g.add(face); for (const o of c.faceOwn) o.visible = false; }   // the look's brows / lashes / eyes replace the body's
+  if (face) {
+    g.add(face); for (const o of c.faceOwn) o.visible = false;   // the look's brows / lashes / eyes replace the body's
+    const brow = face.children[0] as import('three').Mesh | undefined, hp = await loadPack(style.pack);
+    const col = browColour(Math.max(0, L.idx.skins.indexOf(tone)), L.idx.skins.length, hp.scalpColor ? hp.scalpColor.map(v => v / 0.7) : null);
+    if (brow) (brow.material as import('three').MeshLambertMaterial).color.setRGB(col[0], col[1], col[2]);
+  }
   if (c.look) { c.look.removeFromParent(); disposeTree(c.look); }
   c.look = g; s.content?.add(g); s.render();
 }
@@ -236,7 +244,9 @@ function View({ garment, top, bodyKey, centre, bodyDir, heightM, look }: { garme
     stage.current = (async () => {
       const THREE = await import('three'); const { OrbitControls } = await import('three/addons/controls/OrbitControls.js');
       if (dead || !ref.current) return null;
-      const el = ref.current, r = new THREE.WebGLRenderer({ antialias: true, alpha: true }); renderer = r;
+      // an opaque canvas painted the card colour (nothing on the page can show through a model's edges)
+      const el = ref.current, r = new THREE.WebGLRenderer({ antialias: true, alpha: false }); renderer = r;
+      r.setClearColor(0xf4efe7, 1);
       r.domElement.style.display = 'block';   // no gap under the canvas: the box keeps its 3:4 size when the canvas is resized
       el.replaceChildren(r.domElement);
       // light (round 2, 16 Dec 2026): a soft sky + key / fill / rim that turn with the camera (the side being looked
@@ -282,7 +292,7 @@ function View({ garment, top, bodyKey, centre, bodyDir, heightM, look }: { garme
         loadTextures(THREE, bodyL), loadTextures(THREE, pantsL)]);
       if (dead) return;
       const bodyD = decode(bodyP), gD = decode(pantsP);
-      // PROTOTYPE, off by default: ?hands=1 relaxes the claw hands (arms-down bodies, body vertices only)
+      // relaxed hands (round 4: on; ?hands=0 shows them as simulated): arms-down bodies, body vertices past the knuckles only
       if (HANDS && top && !bodyDir.endsWith('_apose')) relaxHands(partOf(bodyL, bodyD.P, bodyL.base.parts[0].mesh)!, arraysOf(bodyL)[0].idx, heightM);
       // a top was simulated on the skin: it is moved out over the body's basic leggings (engine.ts pushOutside), or
       // they poke through its hem. Only the shirt moves: the leggings are painted on the skin, so pressing them in
@@ -323,7 +333,7 @@ function View({ garment, top, bodyKey, centre, bodyDir, heightM, look }: { garme
     stage.current?.then(s => (s ? applyLook(s, lookRef.current, () => !dead) : undefined)).catch(e => { if (!dead) setErr(String(e)); });
     return () => { dead = true; };
   }, [lookOn, hair, skinId]);
-  return <div ref={ref} className="w-full" style={{ aspectRatio: '3 / 4', background: '#f4efe7', borderRadius: 16 }}>{err && <p className="p-3 text-xs" style={{ color: '#b91c1c' }}>{err}</p>}</div>;
+  return <div ref={ref} className="w-full" style={{ aspectRatio: '3 / 4', background: '#f4efe7', borderRadius: 16, overflow: 'hidden' }}>{err && <p className="p-3 text-xs" style={{ color: '#b91c1c' }}>{err}</p>}</div>;
 }
 
 
