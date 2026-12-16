@@ -1,0 +1,586 @@
+'use client';
+// Shop widget prototype ("level 0", 16 Nov 2026): the honest "see your size" picture for ONE pants product, light
+// enough for a shop page. Picture for look, numbers for size: two sizes side by side on the grid body nearest to the
+// shopper, with the room at the waist, the hem and the slip under each.
+//  - Light: the triangles + textures are downloaded once, then one small file per size for that one body
+//    (scripts/fitlab/split_bodies.mjs; about 1.1 MB for the first picture instead of 30+ MB).
+//  - No mixing: the single nearest simulated body is shown as it was simulated (no blend between bodies).
+//  - By waist: when the shopper gives a waist, the body is chosen by height + waist (pants fit at the waist), else by
+//    height + chest.
+//  - Private: the numbers typed here stay in this page; only the nearest body's file name is requested.
+//  - Kill switch: /models/fitlab/widget/<product>/off.json present = the widget shows nothing for that product.
+//  - Any product: /fit-widget?p=<folder> reads /models/fitlab/widget/<folder>/info.json (name, brand, sizes, and which
+//    body set: men's grid by default, or the women's grid: body "body_women" + its meta), so a brand's product needs
+//    no code change (16 Nov 2026, women's bodies).
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { jeansState, type PantsData } from '../fit-lab/jeansFit';
+import { bustFromBra, lengthWords, pushOutside, suggestTop, type GridMeta } from '../fit-lab/engine';
+import WomenInputs, { bustOf, rangesOf, readIn, saveIn, waistHipOf, type WomenIn } from './WomenInputs';
+import { browColour, headFrame, pushHairOut, readLook, readPart, relaxHands, saveLook, type LookChoice, type LookIndex, type PackPart } from './look';
+
+const ROOT = '/models/fitlab/widget';
+type Info = { name: string; brand: string; sizes: string[]; body?: string; meta?: string; women?: boolean; kind?: 'top' | 'pants'; intended_fit?: string | null;
+  body_size?: Record<string, { chest?: [number, number] }> | null };
+// a top's simulated numbers on each grid body (blender/build_shirt_meta.py, via scripts/fitlab/widget_product.mjs --top)
+// pose 'apose': this size was simulated with the arms out (a snug sleeve cannot follow the arm down), so it is drawn
+// on the arms-out body, <body dir>_apose (blender/armsdown_apose_pairs.py)
+type TopNums = { chest_cm: number; length_cm: number; shoulder_cm: number; hem_cm: number; stretch_p95: number; pose?: 'apose';
+  hem_front_cm?: number; crotch_cm?: number };
+type TopFit = { chart: { chest: number; length: number; shoulder: number } | null; bodies: Record<string, TopNums> };
+const PRODUCTS: Record<string, Info> = {
+  xin: { name: '"Xin" Denim Biker Pants', brand: 'TNT CO', sizes: ['M', 'L', 'XL', '2XL'] },
+};
+const MEN_META = '/models/fitlab/bodies/grid/meta.json';
+const TONE: Record<string, string> = { green: '#15803d', amber: '#b45309', red: '#b91c1c', blue: '#1d4ed8' };
+
+type Part = { mesh: string; material: string; verts: number; indices: number; index32: boolean; texture: string | null; color: number[] | null };
+type Base = { parts: Part[]; keys: string[]; textures: string[] };
+type Loaded = { base: Base; bin: ArrayBuffer; dir: string };
+
+async function gunzip(url: string): Promise<ArrayBuffer> {
+  const r = await fetch(url); if (!r.ok) throw new Error(`${url}: ${r.status}`);
+  let buf = await r.arrayBuffer(); const h = new Uint8Array(buf, 0, 2);
+  if (h[0] === 0x1f && h[1] === 0x8b) buf = await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+  return buf;
+}
+const cache = new Map<string, Promise<unknown>>();
+const once = <T,>(k: string, f: () => Promise<T>) => { if (!cache.has(k)) cache.set(k, f()); return cache.get(k) as Promise<T>; };
+const loadBase = (dir: string) => once(`base ${dir}`, async (): Promise<Loaded> =>
+  ({ base: await (await fetch(`${dir}/base.json`)).json(), bin: await gunzip(`${dir}/base.bin.gz`), dir }));
+const loadBody = (dir: string, key: string) => once(`body ${dir} ${key}`, () => gunzip(`${dir}/${key}.bin.gz`));
+// a texture is downloaded + decoded once per page and shared by every view (switching size / body reuses it);
+// one that fails to load is drawn without a texture (null)
+type Tex = import('three').Texture;
+const loadTex = (THREE: typeof import('three'), url: string) => once(`tex ${url}`, () => new THREE.TextureLoader().loadAsync(url)
+  .then((t): Tex | null => { t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; return t; }, () => null));
+const loadTextures = async (THREE: typeof import('three'), L: { base: { parts: { texture: string | null }[] }; dir: string }) => {
+  const names = [...new Set(L.base.parts.flatMap(p => (p.texture ? [p.texture] : [])))];
+  return new Map(await Promise.all(names.map(async n => [n, await loadTex(THREE, `${L.dir}/${n}`)] as const)));
+};
+// women's look packs (./look.ts, blender/hair_pack.py): the list once, a hair / face pack only when it is shown
+const LOOK = `${ROOT}/look`;
+const HANDS = typeof window === 'undefined' || new URLSearchParams(window.location.search).get('hands') !== '0';   // relaxed hands: on (?hands=0 = as simulated)
+const loadLookIndex = () => once('look index', async (): Promise<LookIndex> => {
+  const r = await fetch(`${LOOK}/index.json`); if (!r.ok) throw new Error(`look: ${r.status}`); return r.json();
+});
+type Pack = { base: { parts: PackPart[] }; bin: ArrayBuffer; dir: string; scalp: number[]; scalpColor: number[] | null };
+const loadPack = (id: string) => once(`pack ${id}`, async (): Promise<Pack> => {
+  const dir = `${LOOK}/${id}`; const j = await (await fetch(`${dir}/pack.json`)).json();
+  return { base: { parts: j.parts }, bin: await gunzip(`${dir}/mesh.bin.gz`), dir, scalp: j.scalp ?? [], scalpColor: j.scalp_color ?? null };
+});
+
+// one garment / body on one grid body -> three.js meshes (normals shared across parts so seams do not show)
+// positions of one body file: 16-bit numbers back to metres (q is kept: shared normals are keyed on it)
+function decode(pos: ArrayBuffer) {
+  const head = new Float32Array(pos, 0, 6), q = new Uint16Array(pos, 24), P = new Float32Array(q.length);
+  for (let i = 0; i < q.length; i++) P[i] = q[i] * head[3 + (i % 3)] + head[i % 3];
+  return { P, q };
+}
+// one part's positions inside P (a view: changing it changes P)
+function partOf(L: Loaded, P: Float32Array, mesh: string) {
+  let vo = 0;
+  for (const p of L.base.parts) { if (p.mesh === mesh) return P.subarray(vo * 3, (vo + p.verts) * 3); vo += p.verts; }
+  return null;
+}
+// each part's triangles + texture coordinates, read from the base file once (the same for every body and size)
+const partArrays = new WeakMap<Loaded, { idx: Uint16Array | Uint32Array; uv: Float32Array }[]>();
+function arraysOf(L: Loaded) {
+  let a = partArrays.get(L);
+  if (!a) {
+    a = []; let bo = 0;
+    for (const p of L.base.parts) {
+      const iBytes = p.indices * (p.index32 ? 4 : 2), idx = p.index32 ? new Uint32Array(L.bin.slice(bo, bo + iBytes)) : new Uint16Array(L.bin.slice(bo, bo + iBytes));
+      bo += iBytes; const uvq = new Uint16Array(L.bin.slice(bo, bo + p.verts * 4)); bo += p.verts * 4;
+      const uv = new Float32Array(p.verts * 2); for (let i = 0; i < uv.length; i++) uv[i] = uvq[i] / 65535;
+      a.push({ idx, uv });
+    }
+    partArrays.set(L, a);
+  }
+  return a;
+}
+// inside = a garment: its inside (the back faces; the triangles face outward) gets a little of its own colour as light,
+// so the inside of the back neck reads as the same fabric, not a grey band (no vertex is moved)
+function build(THREE: typeof import('three'), L: Loaded, D: { P: Float32Array; q: Uint16Array }, hide: (p: Part) => boolean, tex: Map<string, Tex | null>, inside = false) {
+  const { P, q } = D, arrays = arraysOf(L);
+  const group = new THREE.Group(); let vo = 0; const geos: { g: import('three').BufferGeometry; vo: number; n: number }[] = [];
+  L.base.parts.forEach((p, pi) => {
+    if (!hide(p)) {
+      const g = new THREE.BufferGeometry(), { idx, uv } = arrays[pi];
+      g.setAttribute('position', new THREE.BufferAttribute(P.subarray(vo * 3, (vo + p.verts) * 3), 3));
+      g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setIndex(new THREE.BufferAttribute(idx, 1));
+      const mat = new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0, side: THREE.DoubleSide, color: p.color ? new THREE.Color(p.color[0], p.color[1], p.color[2]) : 0xffffff });
+      const t = p.texture ? tex.get(p.texture) : null; if (t) mat.map = t;
+      if (inside) {
+        mat.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n\tif (!gl_FrontFacing) totalEmissiveRadiance += diffuseColor.rgb * 0.55;'); };
+        mat.customProgramCacheKey = () => 'fitah-inside';
+      }
+      const m = new THREE.Mesh(g, mat); m.name = p.mesh; m.userData.part = pi; m.userData.material = p.material;
+      group.add(m); geos.push({ g, vo, n: p.verts });
+    }
+    vo += p.verts;
+  });
+  // normals: face normals summed per POSITION (vertices doubled along texture seams and between parts share one).
+  // A position is its three 16-bit numbers packed into one exact integer (< 2^48) with its own slot in acc; the sums
+  // are made in the same order and precision as the old string-keyed map, so the normals are bit-for-bit the same
+  const slot = new Map<number, number>(), key = (i: number) => (q[i * 3] * 65536 + q[i * 3 + 1]) * 65536 + q[i * 3 + 2];
+  let acc = new Float64Array(3 * 4096), used = 0;
+  const add = (v: number, nx: number, ny: number, nz: number) => {
+    const k = key(v); let s = slot.get(k);
+    if (s === undefined) {
+      s = used++; slot.set(k, s);
+      if (s * 3 >= acc.length) { const b = new Float64Array(acc.length * 2); b.set(acc); acc = b; }
+      acc[s * 3] = nx; acc[s * 3 + 1] = ny; acc[s * 3 + 2] = nz;
+    } else { acc[s * 3] += nx; acc[s * 3 + 1] += ny; acc[s * 3 + 2] += nz; }
+  };
+  for (const { g, vo: o } of geos) {
+    const ix = g.index!.array;
+    for (let f = 0; f < ix.length; f += 3) {
+      const a = (o + ix[f]) * 3, b = (o + ix[f + 1]) * 3, c = (o + ix[f + 2]) * 3;
+      const ux = P[b] - P[a], uy = P[b + 1] - P[a + 1], uz = P[b + 2] - P[a + 2], vx = P[c] - P[a], vy = P[c + 1] - P[a + 1], vz = P[c + 2] - P[a + 2];
+      const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+      add(o + ix[f], nx, ny, nz); add(o + ix[f + 1], nx, ny, nz); add(o + ix[f + 2], nx, ny, nz);
+    }
+  }
+  for (const { g, vo: o, n } of geos) {
+    const N = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) {
+      const s = slot.get(key(o + i)), ex = s === undefined ? 0 : acc[s * 3], ey = s === undefined ? 1 : acc[s * 3 + 1], ez = s === undefined ? 0 : acc[s * 3 + 2];
+      const l = Math.hypot(ex, ey, ez) || 1; N[i * 3] = ex / l; N[i * 3 + 1] = ey / l; N[i * 3 + 2] = ez / l;
+    }
+    g.setAttribute('normal', new THREE.BufferAttribute(N, 3));
+  }
+  return group;
+}
+
+// one renderer / scene / camera per view, kept while the view is on the page (a new size or body only swaps the meshes)
+type Stage = {
+  THREE: typeof import('three'); scene: import('three').Scene; cam: import('three').PerspectiveCamera;
+  ctl: import('three/addons/controls/OrbitControls.js').OrbitControls; content: import('three').Group | null; render: () => void;
+  // the shown body, for the women's look: its positions (head frame), the product's (hair goes outside it), its skin
+  // material (tint), its own eyebrows (hidden when the look's brows show) and the look's meshes (null = none yet)
+  ctx: { bodyP: Float32Array; bodyIdx: ArrayLike<number>; garmentP: Float32Array; skin: import('three').MeshStandardMaterial | null; faceOwn: import('three').Object3D[]; look: import('three').Group | null; seq: number } | null;
+};
+type LookProp = { idx: LookIndex; hair: string; skin: string };
+const disposeTree = (g: import('three').Object3D) => g.traverse(o => {
+  const m = o as import('three').Mesh; if (m.isMesh) { m.geometry.dispose(); (m.material as import('three').Material).dispose(); }
+});
+// one look pack placed on a body by its head frame (shared textures; hair cards cut out by their alpha)
+async function packGroup(s: Stage, id: string, fr: { o: number[]; s: number[] }, push: ((P: Float32Array) => void) | null) {
+  const THREE = s.THREE, pk = await loadPack(id), tex = await loadTextures(THREE, pk);
+  const g = new THREE.Group(); let bo = 0;
+  for (const p of pk.base.parts) {
+    const r = readPart(pk.bin, bo, p, fr); bo = r.next; push?.(r.P);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(r.P, 3)); geo.setAttribute('uv', new THREE.BufferAttribute(r.uv, 2));
+    geo.setIndex(new THREE.BufferAttribute(r.idx, 1)); geo.computeVertexNormals();
+    // hair: matte (rough, no metal), cut out by its strand alpha; brows / lashes / eyes: their own colour / gloss
+    // cards (hair, brows, lashes): matte (no specular) and a plain alpha cut-out. Round 4: alpha-to-coverage was the
+    // cause of the white dotted lines along hairlines, the nape and curl outlines (checked by switching only it off in
+    // the browser: the lines went; the texture's colour under its see-through texels was already the hair colour)
+    const mat = p.opaque ? new THREE.MeshStandardMaterial({ roughness: p.roughness ?? 0.4, metalness: 0 })
+      : new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, alphaTest: p.alphaTest ?? 0.45, transparent: !!p.transparent, opacity: p.opacity ?? 1, depthWrite: !p.transparent });
+    if (p.color) mat.color.setRGB(p.color[0], p.color[1], p.color[2]);
+    const t = tex.get(p.texture); if (t) mat.map = t;
+    g.add(new THREE.Mesh(geo, mat));
+  }
+  return g;
+}
+// a hair-coloured scalp under the hair cards (the pack lists the body's head vertices it covers), 1.5 mm out from
+// the skin, so light skin does not show through the gaps between cards or along a jagged hairline
+async function scalpMesh(s: Stage, id: string, c: NonNullable<Stage['ctx']>, fr: { o: number[] }) {
+  const THREE = s.THREE, pk = await loadPack(id), on = new Set(pk.scalp), tri: number[] = [];
+  for (let f = 0; f < c.bodyIdx.length; f += 3) {
+    const a = c.bodyIdx[f], b = c.bodyIdx[f + 1], d = c.bodyIdx[f + 2];
+    if (on.has(a) && on.has(b) && on.has(d)) tri.push(a, b, d);
+  }
+  const P = new Float32Array(pk.scalp.length * 3), map = new Map<number, number>();
+  pk.scalp.forEach((v, k) => {
+    map.set(v, k); const x = c.bodyP[v * 3] - fr.o[0], y = c.bodyP[v * 3 + 1] - fr.o[1], z = c.bodyP[v * 3 + 2] - fr.o[2], l = Math.hypot(x, y, z) || 1;
+    P[k * 3] = c.bodyP[v * 3] + (x / l) * 0.0015; P[k * 3 + 1] = c.bodyP[v * 3 + 1] + (y / l) * 0.0015; P[k * 3 + 2] = c.bodyP[v * 3 + 2] + (z / l) * 0.0015;
+  });
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(P, 3));
+  geo.setIndex(tri.map(v => map.get(v)!)); geo.computeVertexNormals();
+  const col = pk.scalpColor ?? [0.03, 0.02, 0.015];
+  return new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: new THREE.Color(col[0], col[1], col[2]), roughness: 0.95, metalness: 0, side: THREE.DoubleSide }));
+}
+// put the chosen look on the shown body: skin tint at once, then the hair + brows / lashes (each pack downloaded once)
+async function applyLook(s: Stage, L: LookProp | null, alive: () => boolean) {
+  const c = s.ctx; if (!c || !L) return;
+  const seq = ++c.seq;   // a newer choice made while this one downloads wins
+  const tone = L.idx.skins.find(k => k.id === L.skin) ?? L.idx.skins[0];
+  if (c.skin && tone) { c.skin.color.setRGB(tone.tint[0], tone.tint[1], tone.tint[2]); c.skin.roughness = tone.roughness ?? 0.85; s.render(); }
+  const style = L.idx.styles.find(k => k.id === L.hair) ?? L.idx.styles[0];
+  const fr = headFrame(c.bodyP, L.idx.head_frame.indices);
+  const [hair, face] = await Promise.all([packGroup(s, style.pack, fr, P => pushHairOut(P, c.garmentP)), packGroup(s, L.idx.face.pack, fr, null).catch(() => null)]);
+  hair.add(await scalpMesh(s, style.pack, c, fr));
+  if (!alive() || s.ctx !== c || c.seq !== seq) { disposeTree(hair); if (face) disposeTree(face); return; }
+  const g = new s.THREE.Group(); g.add(hair);
+  if (face) {
+    g.add(face); for (const o of c.faceOwn) o.visible = false;   // the look's brows / lashes / eyes replace the body's
+    const brow = face.children[0] as import('three').Mesh | undefined, hp = await loadPack(style.pack);
+    const col = browColour(Math.max(0, L.idx.skins.indexOf(tone)), L.idx.skins.length, hp.scalpColor ? hp.scalpColor.map(v => v / 0.7) : null);
+    if (brow) (brow.material as import('three').MeshLambertMaterial).color.setRGB(col[0], col[1], col[2]);
+  }
+  if (c.look) { c.look.removeFromParent(); disposeTree(c.look); }
+  c.look = g; s.content?.add(g); s.render();
+}
+// put a new picture in (null = empty), freeing the old one's buffers + materials (the shared textures are kept)
+function setContent(s: Stage, g: import('three').Group | null) {
+  if (s.content) { s.scene.remove(s.content); disposeTree(s.content); }
+  s.content = g; s.ctx = null; if (g) s.scene.add(g);
+}
+
+// garment: the size's widget folder; top = a shirt (framed chin to hips, the women's plain top hidden under it), else
+// pants (framed chest down, the body's basic leggings hidden under them); heightM = the body's height, for framing;
+// look (women): hair / brows / skin tone on the body, and the picture framed from the hair down to below the hem
+function View({ garment, top, bodyKey, centre, bodyDir, heightM, look }: { garment: string; top: boolean; bodyKey: string; centre: string; bodyDir: string; heightM: number; look?: LookProp | null }) {
+  const ref = useRef<HTMLDivElement>(null); const [err, setErr] = useState('');
+  const stage = useRef<Promise<Stage | null> | null>(null);
+  const lookRef = useRef<LookProp | null>(null);
+  useEffect(() => { lookRef.current = look ?? null; });
+  // the renderer: made once per view; drawn only when something changes (a drag, a resize, a new picture), not every frame
+  useEffect(() => {
+    let dead = false, raf = 0, s: Stage | null = null, ro: ResizeObserver | null = null;
+    let renderer: import('three').WebGLRenderer | null = null;
+    stage.current = (async () => {
+      const THREE = await import('three'); const { OrbitControls } = await import('three/addons/controls/OrbitControls.js');
+      if (dead || !ref.current) return null;
+      // an opaque canvas painted the card colour (nothing on the page can show through a model's edges)
+      const el = ref.current, r = new THREE.WebGLRenderer({ antialias: true, alpha: false }); renderer = r;
+      r.setClearColor(0xf4efe7, 1);
+      r.domElement.style.display = 'block';   // no gap under the canvas: the box keeps its 3:4 size when the canvas is resized
+      el.replaceChildren(r.domElement);
+      // light (round 2, 16 Dec 2026): a soft sky + key / fill / rim that turn with the camera (the side being looked
+      // at is always lit the same way), and a neutral tone curve so a white tee keeps its folds instead of blowing out
+      r.toneMapping = THREE.NeutralToneMapping; r.toneMappingExposure = 1.0;
+      const scene = new THREE.Scene(); scene.add(new THREE.HemisphereLight(0xffffff, 0xb8afa2, 1.1));
+      const cam = new THREE.PerspectiveCamera(28, 3 / 4, 0.1, 20); scene.add(cam);
+      for (const [c, i, x, y, z] of [[0xfff4e8, 2.1, 1.6, 2.2, 2.6], [0xe6eeff, 0.7, -2.4, 0.6, 1.8], [0xffffff, 1.5, -0.8, 2.4, -3]] as const) {
+        const l = new THREE.DirectionalLight(c, i); l.position.set(x, y, z); l.target.position.set(0, 0, -3); cam.add(l, l.target);
+      }
+      const ctl = new OrbitControls(cam, r.domElement); ctl.enablePan = false; ctl.enableZoom = false;
+      ctl.minPolarAngle = ctl.maxPolarAngle = Math.PI / 2 - 0.02;
+      // one frame; with damping on, ctl.update() asks for the next frame (via 'change') only while the view still moves
+      const frame = () => { raf = 0; if (dead) return; if (ctl.enableDamping) ctl.update(); r.render(scene, cam); };
+      const render = () => { if (!raf && !dead) raf = requestAnimationFrame(frame); };
+      ctl.addEventListener('change', render);
+      // sharp enough without drawing 9x the pixels on a phone: pixel ratio at most 1.5 up to 768 px wide, else 2
+      let lw = 0, lh = 0, lp = 0;
+      const fit = () => {
+        const w = el.clientWidth, h = el.clientHeight, pr = Math.min(devicePixelRatio, innerWidth <= 768 ? 1.5 : 2);
+        if (!w || !h || (w === lw && h === lh && pr === lp)) return;
+        lw = w; lh = h; lp = pr; r.setPixelRatio(pr); r.setSize(w, h); cam.aspect = w / h; cam.updateProjectionMatrix(); render();
+      };
+      fit(); ro = new ResizeObserver(fit); ro.observe(el);
+      s = { THREE, scene, cam, ctl, content: null, render, ctx: null };
+      return s;
+    })().catch(e => { if (!dead) setErr(String(e)); return null; });
+    return () => {
+      dead = true; cancelAnimationFrame(raf); ro?.disconnect(); stage.current = null;
+      if (s) { s.ctl.dispose(); setContent(s, null); }
+      renderer?.dispose(); renderer?.forceContextLoss();
+    };
+  }, []);
+  // the picture: a new size / body loads (from the page's cache when seen before) and replaces the old meshes
+  useEffect(() => {
+    let dead = false;
+    const ready = stage.current;
+    (async () => {
+      const s = await ready; if (!s || dead) return;
+      const THREE = s.THREE, file = (k: string) => k === centre ? '_base' : k;
+      const [bodyL, pantsL] = await Promise.all([loadBase(`${ROOT}/${bodyDir}`), loadBase(garment)]);
+      const [bodyP, pantsP, bodyT, pantsT] = await Promise.all([loadBody(`${ROOT}/${bodyDir}`, file(bodyKey)), loadBody(garment, file(bodyKey)),
+        loadTextures(THREE, bodyL), loadTextures(THREE, pantsL)]);
+      if (dead) return;
+      const bodyD = decode(bodyP), gD = decode(pantsP);
+      // relaxed hands (round 4: on; ?hands=0 shows them as simulated): arms-down bodies, body vertices past the knuckles only
+      if (HANDS && top && !bodyDir.endsWith('_apose')) relaxHands(partOf(bodyL, bodyD.P, bodyL.base.parts[0].mesh)!, arraysOf(bodyL)[0].idx, heightM);
+      // a top was simulated on the skin: it is moved out over the body's basic leggings (engine.ts pushOutside), or
+      // they poke through its hem. Only the shirt moves: the leggings are painted on the skin, so pressing them in
+      // under the hem (layerShirtOverPants' pressUnder, made for real jeans) sank them into the body and bare hip
+      // skin showed below the hem (men's crew S/M/L, 14 Dec 2026)
+      const legs = top ? partOf(bodyL, bodyD.P, 'Pants') : null;
+      if (legs) pushOutside(gD.P, legs);
+      const g = new THREE.Group(), L = lookRef.current, hidden = new Set(L ? L.idx.hide_parts : []);
+      // the body's basic layer is under the product; with a look, the body's own (men's) hair is not drawn
+      const bodyG = build(THREE, bodyL, bodyD, p => p.mesh === (top ? 'Top' : 'Pants') || hidden.has(p.mesh), bodyT);
+      g.add(bodyG); g.add(build(THREE, pantsL, gD, () => false, pantsT, true));
+      setContent(s, g);
+      const skin = bodyG.children.find(o => o.userData.part === 0) as import('three').Mesh | undefined;
+      s.ctx = { bodyP: bodyD.P, bodyIdx: arraysOf(bodyL)[0].idx, garmentP: gD.P, skin: (skin?.material as import('three').MeshStandardMaterial) ?? null,
+        faceOwn: L ? bodyG.children.filter(o => o.name === L.idx.face.replaces || o.userData.material === L.idx.face.replaces_material) : [], look: null, seq: 0 };
+      let ty = top ? 0.6 * heightM : 0.6, dist = top ? 1.05 * heightM : 3.1;
+      if (top && L) {
+        // women's look: from just above the hair to just below the product's lowest point (the whole shirt shows),
+        // wide enough for the sleeves when turned
+        let yTop = -Infinity, yBot = Infinity, rMax = 0;
+        const body = partOf(bodyL, bodyD.P, bodyL.base.parts[0].mesh)!;
+        for (let i = 1; i < body.length; i += 3) yTop = Math.max(yTop, body[i]);
+        for (let i = 0; i < gD.P.length; i += 3) { yBot = Math.min(yBot, gD.P[i + 1]); rMax = Math.max(rMax, Math.hypot(gD.P[i], gD.P[i + 2])); }
+        yTop += 0.06; yBot -= 0.03;
+        const tv = Math.tan((s.cam.fov * Math.PI) / 360);
+        ty = (yTop + yBot) / 2; dist = Math.max(((yTop - yBot) / 2) / tv, (rMax + 0.03) / (tv * 0.75)) * 1.06 + 0.1;
+      }
+      s.cam.position.set(0, ty, dist); s.ctl.target.set(0, ty, 0); s.ctl.update(); s.render();
+      await applyLook(s, L, () => !dead);
+    })().catch(e => { if (!dead) setErr(String(e)); });
+    return () => { dead = true; };
+  }, [garment, top, bodyKey, centre, bodyDir, heightM]);
+  // a new look on the same picture: only the hair / skin change
+  const lookOn = !!look, hair = look?.hair, skinId = look?.skin;
+  useEffect(() => {
+    if (!lookOn) return;
+    let dead = false;
+    stage.current?.then(s => (s ? applyLook(s, lookRef.current, () => !dead) : undefined)).catch(e => { if (!dead) setErr(String(e)); });
+    return () => { dead = true; };
+  }, [lookOn, hair, skinId]);
+  return <div ref={ref} className="w-full" style={{ aspectRatio: '3 / 4', background: '#f4efe7', borderRadius: 16, overflow: 'hidden' }}>{err && <p className="p-3 text-xs" style={{ color: '#b91c1c' }}>{err}</p>}</div>;
+}
+
+
+export default function FitWidget() {
+  // the product folder from ?p= (letters, digits, - and _ only: it becomes part of a file path)
+  // (read once on the client; the server renders nothing until the product's info has loaded, so no mismatch)
+  const [product] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    const p = new URLSearchParams(window.location.search).get('p') ?? 'xin';
+    return /^[a-z0-9_-]{1,64}$/i.test(p) ? p : 'xin';
+  });
+  // ?all=1: every size of a top side by side (QA / merchant review), not only the suggested one and its neighbour
+  const [showAll] = useState(() => typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('all') === '1');
+  const [info, setInfo] = useState<Info | null>(null);
+  const [meta, setMeta] = useState<GridMeta | null>(null); const [pants, setPants] = useState<PantsData | null>(null);
+  const [off, setOff] = useState(false);
+  const [height, setHeight] = useState(175), [chest, setChest] = useState(101), [waist, setWaist] = useState(''), [hip, setHip] = useState(''), [belt, setBelt] = useState(true);
+  const [bra, setBra] = useState('');   // optional bra size: estimates the bust for women who do not know it in cm
+  useEffect(() => {
+    if (!product) return;
+    const use = (j: Info | null) => {
+      setInfo(j);
+      if (j?.women) { setHeight(160); setChest(84); }   // a women's product starts on the women's centre body (160 cm, bust 84)
+    };
+    fetch(`${ROOT}/${product}/info.json`).then(r => (r.ok ? r.json() : null)).then((j: Info | null) => use(j ?? PRODUCTS[product] ?? null))
+      .catch(() => use(PRODUCTS[product] ?? null));
+  }, [product]);
+  const women = !!info?.women, isTop = info?.kind === 'top';
+  // women's tops: height + bra size (or bust) pick the body; shape / waist / hips only feed the honest notes (WomenInputs.tsx)
+  const wIn = women && isTop;
+  const [wi, setWi] = useState<WomenIn>(readIn);
+  const changeWi = (v: WomenIn) => { setWi(v); saveIn(v); };
+  const wBust = bustOf(wi)?.bust ?? wi.bust;
+  const hUse = wIn ? wi.h : height, cUse = wIn ? wBust : chest;
+  // women's look (hair, skin tone): the list loads with the product; the choice is remembered on this device. The
+  // pictures wait for the list (else the body's men's hair would flash), but a list that fails is simply not used
+  const [lookIdx, setLookIdx] = useState<LookIndex | null>(null), [lookDone, setLookDone] = useState(false);
+  const [look, setLook] = useState<LookChoice | null>(null), [lookOpen, setLookOpen] = useState(false);
+  useEffect(() => {
+    if (!women || !isTop) return;   // pants are framed chest down: no head to dress
+    loadLookIndex().then(ix => { setLookIdx(ix); setLook(readLook(ix)); }, () => {}).finally(() => setLookDone(true));
+  }, [women, isTop]);
+  const choose = (c: Partial<LookChoice>) => setLook(l => { if (!l) return l; const n = { ...l, ...c }; saveLook(n); return n; });
+  const lookProp = useMemo(() => (women && isTop && lookIdx && look ? { idx: lookIdx, hair: look.hair, skin: look.skin } : null), [women, isTop, lookIdx, look]);
+  const [tops, setTops] = useState<Record<string, TopFit> | null>(null);
+  const [hasDrop, setHasDrop] = useState(true);
+  useEffect(() => {
+    if (!product || !info) return;
+    fetch(`${ROOT}/${product}/off.json`).then(r => setOff(r.ok)).catch(() => {});
+    (async () => {
+      const m: GridMeta = await (await fetch(info.meta ?? MEN_META)).json();
+      if (info.kind === 'top') {
+        const t = Object.fromEntries(await Promise.all(info.sizes.map(async z => [z, await (await fetch(`${ROOT}/${product}/${z}/fit.json`)).json()])));
+        setMeta(m); setTops(t); return;
+      }
+      const ld = async (mode: string) => Object.fromEntries(await Promise.all(info.sizes.map(async z => {
+        const r = await fetch(`${ROOT}/${product}/${mode}/${z}/fit.json`); return [z, r.ok ? await r.json() : null];
+      })));
+      // elastic-waist pants are simulated once (the elastic holds them up): no "without a belt" version
+      const b = await ld('belt'), d0 = await ld('drop'), noDrop = Object.values(d0).every(v => !v);
+      setHasDrop(!noDrop);
+      setMeta(m); setPants({ name: info.name, sizes: b, belt: b, drop: noDrop ? b : d0 } as PantsData);
+    })().catch(() => {});
+  }, [product, info]);
+
+  // the nearest simulated body: by height + the tape numbers given (waist and / or hips: pants fit there), else
+  // height + chest (bust)
+  const pick = useMemo(() => {
+    if (!meta || !info || !(isTop ? tops : pants)) return null;
+    // a top fits at the chest: the tape waist / hips are not used for it
+    const keys = Object.keys(isTop ? tops![info.sizes[0]].bodies : pants!.sizes[info.sizes[0]].bodies);
+    const w = !isTop && +waist > 0 ? +waist : null, hp = !isTop && +hip > 0 ? +hip : null;
+    let best: { k: string; d: number } | null = null;
+    for (const k of keys) {
+      const b = meta.body[k]; if (!b) continue;
+      const d = Math.abs(b.height - hUse) / 5 + (w === null && hp === null ? Math.abs(b.chest - cUse) / 5
+        : (w !== null ? Math.abs((b.waist ?? 0) - w) / 4 : 0) + (hp !== null ? Math.abs((b.hip ?? 0) - hp) / 4 : 0));
+      if (!best || d < best.d) best = { k, d };
+    }
+    return best && { key: best.k, body: meta.body[best.k], byTape: w !== null || hp !== null };
+  }, [meta, pants, tops, isTop, hUse, cUse, waist, hip, info]);
+
+  const rows = useMemo(() => {
+    if (!meta || !pants || !pick || !info) return [];
+    const st = (z: string) => jeansState(meta, pants, z, belt, pick.body.height, pick.body.chest, null, null, 0, { waist: +waist > 0 ? +waist : null, hip: +hip > 0 ? +hip : null });
+    const all = info.sizes.map(z => ({ z, st: st(z) }));
+    // "your size": the smallest size that is drawn and not tight; shown with the next size up (or down at the top)
+    let i = all.findIndex(r => r.st && !r.st.hide && r.st.now && r.st.now.waistEase >= 0 && r.st.now.tone !== 'red');
+    if (i < 0) i = all.findIndex(r => r.st && !r.st.hide);
+    if (i < 0) return all.slice(0, 2).map(r => ({ ...r, yours: false }));
+    const j = i + 1 < all.length ? i + 1 : i - 1;
+    return [{ ...all[i], yours: true }, ...(j >= 0 ? [{ ...all[j], yours: false }] : [])].sort((a, b) => info.sizes.indexOf(a.z) - info.sizes.indexOf(b.z));
+  }, [meta, pants, pick, belt, waist, hip, info]);
+
+  // a top: chest room on this body -> the fit tier (engine.ts fitTier, the same words as the fitting room); suggested =
+  // the brand's size for this chest (its body size chart, info.body_size), or the next size up if that one is stretched
+  // on this body; with no chart, the smallest size that reaches the fit the brand designed it for (intended_fit) and is
+  // not stretched (engine.ts suggestTop); shown with the next size up
+  const topRows = useMemo(() => {
+    if (!isTop || !tops || !pick || !info) return [];
+    const nums = info.sizes.map(z => tops[z]?.bodies[pick.key] ?? null);
+    // women too, bust read on the brand's chart: these Uniqlo tees are unisex and "follow men's sizing"; women's reviews
+    // (6 Dec 2026: 171 cm / 60 kg -> S, 175 / 63 -> M, ~157 -> S) match the chart, the simulation rule was 1-2 sizes big
+    const ranges = info.body_size ? info.sizes.map(z => info.body_size?.[z]?.chest ?? null) : null;
+    // her own bust when it is past the simulated bodies (more than a grid step away): a bust of 125 read on the 106 body
+    // would suggest a size too small; inside the grid the drawn body's bust keeps the room numbers matching the picture
+    const bc = cUse != null && Math.abs(cUse - pick.body.chest) > 6 ? cUse : pick.body.chest;
+    const sg = suggestTop(nums, bc, info.intended_fit ?? 'Regular', ranges);
+    const all = info.sizes.map((z, k) => {
+      const r = sg.rows[k];
+      return r ? { z, n: nums[k], ease: r.ease, label: r.label, tier: r.tier, color: r.color, tight: r.tight, tooSmall: r.tooSmall, onChart: !!ranges?.[k] && bc >= ranges[k]![0] && bc <= ranges[k]![1] }
+        : { z, n: null, ease: 0, label: '', tier: '', color: '', tight: false, tooSmall: false, onChart: false };
+    });
+    const i = sg.index;
+    if (showAll) return all.map((r, k) => ({ ...r, yours: k === i }));
+    if (i < 0) return all.slice(0, 2).map(r => ({ ...r, yours: false }));
+    // beside it: the brand's other size when the chest is between two (e.g. bust 88 = S or M), else the next size up
+    const j = sg.alt >= 0 ? sg.alt : i + 1 < all.length ? i + 1 : i - 1;
+    return [{ ...all[i], yours: true }, ...(j >= 0 ? [{ ...all[j], yours: false }] : [])].sort((a, b) => info.sizes.indexOf(a.z) - info.sizes.indexOf(b.z));
+  }, [isTop, tops, pick, info, showAll, cUse]);
+
+  // women's tops: her waist / hips (shape estimate or slider) against the body drawn. The body's waist and hips are
+  // locked to its bust, so a gap over 3 cm is said in words; the hem room uses the brand's chest width (the brand gives
+  // no hem width; a straight tee's hem is about as wide as its chest)
+  const G = meta && wIn ? rangesOf(meta) : null;   // what the simulated bodies cover
+  const wh = wIn ? waistHipOf(wi, wBust) : null;
+  const dW = wh?.waist != null && pick?.body.waist ? Math.round(wh.waist - pick.body.waist) : 0;
+  const dH = wh?.hip != null && pick?.body.hip ? Math.round(wh.hip - pick.body.hip) : 0;
+  const notes: string[] = [];
+  // outside the simulated bodies: the nearest one is shown, said kindly and short (one line each)
+  const out = (x: number | null | undefined, r: [number, number] | undefined) => (x == null || !r ? 0 : x > r[1] ? 1 : x < r[0] ? -1 : 0);
+  const oH = out(wIn ? wi.h : null, G?.h), oB = out(wIn ? wBust : null, G?.b);
+  if (pick && oH) notes.push(`${oH > 0 ? 'Taller' : 'More petite'} than our bodies so far: shown on the closest (${pick.body.height.toFixed(0)} cm). The tee will end ${oH > 0 ? 'higher' : 'lower'} on you.`);
+  if (pick && oB) notes.push(`Bust ${oB > 0 ? 'fuller' : 'slimmer'} than our bodies so far: shown on the closest (${pick.body.chest.toFixed(0)}). Sizes are read from your bust; it will be ${oB > 0 ? 'closer' : 'roomier'} than drawn.`);
+  // waist / hips, per size under each picture: the grid's waist and hips follow its bust, so her own are said in words.
+  // Hem room = the brand's chest width x 2 - her hips (the brand gives no hem width; a straight tee's hem is about as wide)
+  const usedChart = wh?.hip != null && Math.abs(dH) > 3 && topRows.some(r => !!tops?.[r.z]?.chart?.chest);
+  const shapeLines = (z: string, n: TopNums) => {
+    const L: string[] = [];
+    if (!pick || !wh) return L;
+    if (wh.hip != null && Math.abs(dH) > 3) {
+      const c = tops?.[z]?.chart?.chest, cropped = n.hem_front_cm != null && n.crotch_cm != null && (n.hem_front_cm - n.crotch_cm) / pick.body.height * 100 >= 9;
+      if (cropped) L.push('Hips: it ends above them.');
+      else if (c) {
+        const r = Math.round(c * 2 - wh.hip);
+        L.push(r < 0 ? `Hips: ${-r} cm more than the hem; it may ride up.` : r < 4 ? `Hips: ${r} cm of room at the hem; it may sit close.`
+          : `Hips: ${r} cm of room at the hem, ${dH > 0 ? 'closer' : 'looser'} than drawn.`);
+      } else L.push(`Hips: ${Math.abs(dH)} cm ${dH > 0 ? 'fuller' : 'slimmer'} than shown, so ${dH > 0 ? 'closer' : 'looser'} there.`);
+    }
+    if (wh.waist != null && Math.abs(dW) > 3) L.push(`Waist: ${Math.abs(dW)} cm ${dW > 0 ? 'fuller' : 'slimmer'} than shown, so ${dW > 0 ? 'closer' : 'looser'} there.`);
+    return L;
+  };
+  // why this size, in one line from the numbers: the room at her bust and how it compares with the cut the brand designed
+  const intended = (info?.intended_fit ?? 'Regular').toLowerCase();
+  const why = (z: string, ease: number, tier: string, onChart: boolean) => {
+    const t = tier.toLowerCase(), k = ['compression', 'slim', 'regular', 'relaxed', 'oversized'];
+    const look = t === intended ? `the ${t} fit this tee is designed for` : k.indexOf(t) > k.indexOf(intended) ? `a ${t} fit, roomier than its ${intended} cut` : `a ${t} fit, closer than its ${intended} cut`;
+    return `${onChart ? `${info?.brand ?? 'The brand'}'s size for your bust. ` : ''}${Math.round(ease)} cm of room at the bust: ${look}.`;
+  };
+  if (off || !product || !info) return null;
+  // one shown size drawn arms-out (snug: blender/armsdown_apose_pairs.py) beside an arms-down one: the arms-out one looks
+  // wider than it is, so it says why (scripts/fitlab/widget_pose_check.mjs lists the bodies where this happens)
+  const shownPoses = topRows.filter(r => r.n && !r.tooSmall).map(r => r.n!.pose === 'apose');
+  const mixedPose = shownPoses.includes(true) && shownPoses.includes(false);
+  const mode = belt || !hasDrop ? 'belt' : 'drop', bodyDir = info.body ?? 'body', bustWord = women ? 'Bust' : 'Chest';
+  const hr = meta ? [meta.heights[0], meta.heights[meta.heights.length - 1]] : [155, 195];
+  return (
+    <main className={`mx-auto ${showAll ? 'max-w-6xl' : 'max-w-2xl'} p-4 space-y-3`} style={{ color: '#1c1917' }}>
+      <header>
+        <div className="text-xs uppercase tracking-wide" style={{ opacity: 0.6 }}>{info.brand}</div>
+        <h1 className="text-lg font-semibold">{info.name}: see your size</h1>
+      </header>
+      {wIn && <WomenInputs value={wi} onChange={changeWi} shownWaist={pick?.body.waist ?? null} shownHip={pick?.body.hip ?? null} />}
+      {!wIn && <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-sm">
+        <label className="flex flex-col gap-1">Height (cm)<input type="number" min={hr[0] - 5} max={hr[1] + 5} value={height} onChange={e => setHeight(+e.target.value)} className="rounded-lg border px-2 py-1" /></label>
+        <label className="flex flex-col gap-1">{bustWord} (cm)<input type="number" min={70} max={136} value={chest} onChange={e => setChest(+e.target.value)} className="rounded-lg border px-2 py-1" /></label>
+        {!isTop && <><label className="flex flex-col gap-1">Waist (cm, optional)<input type="number" min={55} max={125} value={waist} onChange={e => setWaist(e.target.value)} placeholder="tape" className="rounded-lg border px-2 py-1" /></label>
+        <label className="flex flex-col gap-1">Hips (cm, optional)<input type="number" min={70} max={140} value={hip} onChange={e => setHip(e.target.value)} placeholder="tape" className="rounded-lg border px-2 py-1" /></label>
+        {hasDrop && <label className="flex items-end gap-2 pb-1"><input type="checkbox" checked={belt} onChange={e => setBelt(e.target.checked)} />with a belt</label>}</>}
+      </div>}
+      {women && !isTop && (b => <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+        <label className="flex items-center gap-2">Don&apos;t know your bust? Bra size<input value={bra} onChange={e => setBra(e.target.value)} placeholder="e.g. 75B or 34C" aria-label="Bra size" className="w-28 rounded-lg border px-2 py-1" /></label>
+        {bra.trim() && (b
+          ? <><span>bust about {b.low === b.high ? b.bust : `${Math.round(b.low)}-${Math.round(b.high)}`} cm (bra sizes vary by brand; a tape measure is exact)</span>
+            {b.bust !== chest && <button type="button" onClick={() => setChest(b.bust)} className="rounded-lg border px-2 py-1">Use {b.bust} cm</button>}</>
+          : <span style={{ color: '#b91c1c' }}>Write it as band + cup, e.g. 75B or 34C</span>)}
+      </div>)(bustFromBra(bra))}
+      {pick && <p className="text-xs" style={{ opacity: 0.7 }}>Shown on the nearest simulated body: {pick.body.height.toFixed(0)} cm tall, {bustWord.toLowerCase()} {pick.body.chest.toFixed(0)}, hips {(pick.body.hip ?? 0).toFixed(0)}, waist {(pick.body.waist ?? 0).toFixed(0)} cm{pick.byTape ? ' (matched to your tape numbers)' : ''}. {wIn ? ' Only height and bust choose this body.' : ' Your numbers stay on this page.'}</p>}
+      {wIn && notes.length > 0 && <div className="space-y-1 rounded-xl px-3 py-2 text-xs" style={{ background: '#fdf6e7', color: '#78350f' }}>{notes.map(t => <p key={t}>{t}</p>)}</div>}
+      {lookProp && <div className="text-xs">
+        <button type="button" onClick={() => setLookOpen(o => !o)} aria-expanded={lookOpen} aria-controls="look-picker"
+          className="rounded-full border px-3 py-1" style={{ background: lookOpen ? '#1c1917' : '#fff', color: lookOpen ? '#fff' : '#1c1917' }}>Edit look</button>
+        {lookOpen && <div id="look-picker" className="mt-2 space-y-2 rounded-xl border p-3" style={{ background: '#fbf8f3' }}>
+          <div role="radiogroup" aria-label="Hair" className="flex flex-wrap gap-2">
+            {lookProp.idx.styles.map(st => (
+              <button key={st.id} type="button" role="radio" aria-checked={lookProp.hair === st.id} onClick={() => choose({ hair: st.id })}
+                className="flex flex-col items-center gap-0.5 rounded-lg border p-1" style={{ width: 56, borderColor: lookProp.hair === st.id ? '#1c1917' : '#e7e1d8', borderWidth: lookProp.hair === st.id ? 2 : 1 }}>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={`${LOOK}/${st.thumb}`} alt="" width={40} height={40} className="rounded" style={{ width: 40, height: 40, objectFit: 'cover' }} />
+                <span className="leading-tight">{st.label}</span>
+              </button>))}
+          </div>
+          <div role="radiogroup" aria-label="Skin tone" className="flex flex-wrap items-center gap-2">
+            {lookProp.idx.skins.map(k => (
+              <button key={k.id} type="button" role="radio" aria-checked={lookProp.skin === k.id} aria-label={k.label} title={k.label} onClick={() => choose({ skin: k.id })}
+                className="rounded-full" style={{ width: 28, height: 28, background: k.swatch, boxShadow: lookProp.skin === k.id ? '0 0 0 2px #fff, 0 0 0 4px #1c1917' : 'inset 0 0 0 1px rgba(0,0,0,.15)' }} />))}
+          </div>
+          <p style={{ opacity: 0.6 }}>Only changes how the model looks, not the fit.</p>
+        </div>}
+      </div>}
+      {isTop && (!women || lookDone) && <div className={`grid ${showAll ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-2'} gap-3`}>
+        {topRows.map(({ z, n, ease, label, tier, color, yours, tooSmall, onChart }) => (
+          <section key={z} className="space-y-1">
+            <div className="flex items-baseline gap-2"><span className="font-semibold">{z}</span>{yours && <span className="text-xs rounded-full px-2" style={{ background: '#1c1917', color: '#fff' }}>suggested</span>}</div>
+            {!n || !pick || tooSmall ? <div className="w-full flex items-center justify-center p-3 text-center text-sm" style={{ aspectRatio: '3 / 4', background: '#f4efe7', borderRadius: 16, color: '#b91c1c' }}>{n && tooSmall ? 'Too small to put on' : 'Not simulated for this body yet'}</div>
+              : <View garment={`${ROOT}/${product}/${z}`} top bodyKey={pick.key} centre={meta!.centre} bodyDir={n.pose === 'apose' ? `${bodyDir}_apose` : bodyDir} heightM={pick.body.height / 100} look={lookProp} />}
+            {n && <div className="text-xs space-y-0.5">
+              <div className="font-semibold" style={{ color }}>{label}</div>
+              {wIn && yours && !tooSmall && <div style={{ opacity: 0.8 }}>{why(z, ease, tier, onChart)}</div>}
+              {n.pose === 'apose' && mixedPose && <div style={{ opacity: 0.7 }}>Drawn with the arms out: this size is snug, so the sleeves could not follow the arms down. It looks a little wider here than it will be.</div>}
+              {!(wIn && yours && !tooSmall) && <div>{bustWord}: {ease >= 0 ? `${ease.toFixed(0)} cm of room` : `${(-ease).toFixed(0)} cm too small`}</div>}
+              {wIn && shapeLines(z, n).map(t => <div key={t} style={{ color: '#92400e' }}>{t}</div>)}
+              <div>Length: {n.hem_front_cm != null && n.crotch_cm != null && pick ? `${lengthWords(n.hem_front_cm, n.crotch_cm, pick.body.height)} (${n.length_cm.toFixed(0)} cm)` : `${n.length_cm.toFixed(0)} cm`}</div>
+            </div>}
+          </section>
+        ))}
+      </div>}
+      {!isTop && <div className="grid grid-cols-2 gap-3">
+        {rows.map(({ z, st, yours }) => {
+          const n = st?.now, hidden = !st || st.hide;
+          return (
+            <section key={z} className="space-y-1">
+              <div className="flex items-baseline gap-2"><span className="font-semibold">{z}</span>{yours && <span className="text-xs rounded-full px-2" style={{ background: '#1c1917', color: '#fff' }}>suggested</span>}</div>
+              {hidden || !pick ? <div className="w-full flex items-center justify-center p-3 text-center text-sm" style={{ aspectRatio: '3 / 4', background: '#f4efe7', borderRadius: 16, color: '#b91c1c' }}>{st?.reason ?? 'Not available for this body'}</div>
+                : <View garment={`${ROOT}/${product}/${mode}/${z}`} top={false} bodyKey={pick.key} centre={meta!.centre} bodyDir={bodyDir} heightM={pick.body.height / 100} />}
+              {n && !hidden && <div className="text-xs space-y-0.5">
+                <div className="font-semibold" style={{ color: TONE[n.tone] }}>{n.label}</div>
+                <div>Waist: {n.waistEase >= 0 ? `${n.waistEase.toFixed(1)} cm of room` : `${(-n.waistEase).toFixed(1)} cm too small`}</div>
+                <div>Hem: {n.hem <= 0.5 ? 'rests on the shoes' : `${n.hem.toFixed(0)} cm above the floor`}</div>
+                {n.drop > 1 && <div>Slips {n.drop.toFixed(0)} cm without a belt</div>}
+              </div>}
+            </section>
+          );
+        })}
+      </div>}
+      <p className="text-xs" style={{ opacity: 0.55 }}>A cloth simulation of this garment on a body close to yours, not a photo. Drag to turn.{usedChart ? ' Hem room uses the brand’s chest width.' : ''}</p>
+    </main>
+  );
+}

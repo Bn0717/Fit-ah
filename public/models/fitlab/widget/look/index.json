@@ -1,0 +1,181 @@
+{
+ "version": 1,
+ "ref_body": "h160_c84",
+ "head_frame": {
+  "indices": [
+   942,
+   129,
+   1023,
+   13035,
+   5864,
+   12971,
+   7626,
+   921,
+   5692,
+   8227,
+   7635,
+   258,
+   5851,
+   8367,
+   5832,
+   13150,
+   1045,
+   5847,
+   12992,
+   12985,
+   8317,
+   12868,
+   5843,
+   8683,
+   6222,
+   1357,
+   8393,
+   1050,
+   1125,
+   5690,
+   8311,
+   12998,
+   12863,
+   6023,
+   8212,
+   233,
+   1031,
+   12847,
+   8362,
+   7642,
+   5834,
+   7434,
+   12977,
+   8363,
+   264,
+   40,
+   4075,
+   8353,
+   5859,
+   8326,
+   1058,
+   6016,
+   939,
+   1040,
+   12986,
+   1102,
+   5836,
+   8383,
+   8222,
+   1449,
+   941,
+   5854,
+   8320,
+   12797
+  ],
+  "part": 0,
+  "note": "origin = mean, scale = per-axis std (m) of these body-part vertices; asset = origin + scale * local"
+ },
+ "hide_parts": [
+  "mhair02.001"
+ ],
+ "face": {
+  "pack": "face_details",
+  "replaces": "eyebrow001.002",
+  "replaces_material": "eyes"
+ },
+ "styles": [
+  {
+   "id": "ponytail01",
+   "pack": "hair_ponytail01",
+   "label": "Ponytail",
+   "thumb": "hair_ponytail01/thumb.webp"
+  },
+  {
+   "id": "afro01",
+   "pack": "hair_afro01",
+   "label": "Curly",
+   "thumb": "hair_afro01/thumb.webp"
+  },
+  {
+   "id": "braid01",
+   "pack": "hair_braid01",
+   "label": "Braid",
+   "thumb": "hair_braid01/thumb.webp"
+  },
+  {
+   "id": "short02",
+   "pack": "hair_short02",
+   "label": "Pixie",
+   "thumb": "hair_short02/thumb.webp"
+  }
+ ],
+ "default": {
+  "hair": "ponytail01",
+  "skin": "tone3"
+ },
+ "skins": [
+  {
+   "id": "tone1",
+   "label": "Fair",
+   "swatch": "#d6ac8e",
+   "tint": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "roughness": 0.82
+  },
+  {
+   "id": "tone2",
+   "label": "Light",
+   "swatch": "#ce9f83",
+   "tint": [
+    0.918,
+    0.84,
+    0.839
+   ],
+   "roughness": 0.82
+  },
+  {
+   "id": "tone3",
+   "label": "Light-medium",
+   "swatch": "#b9866b",
+   "tint": [
+    0.722,
+    0.581,
+    0.545
+   ],
+   "roughness": 0.77
+  },
+  {
+   "id": "tone4",
+   "label": "Medium",
+   "swatch": "#a36e54",
+   "tint": [
+    0.543,
+    0.375,
+    0.327
+   ],
+   "roughness": 0.72
+  },
+  {
+   "id": "tone5",
+   "label": "Tan",
+   "swatch": "#8b553d",
+   "tint": [
+    0.385,
+    0.218,
+    0.175
+   ],
+   "roughness": 0.67
+  },
+  {
+   "id": "tone6",
+   "label": "Deep",
+   "swatch": "#723c27",
+   "tint": [
+    0.252,
+    0.108,
+    0.077
+   ],
+   "roughness": 0.62
+  }
+ ],
+ "licence": "CC0 1.0 (MakeHuman system assets), see output/qa/women_aesthetic/ASSETS.md"
+}
