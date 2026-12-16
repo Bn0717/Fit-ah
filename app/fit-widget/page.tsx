@@ -46,6 +46,15 @@ const once = <T,>(k: string, f: () => Promise<T>) => { if (!cache.has(k)) cache.
 const loadBase = (dir: string) => once(`base ${dir}`, async (): Promise<Loaded> =>
   ({ base: await (await fetch(`${dir}/base.json`)).json(), bin: await gunzip(`${dir}/base.bin.gz`), dir }));
 const loadBody = (dir: string, key: string) => once(`body ${dir} ${key}`, () => gunzip(`${dir}/${key}.bin.gz`));
+// a texture is downloaded + decoded once per page and shared by every view (switching size / body reuses it);
+// one that fails to load is drawn without a texture (null)
+type Tex = import('three').Texture;
+const loadTex = (THREE: typeof import('three'), url: string) => once(`tex ${url}`, () => new THREE.TextureLoader().loadAsync(url)
+  .then((t): Tex | null => { t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; return t; }, () => null));
+const loadTextures = async (THREE: typeof import('three'), L: Loaded) => {
+  const names = [...new Set(L.base.parts.flatMap(p => (p.texture ? [p.texture] : [])))];
+  return new Map(await Promise.all(names.map(async n => [n, await loadTex(THREE, `${L.dir}/${n}`)] as const)));
+};
 
 // one garment / body on one grid body -> three.js meshes (normals shared across parts so seams do not show)
 // positions of one body file: 16-bit numbers back to metres (q is kept: shared normals are keyed on it)
@@ -60,81 +69,155 @@ function partOf(L: Loaded, P: Float32Array, mesh: string) {
   for (const p of L.base.parts) { if (p.mesh === mesh) return P.subarray(vo * 3, (vo + p.verts) * 3); vo += p.verts; }
   return null;
 }
-function build(THREE: typeof import('three'), L: Loaded, D: { P: Float32Array; q: Uint16Array }, hide: (p: Part) => boolean) {
-  const { P, q } = D, total = q.length / 3;
-  const group = new THREE.Group(); let vo = 0, bo = 0; const geos: { g: import('three').BufferGeometry; vo: number; n: number }[] = [];
-  for (const p of L.base.parts) {
-    const iBytes = p.indices * (p.index32 ? 4 : 2), idx = p.index32 ? new Uint32Array(L.bin.slice(bo, bo + iBytes)) : new Uint16Array(L.bin.slice(bo, bo + iBytes));
-    bo += iBytes; const uvq = new Uint16Array(L.bin.slice(bo, bo + p.verts * 4)); bo += p.verts * 4;
-    if (!hide(p)) {
-      const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.BufferAttribute(P.subarray(vo * 3, (vo + p.verts) * 3), 3));
+// each part's triangles + texture coordinates, read from the base file once (the same for every body and size)
+const partArrays = new WeakMap<Loaded, { idx: Uint16Array | Uint32Array; uv: Float32Array }[]>();
+function arraysOf(L: Loaded) {
+  let a = partArrays.get(L);
+  if (!a) {
+    a = []; let bo = 0;
+    for (const p of L.base.parts) {
+      const iBytes = p.indices * (p.index32 ? 4 : 2), idx = p.index32 ? new Uint32Array(L.bin.slice(bo, bo + iBytes)) : new Uint16Array(L.bin.slice(bo, bo + iBytes));
+      bo += iBytes; const uvq = new Uint16Array(L.bin.slice(bo, bo + p.verts * 4)); bo += p.verts * 4;
       const uv = new Float32Array(p.verts * 2); for (let i = 0; i < uv.length; i++) uv[i] = uvq[i] / 65535;
+      a.push({ idx, uv });
+    }
+    partArrays.set(L, a);
+  }
+  return a;
+}
+function build(THREE: typeof import('three'), L: Loaded, D: { P: Float32Array; q: Uint16Array }, hide: (p: Part) => boolean, tex: Map<string, Tex | null>) {
+  const { P, q } = D, arrays = arraysOf(L);
+  const group = new THREE.Group(); let vo = 0; const geos: { g: import('three').BufferGeometry; vo: number; n: number }[] = [];
+  L.base.parts.forEach((p, pi) => {
+    if (!hide(p)) {
+      const g = new THREE.BufferGeometry(), { idx, uv } = arrays[pi];
+      g.setAttribute('position', new THREE.BufferAttribute(P.subarray(vo * 3, (vo + p.verts) * 3), 3));
       g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setIndex(new THREE.BufferAttribute(idx, 1));
       const mat = new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0, side: THREE.DoubleSide, color: p.color ? new THREE.Color(p.color[0], p.color[1], p.color[2]) : 0xffffff });
-      if (p.texture) { const t = new THREE.TextureLoader().load(`${L.dir}/${p.texture}`); t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; mat.map = t; }
+      const t = p.texture ? tex.get(p.texture) : null; if (t) mat.map = t;
       group.add(new THREE.Mesh(g, mat)); geos.push({ g, vo, n: p.verts });
     }
     vo += p.verts;
-  }
-  // normals: face normals summed per POSITION (vertices doubled along texture seams and between parts share one)
-  const acc = new Map<string, [number, number, number]>(), key = (i: number) => `${q[i * 3]},${q[i * 3 + 1]},${q[i * 3 + 2]}`;
+  });
+  // normals: face normals summed per POSITION (vertices doubled along texture seams and between parts share one).
+  // A position is its three 16-bit numbers packed into one exact integer (< 2^48) with its own slot in acc; the sums
+  // are made in the same order and precision as the old string-keyed map, so the normals are bit-for-bit the same
+  const slot = new Map<number, number>(), key = (i: number) => (q[i * 3] * 65536 + q[i * 3 + 1]) * 65536 + q[i * 3 + 2];
+  let acc = new Float64Array(3 * 4096), used = 0;
+  const add = (v: number, nx: number, ny: number, nz: number) => {
+    const k = key(v); let s = slot.get(k);
+    if (s === undefined) {
+      s = used++; slot.set(k, s);
+      if (s * 3 >= acc.length) { const b = new Float64Array(acc.length * 2); b.set(acc); acc = b; }
+      acc[s * 3] = nx; acc[s * 3 + 1] = ny; acc[s * 3 + 2] = nz;
+    } else { acc[s * 3] += nx; acc[s * 3 + 1] += ny; acc[s * 3 + 2] += nz; }
+  };
   for (const { g, vo: o } of geos) {
     const ix = g.index!.array;
     for (let f = 0; f < ix.length; f += 3) {
       const a = (o + ix[f]) * 3, b = (o + ix[f + 1]) * 3, c = (o + ix[f + 2]) * 3;
       const ux = P[b] - P[a], uy = P[b + 1] - P[a + 1], uz = P[b + 2] - P[a + 2], vx = P[c] - P[a], vy = P[c + 1] - P[a + 1], vz = P[c + 2] - P[a + 2];
-      const n: [number, number, number] = [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];
-      for (const v of [o + ix[f], o + ix[f + 1], o + ix[f + 2]]) { const k = key(v), e = acc.get(k); if (e) { e[0] += n[0]; e[1] += n[1]; e[2] += n[2]; } else acc.set(k, [n[0], n[1], n[2]]); }
+      const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+      add(o + ix[f], nx, ny, nz); add(o + ix[f + 1], nx, ny, nz); add(o + ix[f + 2], nx, ny, nz);
     }
   }
   for (const { g, vo: o, n } of geos) {
     const N = new Float32Array(n * 3);
-    for (let i = 0; i < n; i++) { const e = acc.get(key(o + i)) ?? [0, 1, 0], l = Math.hypot(e[0], e[1], e[2]) || 1; N[i * 3] = e[0] / l; N[i * 3 + 1] = e[1] / l; N[i * 3 + 2] = e[2] / l; }
+    for (let i = 0; i < n; i++) {
+      const s = slot.get(key(o + i)), ex = s === undefined ? 0 : acc[s * 3], ey = s === undefined ? 1 : acc[s * 3 + 1], ez = s === undefined ? 0 : acc[s * 3 + 2];
+      const l = Math.hypot(ex, ey, ez) || 1; N[i * 3] = ex / l; N[i * 3 + 1] = ey / l; N[i * 3 + 2] = ez / l;
+    }
     g.setAttribute('normal', new THREE.BufferAttribute(N, 3));
   }
-  void total; return group;
+  return group;
+}
+
+// one renderer / scene / camera per view, kept while the view is on the page (a new size or body only swaps the meshes)
+type Stage = {
+  THREE: typeof import('three'); scene: import('three').Scene; cam: import('three').PerspectiveCamera;
+  ctl: import('three/addons/controls/OrbitControls.js').OrbitControls; content: import('three').Group | null; render: () => void;
+};
+// put a new picture in (null = empty), freeing the old one's buffers + materials (the shared textures are kept)
+function setContent(s: Stage, g: import('three').Group | null) {
+  if (s.content) {
+    s.scene.remove(s.content);
+    s.content.traverse(o => { const m = o as import('three').Mesh; if (m.isMesh) { m.geometry.dispose(); (m.material as import('three').Material).dispose(); } });
+  }
+  s.content = g; if (g) s.scene.add(g);
 }
 
 // garment: the size's widget folder; top = a shirt (framed chin to hips, the women's plain top hidden under it), else
 // pants (framed chest down, the body's basic leggings hidden under them); heightM = the body's height, for framing
 function View({ garment, top, bodyKey, centre, bodyDir, heightM }: { garment: string; top: boolean; bodyKey: string; centre: string; bodyDir: string; heightM: number }) {
   const ref = useRef<HTMLDivElement>(null); const [err, setErr] = useState('');
+  const stage = useRef<Promise<Stage | null> | null>(null);
+  // the renderer: made once per view; drawn only when something changes (a drag, a resize, a new picture), not every frame
   useEffect(() => {
-    let dead = false, raf = 0; let renderer: import('three').WebGLRenderer | null = null;
+    let dead = false, raf = 0, s: Stage | null = null, ro: ResizeObserver | null = null;
+    let renderer: import('three').WebGLRenderer | null = null;
+    stage.current = (async () => {
+      const THREE = await import('three'); const { OrbitControls } = await import('three/addons/controls/OrbitControls.js');
+      if (dead || !ref.current) return null;
+      const el = ref.current, r = new THREE.WebGLRenderer({ antialias: true, alpha: true }); renderer = r;
+      r.domElement.style.display = 'block';   // no gap under the canvas: the box keeps its 3:4 size when the canvas is resized
+      el.replaceChildren(r.domElement);
+      const scene = new THREE.Scene(); scene.add(new THREE.HemisphereLight(0xffffff, 0xcfc8bc, 2.4));
+      const d = new THREE.DirectionalLight(0xffffff, 2.2); d.position.set(1.5, 3, 3); scene.add(d);
+      const cam = new THREE.PerspectiveCamera(28, 3 / 4, 0.1, 20);
+      const ctl = new OrbitControls(cam, r.domElement); ctl.enablePan = false; ctl.enableZoom = false;
+      ctl.minPolarAngle = ctl.maxPolarAngle = Math.PI / 2 - 0.02;
+      // one frame; with damping on, ctl.update() asks for the next frame (via 'change') only while the view still moves
+      const frame = () => { raf = 0; if (dead) return; if (ctl.enableDamping) ctl.update(); r.render(scene, cam); };
+      const render = () => { if (!raf && !dead) raf = requestAnimationFrame(frame); };
+      ctl.addEventListener('change', render);
+      // sharp enough without drawing 9x the pixels on a phone: pixel ratio at most 1.5 up to 768 px wide, else 2
+      let lw = 0, lh = 0, lp = 0;
+      const fit = () => {
+        const w = el.clientWidth, h = el.clientHeight, pr = Math.min(devicePixelRatio, innerWidth <= 768 ? 1.5 : 2);
+        if (!w || !h || (w === lw && h === lh && pr === lp)) return;
+        lw = w; lh = h; lp = pr; r.setPixelRatio(pr); r.setSize(w, h); cam.aspect = w / h; cam.updateProjectionMatrix(); render();
+      };
+      fit(); ro = new ResizeObserver(fit); ro.observe(el);
+      s = { THREE, scene, cam, ctl, content: null, render };
+      return s;
+    })().catch(e => { if (!dead) setErr(String(e)); return null; });
+    return () => {
+      dead = true; cancelAnimationFrame(raf); ro?.disconnect(); stage.current = null;
+      if (s) { s.ctl.dispose(); setContent(s, null); }
+      renderer?.dispose(); renderer?.forceContextLoss();
+    };
+  }, []);
+  // the picture: a new size / body loads (from the page's cache when seen before) and replaces the old meshes
+  useEffect(() => {
+    let dead = false;
+    const ready = stage.current;
     (async () => {
-      try {
-        const THREE = await import('three'); const { OrbitControls } = await import('three/addons/controls/OrbitControls.js');
-        const file = (k: string) => k === centre ? '_base' : k;
-        const [bodyL, pantsL] = await Promise.all([loadBase(`${ROOT}/${bodyDir}`), loadBase(garment)]);
-        const [bodyP, pantsP] = await Promise.all([loadBody(`${ROOT}/${bodyDir}`, file(bodyKey)), loadBody(garment, file(bodyKey))]);
-        if (dead || !ref.current) return;
-        const el = ref.current, w = el.clientWidth, h = el.clientHeight;
-        renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true }); renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setSize(w, h);
-        el.replaceChildren(renderer.domElement);
-        const scene = new THREE.Scene(); scene.add(new THREE.HemisphereLight(0xffffff, 0xcfc8bc, 2.4));
-        const d = new THREE.DirectionalLight(0xffffff, 2.2); d.position.set(1.5, 3, 3); scene.add(d);
-        const bodyD = decode(bodyP), gD = decode(pantsP);
-        // a top was simulated on the skin: it is moved out over the body's basic leggings (engine.ts pushOutside), or
-        // they poke through its hem. Only the shirt moves: the leggings are painted on the skin, so pressing them in
-        // under the hem (layerShirtOverPants' pressUnder, made for real jeans) sank them into the body and bare hip
-        // skin showed below the hem (men's crew S/M/L, 14 Dec 2026)
-        const legs = top ? partOf(bodyL, bodyD.P, 'Pants') : null;
-        if (legs) pushOutside(gD.P, legs);
-        scene.add(build(THREE, bodyL, bodyD, p => p.mesh === (top ? 'Top' : 'Pants')));   // the body's basic layer is under the product
-        scene.add(build(THREE, pantsL, gD, () => false));
-        // a top: from just under the chin (the light bodies have no hair) to the hips
-        const ty = top ? 0.6 * heightM : 0.6, dist = top ? 1.05 * heightM : 3.1;
-        const cam = new THREE.PerspectiveCamera(28, w / h, 0.1, 20); cam.position.set(0, ty, dist);
-        const ctl = new OrbitControls(cam, renderer.domElement); ctl.target.set(0, ty, 0); ctl.enablePan = false; ctl.enableZoom = false;
-        ctl.minPolarAngle = ctl.maxPolarAngle = Math.PI / 2 - 0.02; ctl.update();
-        const loop = () => { if (dead) return; ctl.update(); renderer!.render(scene, cam); raf = requestAnimationFrame(loop); }; loop();
-      } catch (e) { if (!dead) setErr(String(e)); }
-    })();
-    return () => { dead = true; cancelAnimationFrame(raf); renderer?.dispose(); };
+      const s = await ready; if (!s || dead) return;
+      const THREE = s.THREE, file = (k: string) => k === centre ? '_base' : k;
+      const [bodyL, pantsL] = await Promise.all([loadBase(`${ROOT}/${bodyDir}`), loadBase(garment)]);
+      const [bodyP, pantsP, bodyT, pantsT] = await Promise.all([loadBody(`${ROOT}/${bodyDir}`, file(bodyKey)), loadBody(garment, file(bodyKey)),
+        loadTextures(THREE, bodyL), loadTextures(THREE, pantsL)]);
+      if (dead) return;
+      const bodyD = decode(bodyP), gD = decode(pantsP);
+      // a top was simulated on the skin: it is moved out over the body's basic leggings (engine.ts pushOutside), or
+      // they poke through its hem. Only the shirt moves: the leggings are painted on the skin, so pressing them in
+      // under the hem (layerShirtOverPants' pressUnder, made for real jeans) sank them into the body and bare hip
+      // skin showed below the hem (men's crew S/M/L, 14 Dec 2026)
+      const legs = top ? partOf(bodyL, bodyD.P, 'Pants') : null;
+      if (legs) pushOutside(gD.P, legs);
+      const g = new THREE.Group();
+      g.add(build(THREE, bodyL, bodyD, p => p.mesh === (top ? 'Top' : 'Pants'), bodyT));   // the body's basic layer is under the product
+      g.add(build(THREE, pantsL, gD, () => false, pantsT));
+      setContent(s, g);
+      // a top: from just under the chin (the light bodies have no hair) to the hips
+      const ty = top ? 0.6 * heightM : 0.6, dist = top ? 1.05 * heightM : 3.1;
+      s.cam.position.set(0, ty, dist); s.ctl.target.set(0, ty, 0); s.ctl.update(); s.render();
+    })().catch(e => { if (!dead) setErr(String(e)); });
+    return () => { dead = true; };
   }, [garment, top, bodyKey, centre, bodyDir, heightM]);
   return <div ref={ref} className="w-full" style={{ aspectRatio: '3 / 4', background: '#f4efe7', borderRadius: 16 }}>{err && <p className="p-3 text-xs" style={{ color: '#b91c1c' }}>{err}</p>}</div>;
 }
+
 
 export default function FitWidget() {
   // the product folder from ?p= (letters, digits, - and _ only: it becomes part of a file path)
