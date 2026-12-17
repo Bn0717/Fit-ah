@@ -492,6 +492,8 @@ export default function FitWidget() {
   });
   // ?all=1: every size of a top side by side (QA / merchant review), not only the suggested one and its neighbour
   const [showAll] = useState(() => typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('all') === '1');
+  // the size shown beside the suggestion when she picks one to compare (null = the widget's choice)
+  const [cmp, setCmp] = useState<string | null>(null);
   const [info, setInfo] = useState<Info | null>(null);
   const [meta, setMeta] = useState<GridMeta | null>(null); const [pants, setPants] = useState<PantsData | null>(null);
   const [off, setOff] = useState(false);
@@ -608,9 +610,10 @@ export default function FitWidget() {
     if (showAll) return all.map((r, k) => ({ ...r, yours: k === i }));
     if (i < 0) return all.slice(0, 2).map(r => ({ ...r, yours: false }));
     // beside it: the brand's other size when the chest is between two (e.g. bust 88 = S or M), else the next size up
-    const j = sg.alt >= 0 ? sg.alt : i + 1 < all.length ? i + 1 : i - 1;
+    const c = cmp ? info.sizes.indexOf(cmp) : -1;
+    const j = c >= 0 && c !== i ? c : sg.alt >= 0 ? sg.alt : i + 1 < all.length ? i + 1 : i - 1;
     return [{ ...all[i], yours: true }, ...(j >= 0 ? [{ ...all[j], yours: false }] : [])].sort((a, b) => info.sizes.indexOf(a.z) - info.sizes.indexOf(b.z));
-  }, [isTop, tops, pick, info, showAll, cUse]);
+  }, [isTop, tops, pick, info, showAll, cUse, cmp]);
 
   // women's tops: her waist / hips (shape estimate or slider) against the body drawn. The body's waist and hips are
   // locked to its bust, so a gap over 3 cm is said in words; the hem room uses the brand's chest width (the brand gives
@@ -700,6 +703,14 @@ export default function FitWidget() {
           </div>
           <p style={{ opacity: 0.6 }}>Only changes how the model looks, not the fit.</p>
         </div>}
+      </div>}
+      {isTop && (!women || lookDone) && !showAll && info && topRows.some(r => r.yours) && <div className="flex flex-wrap items-center gap-1.5 text-xs" role="radiogroup" aria-label="Compare with another size">
+        <span style={{ opacity: 0.7 }}>Compare with:</span>
+        {info.sizes.filter(z => !topRows.find(r => r.yours && r.z === z)).map(z => {
+          const on = topRows.some(r => !r.yours && r.z === z);
+          return <button key={z} type="button" role="radio" aria-checked={on} onClick={() => setCmp(z)} className="rounded-full border px-2.5 py-0.5"
+            style={on ? { background: '#1c1917', color: '#fff', borderColor: '#1c1917' } : { borderColor: '#d6cfc4' }}>{z}</button>;
+        })}
       </div>}
       {isTop && (!women || lookDone) && <div className={`grid ${showAll ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-2'} gap-3`}>
         {topRows.map(({ z, n, ease, label, tier, color, yours, tooSmall, onChart }) => (
