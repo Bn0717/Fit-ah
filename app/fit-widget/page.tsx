@@ -53,8 +53,10 @@ const loadBody = (dir: string, key: string) => once(`body ${dir} ${key}`, () => 
 type Tex = import('three').Texture;
 const loadTex = (THREE: typeof import('three'), url: string) => once(`tex ${url}`, () => new THREE.TextureLoader().loadAsync(url)
   .then((t): Tex | null => { t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; return t; }, () => null));
-const loadTextures = async (THREE: typeof import('three'), L: { base: { parts: { texture: string | null }[] }; dir: string }) => {
-  const names = [...new Set(L.base.parts.flatMap(p => (p.texture ? [p.texture] : [])))];
+// only the textures of the parts that are drawn and can come into the picture (want; default: all): e.g. the women's
+// body never downloads its men's hair (hidden by the look) or, for a top framed chin to hips, its shoes
+const loadTextures = async (THREE: typeof import('three'), L: { base: { parts: { texture: string | null }[] }; dir: string }, want: (i: number) => boolean = () => true) => {
+  const names = [...new Set(L.base.parts.flatMap((p, i) => (p.texture && want(i) ? [p.texture] : [])))];
   return new Map(await Promise.all(names.map(async n => [n, await loadTex(THREE, `${L.dir}/${n}`)] as const)));
 };
 // women's look packs (./look.ts, blender/hair_pack.py): the list once, a hair / face pack only when it is shown
@@ -81,6 +83,11 @@ function partOf(L: Loaded, P: Float32Array, mesh: string) {
   let vo = 0;
   for (const p of L.base.parts) { if (p.mesh === mesh) return P.subarray(vo * 3, (vo + p.verts) * 3); vo += p.verts; }
   return null;
+}
+// part i's positions inside P
+function partAt(L: Loaded, P: Float32Array, i: number) {
+  let vo = 0; for (let k = 0; k < i; k++) vo += L.base.parts[k].verts;
+  return P.subarray(vo * 3, (vo + L.base.parts[i].verts) * 3);
 }
 // each part's triangles + texture coordinates, read from the base file once (the same for every body and size)
 const partArrays = new WeakMap<Loaded, { idx: Uint16Array | Uint32Array; uv: Float32Array }[]>();
@@ -114,7 +121,7 @@ function build(THREE: typeof import('three'), L: Loaded, D: { P: Float32Array; q
         mat.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n\tif (!gl_FrontFacing) totalEmissiveRadiance += diffuseColor.rgb * 0.55;'); };
         mat.customProgramCacheKey = () => 'fitah-inside';
       }
-      const m = new THREE.Mesh(g, mat); m.name = p.mesh; m.userData.part = pi; m.userData.material = p.material;
+      const m = new THREE.Mesh(g, mat); m.name = p.mesh; m.userData.part = pi; m.userData.material = p.material; m.userData.texture = p.texture;
       group.add(m); geos.push({ g, vo, n: p.verts });
     }
     vo += p.verts;
@@ -158,7 +165,7 @@ type Stage = {
   ctl: import('three/addons/controls/OrbitControls.js').OrbitControls; content: import('three').Group | null; render: () => void;
   // the shown body, for the women's look: its positions (head frame), the product's (hair goes outside it), its skin
   // material (tint), its own eyebrows (hidden when the look's brows show) and the look's meshes (null = none yet)
-  ctx: { bodyP: Float32Array; bodyIdx: ArrayLike<number>; garmentP: Float32Array; skin: import('three').MeshStandardMaterial | null; faceOwn: import('three').Object3D[]; look: import('three').Group | null; seq: number } | null;
+  ctx: { bodyP: Float32Array; bodyIdx: ArrayLike<number>; garmentP: Float32Array; skin: import('three').MeshStandardMaterial | null; faceOwn: import('three').Object3D[]; ownTex: (name: string) => Promise<Tex | null>; look: import('three').Group | null; seq: number } | null;
 };
 type LookProp = { idx: LookIndex; hair: string; skin: string };
 const disposeTree = (g: import('three').Object3D) => g.traverse(o => {
@@ -215,6 +222,15 @@ async function applyLook(s: Stage, L: LookProp | null, alive: () => boolean) {
   hair.add(await scalpMesh(s, style.pack, c, fr));
   if (!alive() || s.ctx !== c || c.seq !== seq) { disposeTree(hair); if (face) disposeTree(face); return; }
   const g = new s.THREE.Group(); g.add(hair);
+  if (!face) {
+    // no face pack: the body's own brows / eyes show after all (their texture only now downloaded)
+    await Promise.all(c.faceOwn.map(async o => {
+      const m = (o as import('three').Mesh).material as import('three').MeshStandardMaterial, n = o.userData.texture as string | null;
+      if (n && !m.map) { const t = await c.ownTex(n); if (t) { m.map = t; m.needsUpdate = true; } }
+      o.visible = true;
+    }));
+    if (!alive() || s.ctx !== c || c.seq !== seq) { disposeTree(hair); return; }
+  }
   if (face) {
     g.add(face); for (const o of c.faceOwn) o.visible = false;   // the look's brows / lashes / eyes replace the body's
     const brow = face.children[0] as import('three').Mesh | undefined, hp = await loadPack(style.pack);
@@ -289,8 +305,10 @@ function View({ garment, top, bodyKey, centre, bodyDir, heightM, look }: { garme
       const s = await ready; if (!s || dead) return;
       const THREE = s.THREE, file = (k: string) => k === centre ? '_base' : k;
       const [bodyL, pantsL] = await Promise.all([loadBase(`${ROOT}/${bodyDir}`), loadBase(garment)]);
-      const [bodyP, pantsP, bodyT, pantsT] = await Promise.all([loadBody(`${ROOT}/${bodyDir}`, file(bodyKey)), loadBody(garment, file(bodyKey)),
-        loadTextures(THREE, bodyL), loadTextures(THREE, pantsL)]);
+      // the product's textures and the body's skin (always in the picture) start now; the body's other textures wait
+      // until the framing is known (a part that is hidden or never in the picture is not downloaded)
+      const pantsTP = loadTextures(THREE, pantsL); void loadTextures(THREE, bodyL, i => i === 0);
+      const [bodyP, pantsP] = await Promise.all([loadBody(`${ROOT}/${bodyDir}`, file(bodyKey)), loadBody(garment, file(bodyKey))]);
       if (dead) return;
       const bodyD = decode(bodyP), gD = decode(pantsP);
       // relaxed hands (round 4: on; ?hands=0 shows them as simulated): arms-down bodies, body vertices past the knuckles only
@@ -301,14 +319,11 @@ function View({ garment, top, bodyKey, centre, bodyDir, heightM, look }: { garme
       // skin showed below the hem (men's crew S/M/L, 14 Dec 2026)
       const legs = top ? partOf(bodyL, bodyD.P, 'Pants') : null;
       if (legs) pushOutside(gD.P, legs);
-      const g = new THREE.Group(), L = lookRef.current, hidden = new Set(L ? L.idx.hide_parts : []);
+      const L = lookRef.current, hidden = new Set(L ? L.idx.hide_parts : []);
       // the body's basic layer is under the product; with a look, the body's own (men's) hair is not drawn
-      const bodyG = build(THREE, bodyL, bodyD, p => p.mesh === (top ? 'Top' : 'Pants') || hidden.has(p.mesh), bodyT);
-      g.add(bodyG); g.add(build(THREE, pantsL, gD, () => false, pantsT, true));
-      setContent(s, g);
-      const skin = bodyG.children.find(o => o.userData.part === 0) as import('three').Mesh | undefined;
-      s.ctx = { bodyP: bodyD.P, bodyIdx: arraysOf(bodyL)[0].idx, garmentP: gD.P, skin: (skin?.material as import('three').MeshStandardMaterial) ?? null,
-        faceOwn: L ? bodyG.children.filter(o => o.name === L.idx.face.replaces || o.userData.material === L.idx.face.replaces_material) : [], look: null, seq: 0 };
+      const hide = (p: Part) => p.mesh === (top ? 'Top' : 'Pants') || hidden.has(p.mesh);
+      // the look's brows / lashes / eyes replace the body's own: those wait (hidden, no texture) for the look
+      const own = (p: Part) => !!L && (p.mesh === L.idx.face.replaces || p.material === L.idx.face.replaces_material);
       let ty = top ? 0.6 * heightM : 0.6, dist = top ? 1.05 * heightM : 3.1;
       if (top && L) {
         // women's look: from just above the hair to just below the product's lowest point (the whole shirt shows),
@@ -321,6 +336,24 @@ function View({ garment, top, bodyKey, centre, bodyDir, heightM, look }: { garme
         const tv = Math.tan((s.cam.fov * Math.PI) / 360);
         ty = (yTop + yBot) / 2; dist = Math.max(((yTop - yBot) / 2) / tv, (rMax + 0.03) / (tv * 0.75)) * 1.06 + 0.1;
       }
+      // a body part that can come into the picture: some vertex inside the camera's height of view when that vertex is
+      // turned toward the camera (the orbit only turns round the upright axis; no zoom, no pan)
+      const tvf = Math.tan((s.cam.fov * Math.PI) / 360);
+      const inPicture = (P: Float32Array) => {
+        for (let i = 0; i < P.length; i += 3) { const d = dist - Math.hypot(P[i], P[i + 2]); if (d <= 0 || Math.abs(P[i + 1] - ty) < tvf * d) return true; }
+        return false;
+      };
+      const parts = bodyL.base.parts;
+      const [bodyT, pantsT] = await Promise.all([loadTextures(THREE, bodyL, i => i === 0 || (!hide(parts[i]) && !own(parts[i]) && inPicture(partAt(bodyL, bodyD.P, i)))), pantsTP]);
+      if (dead) return;
+      const g = new THREE.Group();
+      const bodyG = build(THREE, bodyL, bodyD, hide, bodyT);
+      g.add(bodyG); g.add(build(THREE, pantsL, gD, () => false, pantsT, true));
+      setContent(s, g);
+      const skin = bodyG.children.find(o => o.userData.part === 0) as import('three').Mesh | undefined;
+      const faceOwn = bodyG.children.filter(o => own(parts[o.userData.part])); for (const o of faceOwn) o.visible = false;
+      s.ctx = { bodyP: bodyD.P, bodyIdx: arraysOf(bodyL)[0].idx, garmentP: gD.P, skin: (skin?.material as import('three').MeshStandardMaterial) ?? null,
+        faceOwn, ownTex: n => loadTex(THREE, `${bodyL.dir}/${n}`), look: null, seq: 0 };
       s.cam.position.set(0, ty, dist); s.ctl.target.set(0, ty, 0); s.ctl.update(); s.render();
       await applyLook(s, L, () => !dead);
     })().catch(e => { if (!dead) setErr(String(e)); });
