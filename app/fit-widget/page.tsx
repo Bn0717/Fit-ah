@@ -498,7 +498,17 @@ function View({ garment, top, bodyKey, centre, bodyDir, heightM, look }: { garme
     stage.current?.then(s => (s ? applyLook(s, lookRef.current, () => !dead) : undefined)).catch(e => { if (!dead) setErr(String(e)); });
     return () => { dead = true; };
   }, [lookOn, hair, skinId]);
-  return <div ref={ref} className="w-full" style={{ aspectRatio: '3 / 4', background: '#f4efe7', borderRadius: 16, overflow: 'hidden' }}>{err && <p className="p-3 text-xs" style={{ color: '#b91c1c' }}>{err}</p>}</div>;
+  // turn the model half way round (front <-> back), for shoppers who do not find drag-to-turn
+  const turn = async () => {
+    const s = await stage.current; if (!s) return;
+    const o = s.cam.position.clone().sub(s.ctl.target); o.set(-o.x, o.y, -o.z);
+    s.cam.position.copy(s.ctl.target).add(o); s.ctl.update(); s.render();
+  };
+  return <div className="relative">
+    <div ref={ref} className="w-full" style={{ aspectRatio: '3 / 4', background: '#f4efe7', borderRadius: 16, overflow: 'hidden' }}>{err && <p className="p-3 text-xs" style={{ color: '#b91c1c' }}>{err}</p>}</div>
+    {!err && <button type="button" onClick={turn} aria-label="Turn the model around" className="absolute bottom-2 right-2 rounded-full px-2.5 py-1 text-xs"
+      style={{ background: 'rgba(255,255,255,.85)', boxShadow: '0 1px 3px rgba(0,0,0,.15)' }}>↻ Turn around</button>}
+  </div>;
 }
 
 
