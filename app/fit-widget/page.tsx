@@ -83,9 +83,16 @@ const loadLookIndex = () => once('look index', async (): Promise<LookIndex> => {
 });
 type Pack = { base: { parts: PackPart[] }; bin: ArrayBuffer; dir: string; scalp: number[]; scalpColor: number[] | null };
 const loadPack = (id: string) => once(`pack ${id}`, async (): Promise<Pack> => {
-  const dir = `${LOOK}/${id}`; const j = await (await fetch(`${dir}/pack.json`)).json();
-  return { base: { parts: j.parts }, bin: await gunzip(`${dir}/mesh.bin.gz`), dir, scalp: j.scalp ?? [], scalpColor: j.scalp_color ?? null };
+  const dir = `${LOOK}/${id}`;   // the list and the mesh side by side (no second round trip)
+  const [j, bin] = await Promise.all([fetch(`${dir}/pack.json`).then(r => r.json()), gunzip(`${dir}/mesh.bin.gz`)]);
+  return { base: { parts: j.parts }, bin, dir, scalp: j.scalp ?? [], scalpColor: j.scalp_color ?? null };
 });
+// the chosen look's packs (+ their textures, once three.js is here) start downloading beside the body, not after it
+function prefetchLook(L: LookProp | null, THREE?: typeof import('three')) {
+  if (!L) return;
+  const style = L.idx.styles.find(k => k.id === L.hair) ?? L.idx.styles[0];
+  for (const id of [style?.pack, L.idx.face.pack]) if (id) loadPack(id).then(pk => (THREE ? loadTextures(THREE, pk) : null)).catch(() => {});
+}
 
 // one garment / body on one grid body -> three.js meshes (normals shared across parts so seams do not show)
 // positions of one body file: 16-bit numbers back to metres (q is kept: shared normals are keyed on it)
@@ -319,10 +326,12 @@ function View({ garment, top, bodyKey, centre, bodyDir, heightM, look }: { garme
     const ready = stage.current, file = (k: string) => k === centre ? '_base' : k;
     // the two files of this body start at once (with the shared files); dropped if the body changes before they arrive
     const bodyF = wantBody(`${ROOT}/${bodyDir}`, file(bodyKey)), garmentF = wantBody(garment, file(bodyKey));
+    const bases = Promise.all([loadBase(`${ROOT}/${bodyDir}`), loadBase(garment)]);   // while three.js loads
+    bases.catch(() => {});
     (async () => {
       const s = await ready; if (!s || dead) return;
-      const THREE = s.THREE;
-      const [bodyL, pantsL] = await Promise.all([loadBase(`${ROOT}/${bodyDir}`), loadBase(garment)]);
+      const THREE = s.THREE; prefetchLook(lookRef.current, THREE);
+      const [bodyL, pantsL] = await bases;
       // the product's textures and the body's skin (always in the picture) start now; the body's other textures wait
       // until the framing is known (a part that is hidden or never in the picture is not downloaded)
       const pantsTP = loadTextures(THREE, pantsL); void loadTextures(THREE, bodyL, i => i === 0);
@@ -452,6 +461,7 @@ export default function FitWidget() {
   }, [women, isTop]);
   const choose = (c: Partial<LookChoice>) => setLook(l => { if (!l) return l; const n = { ...l, ...c }; saveLook(n); return n; });
   const lookProp = useMemo(() => (women && isTop && lookIdx && look ? { idx: lookIdx, hair: look.hair, skin: look.skin } : null), [women, isTop, lookIdx, look]);
+  useEffect(() => prefetchLook(lookProp), [lookProp]);
   const [tops, setTops] = useState<Record<string, TopFit> | null>(null);
   const [hasDrop, setHasDrop] = useState(true);
   useEffect(() => {
