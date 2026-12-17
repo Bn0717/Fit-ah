@@ -37,8 +37,8 @@ type Part = { mesh: string; material: string; verts: number; indices: number; in
 type Base = { parts: Part[]; keys: string[]; textures: string[] };
 type Loaded = { base: Base; bin: ArrayBuffer; dir: string };
 
-async function gunzip(url: string): Promise<ArrayBuffer> {
-  const r = await fetch(url); if (!r.ok) throw new Error(`${url}: ${r.status}`);
+async function gunzip(url: string, signal?: AbortSignal): Promise<ArrayBuffer> {
+  const r = await fetch(url, { signal }); if (!r.ok) throw new Error(`${url}: ${r.status}`);
   let buf = await r.arrayBuffer(); const h = new Uint8Array(buf, 0, 2);
   if (h[0] === 0x1f && h[1] === 0x8b) buf = await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
   return buf;
@@ -47,7 +47,23 @@ const cache = new Map<string, Promise<unknown>>();
 const once = <T,>(k: string, f: () => Promise<T>) => { if (!cache.has(k)) cache.set(k, f()); return cache.get(k) as Promise<T>; };
 const loadBase = (dir: string) => once(`base ${dir}`, async (): Promise<Loaded> =>
   ({ base: await (await fetch(`${dir}/base.json`)).json(), bin: await gunzip(`${dir}/base.bin.gz`), dir }));
-const loadBody = (dir: string, key: string) => once(`body ${dir} ${key}`, () => gunzip(`${dir}/${key}.bin.gz`));
+// one body / size file, downloaded once for every view that wants it; a download no view wants any more (the shopper
+// moved on to another body before it arrived) is stopped and forgotten, so it does not hold up the one she wants now
+const bodyFiles = new Map<string, { p: Promise<ArrayBuffer>; ac: AbortController; users: number; done: boolean }>();
+function wantBody(dir: string, key: string) {
+  const url = `${dir}/${key}.bin.gz`; let e = bodyFiles.get(url);
+  if (!e) {
+    const ac = new AbortController(), n: { p: Promise<ArrayBuffer>; ac: AbortController; users: number; done: boolean } = { p: null!, ac, users: 0, done: false };
+    n.p = gunzip(url, ac.signal).then(b => { n.done = true; return b; }, err => { bodyFiles.delete(url); throw err; });
+    n.p.catch(() => {}); bodyFiles.set(url, e = n);
+  }
+  const it = e; it.users++; let dropped = false;
+  return { p: it.p, drop: () => {
+    if (dropped) return; dropped = true;
+    // a moment later, so a view that is only re-made (React's dev double effect) keeps the download
+    if (--it.users <= 0) setTimeout(() => { if (it.users <= 0 && !it.done && bodyFiles.get(url) === it) { it.ac.abort(); bodyFiles.delete(url); } }, 0);
+  } };
+}
 // a texture is downloaded + decoded once per page and shared by every view (switching size / body reuses it);
 // one that fails to load is drawn without a texture (null)
 type Tex = import('three').Texture;
@@ -300,15 +316,17 @@ function View({ garment, top, bodyKey, centre, bodyDir, heightM, look }: { garme
   // the picture: a new size / body loads (from the page's cache when seen before) and replaces the old meshes
   useEffect(() => {
     let dead = false;
-    const ready = stage.current;
+    const ready = stage.current, file = (k: string) => k === centre ? '_base' : k;
+    // the two files of this body start at once (with the shared files); dropped if the body changes before they arrive
+    const bodyF = wantBody(`${ROOT}/${bodyDir}`, file(bodyKey)), garmentF = wantBody(garment, file(bodyKey));
     (async () => {
       const s = await ready; if (!s || dead) return;
-      const THREE = s.THREE, file = (k: string) => k === centre ? '_base' : k;
+      const THREE = s.THREE;
       const [bodyL, pantsL] = await Promise.all([loadBase(`${ROOT}/${bodyDir}`), loadBase(garment)]);
       // the product's textures and the body's skin (always in the picture) start now; the body's other textures wait
       // until the framing is known (a part that is hidden or never in the picture is not downloaded)
       const pantsTP = loadTextures(THREE, pantsL); void loadTextures(THREE, bodyL, i => i === 0);
-      const [bodyP, pantsP] = await Promise.all([loadBody(`${ROOT}/${bodyDir}`, file(bodyKey)), loadBody(garment, file(bodyKey))]);
+      const [bodyP, pantsP] = await Promise.all([bodyF.p, garmentF.p]);
       if (dead) return;
       const bodyD = decode(bodyP), gD = decode(pantsP);
       // relaxed hands (round 4: on; ?hands=0 shows them as simulated): arms-down bodies, body vertices past the knuckles only
@@ -357,7 +375,7 @@ function View({ garment, top, bodyKey, centre, bodyDir, heightM, look }: { garme
       s.cam.position.set(0, ty, dist); s.ctl.target.set(0, ty, 0); s.ctl.update(); s.render();
       await applyLook(s, L, () => !dead);
     })().catch(e => { if (!dead) setErr(String(e)); });
-    return () => { dead = true; };
+    return () => { dead = true; bodyF.drop(); garmentF.drop(); };
   }, [garment, top, bodyKey, centre, bodyDir, heightM]);
   // a new look on the same picture: only the hair / skin change
   const lookOn = !!look, hair = look?.hair, skinId = look?.skin;
@@ -370,6 +388,22 @@ function View({ garment, top, bodyKey, centre, bodyDir, heightM, look }: { garme
   return <div ref={ref} className="w-full" style={{ aspectRatio: '3 / 4', background: '#f4efe7', borderRadius: 16, overflow: 'hidden' }}>{err && <p className="p-3 text-xs" style={{ color: '#b91c1c' }}>{err}</p>}</div>;
 }
 
+
+// a value that follows v once v has stopped changing for ms; the first change after a quiet spell is taken at once, and
+// a new `reset` (the product's inputs have just loaded) takes v at once
+function useSettled<T>(v: T, ms: number, reset: string): T {
+  const [settled, setSettled] = useState(v), [seen, setSeen] = useState(reset);
+  const last = useRef(-Infinity), key = JSON.stringify(v), cur = useRef(v), first = useRef(true);
+  if (seen !== reset) { setSeen(reset); setSettled(v); }
+  useEffect(() => { cur.current = v; });
+  useEffect(() => {
+    if (first.current) { first.current = false; return; }
+    const now = performance.now(), quiet = now - last.current > ms; last.current = now;
+    const t = setTimeout(() => setSettled(cur.current), quiet ? 0 : ms);
+    return () => clearTimeout(t);
+  }, [key, ms]);
+  return seen !== reset ? v : settled;
+}
 
 export default function FitWidget() {
   // the product folder from ?p= (letters, digits, - and _ only: it becomes part of a file path)
@@ -399,9 +433,15 @@ export default function FitWidget() {
   // women's tops: height + bra size (or bust) pick the body; shape / waist / hips only feed the honest notes (WomenInputs.tsx)
   const wIn = women && isTop;
   const [wi, setWi] = useState<WomenIn>(readIn);
-  const changeWi = (v: WomenIn) => { setWi(v); saveIn(v); };
+  // saved on this device at most every 0.3 s (a slider drag changes it many times a second), and when she leaves
+  const saveT = useRef<{ t: ReturnType<typeof setTimeout> | null; v: WomenIn | null }>({ t: null, v: null });
+  const flushSave = () => { const q = saveT.current; if (q.t) clearTimeout(q.t); q.t = null; if (q.v) saveIn(q.v); q.v = null; };
+  const changeWi = (v: WomenIn) => { setWi(v); const q = saveT.current; q.v = v; if (!q.t) q.t = setTimeout(flushSave, 300); };
+  useEffect(() => { addEventListener('pagehide', flushSave); return () => { removeEventListener('pagehide', flushSave); flushSave(); }; }, []);
   const wBust = bustOf(wi)?.bust ?? wi.bust;
-  const hUse = wIn ? wi.h : height, cUse = wIn ? wBust : chest;
+  // the body + sizes follow her numbers once they settle (0.15 s after the last change): a slider drag crosses many
+  // bodies and each one would be downloaded and built; the slider itself moves at once
+  const [hUse, cUse, waistUse, hipUse] = useSettled([wIn ? wi.h : height, wIn ? wBust : chest, waist, hip] as const, 150, `${!!info} ${wIn}`);
   // women's look (hair, skin tone): the list loads with the product; the choice is remembered on this device. The
   // pictures wait for the list (else the body's men's hair would flash), but a list that fails is simply not used
   const [lookIdx, setLookIdx] = useState<LookIndex | null>(null), [lookDone, setLookDone] = useState(false);
@@ -439,7 +479,7 @@ export default function FitWidget() {
     if (!meta || !info || !(isTop ? tops : pants)) return null;
     // a top fits at the chest: the tape waist / hips are not used for it
     const keys = Object.keys(isTop ? tops![info.sizes[0]].bodies : pants!.sizes[info.sizes[0]].bodies);
-    const w = !isTop && +waist > 0 ? +waist : null, hp = !isTop && +hip > 0 ? +hip : null;
+    const w = !isTop && +waistUse > 0 ? +waistUse : null, hp = !isTop && +hipUse > 0 ? +hipUse : null;
     let best: { k: string; d: number } | null = null;
     for (const k of keys) {
       const b = meta.body[k]; if (!b) continue;
@@ -448,11 +488,11 @@ export default function FitWidget() {
       if (!best || d < best.d) best = { k, d };
     }
     return best && { key: best.k, body: meta.body[best.k], byTape: w !== null || hp !== null };
-  }, [meta, pants, tops, isTop, hUse, cUse, waist, hip, info]);
+  }, [meta, pants, tops, isTop, hUse, cUse, waistUse, hipUse, info]);
 
   const rows = useMemo(() => {
     if (!meta || !pants || !pick || !info) return [];
-    const st = (z: string) => jeansState(meta, pants, z, belt, pick.body.height, pick.body.chest, null, null, 0, { waist: +waist > 0 ? +waist : null, hip: +hip > 0 ? +hip : null });
+    const st = (z: string) => jeansState(meta, pants, z, belt, pick.body.height, pick.body.chest, null, null, 0, { waist: +waistUse > 0 ? +waistUse : null, hip: +hipUse > 0 ? +hipUse : null });
     const all = info.sizes.map(z => ({ z, st: st(z) }));
     // "your size": the smallest size that is drawn and not tight; shown with the next size up (or down at the top)
     let i = all.findIndex(r => r.st && !r.st.hide && r.st.now && r.st.now.waistEase >= 0 && r.st.now.tone !== 'red');
@@ -460,7 +500,7 @@ export default function FitWidget() {
     if (i < 0) return all.slice(0, 2).map(r => ({ ...r, yours: false }));
     const j = i + 1 < all.length ? i + 1 : i - 1;
     return [{ ...all[i], yours: true }, ...(j >= 0 ? [{ ...all[j], yours: false }] : [])].sort((a, b) => info.sizes.indexOf(a.z) - info.sizes.indexOf(b.z));
-  }, [meta, pants, pick, belt, waist, hip, info]);
+  }, [meta, pants, pick, belt, waistUse, hipUse, info]);
 
   // a top: chest room on this body -> the fit tier (engine.ts fitTier, the same words as the fitting room); suggested =
   // the brand's size for this chest (its body size chart, info.body_size), or the next size up if that one is stretched
