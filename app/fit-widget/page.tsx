@@ -205,8 +205,9 @@ function build(THREE: typeof import('three'), L: Loaded, sh: Shape, tex: Map<str
 // own plain 2D canvas (a phone allows only a few WebGL contexts; ?all=1 had 8, each with its own copy of every texture).
 // Kept while any view is on the page.
 type Three = typeof import('three');
-let gl: { r: import('three').WebGLRenderer; users: number } | null = null;
+let gl: { r: import('three').WebGLRenderer; users: number; lost: boolean } | null = null;
 const drawSize = { x: 0, y: 0 };   // the shared renderer's size (it only grows)
+const GL_RESTORED = 'fitah-gl-restored';
 function takeRenderer(THREE: Three) {
   if (!gl) {
     // opaque, painted the card colour (nothing can show through a model's edges)
@@ -214,7 +215,13 @@ function takeRenderer(THREE: Three) {
     r.setClearColor(0xf4efe7, 1); r.setPixelRatio(1);
     // light (round 2, 16 Dec 2026): a neutral tone curve so a white tee keeps its folds instead of blowing out
     r.toneMapping = THREE.NeutralToneMapping; r.toneMappingExposure = 1.0;
-    gl = { r, users: 0 }; drawSize.x = drawSize.y = 0;
+    gl = { r, users: 0, lost: false }; drawSize.x = drawSize.y = 0;
+    // a lost context (a phone's GPU reset, too many tabs) would blank every card at once: the cards keep their last
+    // picture meanwhile (nothing is drawn), and when the browser gives it back (three.js re-uploads what it needs)
+    // every view draws again
+    const g = gl;
+    r.domElement.addEventListener('webglcontextlost', e => { e.preventDefault(); g.lost = true; });
+    r.domElement.addEventListener('webglcontextrestored', () => { g.lost = false; r.setClearColor(0xf4efe7, 1); drawSize.x = drawSize.y = 0; window.dispatchEvent(new Event(GL_RESTORED)); });   // the clear colour does not survive (it came back black)
   }
   gl.users++; return gl.r;
 }
@@ -226,7 +233,7 @@ function dropRenderer() {
 // draw one view: its picture rendered in the shared renderer's bottom-left corner (W x H device pixels), then copied
 // into the view's canvas in the same task (the drawing buffer is still there)
 function drawView(r: import('three').WebGLRenderer, scene: import('three').Scene, cam: import('three').Camera, to: CanvasRenderingContext2D) {
-  const W = to.canvas.width, H = to.canvas.height; if (!W || !H) return;
+  const W = to.canvas.width, H = to.canvas.height; if (!W || !H || gl?.lost) return;
   if (drawSize.x < W || drawSize.y < H) { drawSize.x = Math.max(drawSize.x, W); drawSize.y = Math.max(drawSize.y, H); r.setSize(drawSize.x, drawSize.y, false); }
   r.setViewport(0, 0, W, H); r.setScissor(0, 0, W, H); r.setScissorTest(true);
   r.render(scene, cam);
@@ -331,7 +338,7 @@ function View({ garment, top, bodyKey, centre, bodyDir, heightM, look }: { garme
   // the renderer: made once per view; drawn only when something changes (a drag, a resize, a new picture), not every frame
   useEffect(() => {
     let dead = false, raf = 0, s: Stage | null = null, ro: ResizeObserver | null = null;
-    let renderer: import('three').WebGLRenderer | null = null;
+    let renderer: import('three').WebGLRenderer | null = null, onGone = () => {};
     stage.current = (async () => {
       const THREE = await import('three'); const { OrbitControls } = await import('three/addons/controls/OrbitControls.js');
       if (dead || !ref.current) return null;
@@ -352,6 +359,7 @@ function View({ garment, top, bodyKey, centre, bodyDir, heightM, look }: { garme
       const frame = () => { raf = 0; if (dead) return; if (ctl.enableDamping) ctl.update(); drawView(r, scene, cam, to); };
       const render = () => { if (!raf && !dead) raf = requestAnimationFrame(frame); };
       ctl.addEventListener('change', render);
+      addEventListener(GL_RESTORED, render); onGone = () => removeEventListener(GL_RESTORED, render);
       // sharp enough without drawing 9x the pixels on a phone: pixel ratio at most 1.5 up to 768 px wide, else 2
       let lw = 0, lh = 0, lp = 0;
       const fit = () => {
@@ -366,7 +374,7 @@ function View({ garment, top, bodyKey, centre, bodyDir, heightM, look }: { garme
       return s;
     })().catch(e => { if (!dead) setErr(String(e)); return null; });
     return () => {
-      dead = true; cancelAnimationFrame(raf); ro?.disconnect(); stage.current = null;
+      dead = true; cancelAnimationFrame(raf); ro?.disconnect(); onGone(); stage.current = null;
       if (s) { s.ctl.dispose(); setContent(s, null); }
       if (renderer) dropRenderer();
     };
