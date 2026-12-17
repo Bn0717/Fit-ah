@@ -57,7 +57,7 @@ const SHAPES: { id: Shape; label: string; w: number; hp: number; sil: [number, n
   { id: 'pear', label: 'Pear', w: -14, hp: 14, sil: [7, 7.5, 6, 14.5] },
   { id: 'hourglass', label: 'Hourglass', w: -24, hp: 2, sil: [10.5, 12, 5, 12] },
   { id: 'apple', label: 'Apple', w: -3, hp: -1, sil: [9.5, 11, 13, 9] },
-  { id: 'inverted', label: 'Inverted triangle', w: -14, hp: -6, sil: [14.5, 12, 7.5, 7] },
+  { id: 'inverted', label: 'Inverted triangle', w: -14, hp: -10, sil: [14.5, 12, 7.5, 7] }, // FFIT: bust >= hips + 9 cm (was -6, a straight shape)
 ];
 // waist / hips used for the notes: a slider value wins, else the shape's estimate, else unknown (null)
 export function waistHipOf(v: WomenIn, bust: number) {

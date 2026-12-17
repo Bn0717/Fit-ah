@@ -6,9 +6,10 @@ const source = readFileSync(new URL('../app/fit-lab/engine.ts', import.meta.url)
 const compiled = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.ES2020 } }).outputText;
 const { bustFromBra } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`);
 
-test('EU / Asian sizes (band in cm): the range spans JIS and EN 13402 cup steps', () => {
-  assert.deepEqual(bustFromBra('75B'), { low: 87.5, high: 90, bust: 89 });
-  assert.deepEqual(bustFromBra(' 70 a '), { low: 80, high: 83, bust: 82 });
+test('EU / Asian sizes (band in cm): EN 13402 cup steps (bust - underbust, 2 cm a cup, AA 10-12)', () => {
+  assert.deepEqual(bustFromBra('75B'), { low: 89, high: 91, bust: 90 });
+  assert.deepEqual(bustFromBra(' 70 a '), { low: 82, high: 84, bust: 83 });
+  const h = bustFromBra('75H'); assert.ok(h.low < h.high);                // never a backwards range (was 102.5-102)
   assert.equal(bustFromBra('80dd').low, bustFromBra('80E').low);        // DD is E in EU letters
 });
 

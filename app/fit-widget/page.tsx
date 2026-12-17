@@ -578,17 +578,20 @@ export default function FitWidget() {
   // not stretched (engine.ts suggestTop); shown with the next size up
   const topRows = useMemo(() => {
     if (!isTop || !tops || !pick || !info) return [];
-    const nums = info.sizes.map(z => tops[z]?.bodies[pick.key] ?? null);
+    // with the size's chart girth: a sim girth far off it (an arms-out sim, a failed drape) is not trusted (engine.ts)
+    const nums = info.sizes.map(z => { const n = tops[z]?.bodies[pick.key]; return n ? { ...n, chart_cm: tops[z]?.chart ? tops[z]!.chart!.chest * 2 : undefined } : null; });
     // women too, bust read on the brand's chart: these Uniqlo tees are unisex and "follow men's sizing"; women's reviews
     // (6 Dec 2026: 171 cm / 60 kg -> S, 175 / 63 -> M, ~157 -> S) match the chart, the simulation rule was 1-2 sizes big
     const ranges = info.body_size ? info.sizes.map(z => info.body_size?.[z]?.chest ?? null) : null;
-    // her own bust when it is past the simulated bodies (more than a grid step away): a bust of 125 read on the 106 body
-    // would suggest a size too small; inside the grid the drawn body's bust keeps the room numbers matching the picture
-    const bc = cUse != null && Math.abs(cUse - pick.body.chest) > 6 ? cUse : pick.body.chest;
-    const sg = suggestTop(nums, bc, info.intended_fit ?? 'Regular', ranges);
+    // the room is measured on her own bust once it is more than 3 cm from the drawn body's (a bust of 125 read on the 106
+    // body would read 19 cm too roomy); closer, the drawn body's keeps the room numbers matching the picture. The brand's
+    // chart always reads her own bust (112 is XXL, not the 106 body's XL; 17 Dec 2026 accuracy review)
+    const her = cUse ?? pick.body.chest;
+    const bc = Math.abs(her - pick.body.chest) > 3 ? her : pick.body.chest;
+    const sg = suggestTop(nums, bc, info.intended_fit ?? 'Regular', ranges, her);
     const all = info.sizes.map((z, k) => {
       const r = sg.rows[k];
-      return r ? { z, n: nums[k], ease: r.ease, label: r.label, tier: r.tier, color: r.color, tight: r.tight, tooSmall: r.tooSmall, onChart: !!ranges?.[k] && bc >= ranges[k]![0] && bc <= ranges[k]![1] }
+      return r ? { z, n: nums[k], ease: r.ease, label: r.pulls ? `${r.label}; may feel close at the shoulders or sleeves` : r.label, tier: r.tier, color: r.color, tight: r.tight, tooSmall: r.tooSmall, onChart: !!ranges?.[k] && her >= ranges[k]![0] && her <= ranges[k]![1] }
         : { z, n: null, ease: 0, label: '', tier: '', color: '', tight: false, tooSmall: false, onChart: false };
     });
     const i = sg.index;

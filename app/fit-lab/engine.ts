@@ -592,28 +592,41 @@ export function brandSize(bodyRanges: ([number, number] | null)[], chest: number
   });
   return best;
 }
-export function suggestTop(rows: ({ chest_cm: number; stretch_p95: number } | null)[], bodyChest: number, intended = 'Regular',
-                           bodyRanges?: ([number, number] | null)[] | null) {
-  const out = rows.map(n => {
+// (17 Dec 2026, accuracy review) chart_cm = the size's chart chest girth: a sim girth more than SIM_CHART_TOL_CM off it
+// (an arms-out sim counting the arms, a failed drape) is not trusted, the chart's girth gives the room instead (it said
+// "50 cm of room" next to "Tight" on XS h150_c100 where the chart is 6 cm smaller than the bust). Tight = the chest is
+// smaller than the body, or 15 %+ of the fabric stretched, or 10 %+ AND the chest room under PULL_ROOM_CM (12 cm): 12 % stretch with
+// 17 cm of room is somewhere else (shoulders, sleeves), said as a note, and the size stays a candidate (h170_c94 M).
+// userChest: her own bust when it differs from the drawn body's: the brand chart reads hers (a bust of 112 drawn on
+// the 106 body is XXL, not XL).
+export const SIM_CHART_TOL_CM = 8, PULL_ROOM_CM = 12;
+export function suggestTop(rows: ({ chest_cm: number; stretch_p95: number; chart_cm?: number } | null)[], bodyChest: number,
+                           intended = 'Regular', bodyRanges?: ([number, number] | null)[] | null, userChest?: number) {
+  const first = rows.findIndex(n => !!n);
+  const out = rows.map((n, k) => {
     if (!n) return null;
-    const ease = n.chest_cm - bodyChest, t = fitTier(ease, bodyChest, intended === 'Oversized'), tight = ease < 0 || n.stretch_p95 >= 10;
-    const tooSmall = n.stretch_p95 > KNIT_STRETCH_MAX;
-    const label = tooSmall ? `Too small to put on: the fabric would have to stretch ${n.stretch_p95.toFixed(0)} % (knit gives about ${KNIT_STRETCH_MAX} % at most). Try a larger size.`
-      : tight ? 'Tight: the fabric is stretched' : t.label;
-    return { ease, tier: t.tier, label, color: tight ? '#b91c1c' : t.color, tight, tooSmall };
+    const fromChart = n.chart_cm != null && Math.abs(n.chest_cm - n.chart_cm) > SIM_CHART_TOL_CM;
+    const ease = (fromChart ? n.chart_cm! : n.chest_cm) - bodyChest, t = fitTier(ease, bodyChest, intended === 'Oversized');
+    const tight = ease < 0 || n.stretch_p95 >= 15 || (n.stretch_p95 >= 10 && ease < PULL_ROOM_CM);
+    const pulls = !tight && n.stretch_p95 >= 10;
+    const tooSmall = n.stretch_p95 > KNIT_STRETCH_MAX || ease < -2;
+    let label = tooSmall ? 'Too small to put on: try a bigger size' : tight ? 'Tight: the fabric is stretched' : t.label;
+    if (!tooSmall && !tight && k === first && label === 'Regular, sized up (loose)') label = 'Loose on you, even the smallest size';
+    return { ease, tier: t.tier, label, color: tight || tooSmall ? '#b91c1c' : t.color, tight: tight || tooSmall, tooSmall, pulls, fromChart };
   });
   const want = Math.max(1, TIERS.findIndex(t => t.name === intended));
   const reaches = (r: NonNullable<(typeof out)[number]>) => {
     const k = TIERS.findIndex(t => t.name === r.tier);
     return k > want || (k === want && !r.label.startsWith(`Between ${TIERS[want - 1].name}`));
   };
-  const b = bodyRanges ? brandSize(bodyRanges, bodyChest) : -1;
+  const her = userChest ?? bodyChest;
+  const b = bodyRanges ? brandSize(bodyRanges, her) : -1;
   let i = b >= 0 ? out.findIndex((r, k) => k >= b && !!r && !r.tight) : out.findIndex(r => !!r && !r.tight && reaches(r));
   // none reaches it: every wearable size is tighter than intended (a looser one would count as reaching it), so the
   // roomiest of them is the closest to the intended fit
   if (i < 0) i = out.map(r => !!r && !r.tight).lastIndexOf(true);
   // between two of the brand's sizes (the chest is in both ranges): the other one, to show beside the suggestion
-  const alt = b >= 0 && i === b ? bodyRanges!.findIndex((r, k) => k !== b && !!r && bodyChest >= r[0] && bodyChest <= r[1] && !!out[k] && !out[k]!.tooSmall) : -1;
+  const alt = b >= 0 && i === b ? bodyRanges!.findIndex((r, k) => k !== b && !!r && her >= r[0] && her <= r[1] && !!out[k] && !out[k]!.tooSmall) : -1;
   return { index: i, rows: out, alt };
 }
 
@@ -974,7 +987,7 @@ export function bustFromBra(text: string): { low: number; high: number; bust: nu
   if (band >= 60 && band <= 120) {
     const i = CUP_EU.indexOf(cup === 'DD' ? 'E' : cup);
     if (i < 0) return null;
-    low = band + 7.5 + 2.5 * i; high = band + 11 + 2 * i;           // JIS .. EN 13402
+    low = band + 10 + 2 * i; high = band + 12 + 2 * i;              // EN 13402: cup = bust - underbust in 2 cm steps, AA 10-12
   } else if (band >= 28 && band <= 48) {
     const v = [CUP_UK[cup], CUP_US[cup]].filter((x): x is number => x !== undefined);
     if (!v.length) return null;
@@ -991,7 +1004,7 @@ export function bustFromBra(text: string): { low: number; high: number; bust: nu
 export function lengthWords(hemFrontCm: number, crotchCm: number, heightCm: number) {
   const d = (hemFrontCm - crotchCm) / heightCm * 100;
   if (d >= 9) return 'Cropped: ends above the hips';
-  if (d >= 4) return 'Ends at the hips';
+  if (d >= 2) return 'Ends at the hips';                       // 'covers the seat' only once it covers most of it
   if (d >= -2) return 'Covers the seat';
   if (d >= -7) return 'Long: reaches the top of the thighs';
   return 'Very long: reaches mid-thigh, like a short dress';
