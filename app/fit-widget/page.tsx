@@ -263,18 +263,18 @@ async function packGroup(s: Stage, id: string, fr: { o: number[]; s: number[] },
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(r.P, 3)); geo.setAttribute('uv', new THREE.BufferAttribute(r.uv, 2));
     geo.setIndex(new THREE.BufferAttribute(r.idx, 1)); geo.computeVertexNormals();
-    // hair: shaded below; brows / lashes: matte (no specular) and a plain alpha cut-out; eyes: their own colour / gloss.
-    // Round 4: alpha-to-coverage was the cause of the white dotted lines along hairlines, the nape and curl outlines
-    // (checked by switching only it off in the browser: the lines went; the texture's colour under its see-through
-    // texels was already the hair colour)
+    // brows / lashes: matte (no specular) and a plain alpha cut-out; eyes: their own colour / gloss. Round 4:
+    // alpha-to-coverage was the cause of the white dotted lines along hairlines, the nape and curl outlines (checked by
+    // switching only it off in the browser: the lines went), so the hair's soft edge is its own blended pass instead
     const t = tex.get(p.texture) ?? null;
     if (hair && t) {
-      // round 6: shaded hair (roots, sheen; look.ts hairMaterial)
+      // round 6: shaded hair (roots, sheen) drawn twice: the solid cut-out, then its soft edge blended over it
       const a = hairAttributes(r.P, hair.bodyP, pk.scalp, fr.o);
       geo.setAttribute('hairDist', new THREE.BufferAttribute(a.dist, 1)); geo.setAttribute('hairFlow', new THREE.BufferAttribute(a.flow, 3));
       geo.setAttribute('hairVol', new THREE.BufferAttribute(a.vol, 3));
       const sh = hairShade(id, pk.scalpColor, hair.toneT, p.alphaTest ?? 0.45);
-      g.add(new THREE.Mesh(geo, hairMaterial(THREE, t, sh)));
+      const edge = new THREE.Mesh(geo, hairMaterial(THREE, t, sh, true)); edge.renderOrder = 1;
+      g.add(new THREE.Mesh(geo, hairMaterial(THREE, t, sh, false)), edge);
       continue;
     }
     const mat = p.opaque ? new THREE.MeshStandardMaterial({ roughness: p.roughness ?? 0.4, metalness: 0 })

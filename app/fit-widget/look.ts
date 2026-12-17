@@ -145,6 +145,8 @@ export function browColour(toneIndex: number, toneCount: number, hair: number[] 
 //    the texture's own light/dark strands kept as detail (black hair is never pure black in a photo: it has sheen)
 //  - depth: darker at the roots (near the scalp), a touch lighter at the tips; a Kajiya-Kay strand sheen (two lobes,
 //    the hair's flow taken as "away from the crown" along the card), weak on coily hair
+//  - soft edges: an opaque cut-out pass plus a blended pass for the thin edge texels (no depth write); the edge pass
+//    takes the hair colour, not the texture's colour under see-through texels, so no light fringe can show
 export type HairShade = { base: [number, number, number]; recolour: number; meanLum: number; sheen: number; cut: number; volume: number };
 const lum = (c: ArrayLike<number>) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
 // per pack: how much strand sheen (coily hair scatters light: little sheen)
@@ -190,9 +192,10 @@ export function hairAttributes(P: Float32Array, bodyP: Float32Array, scalp: numb
 }
 
 // the hair material: a rough MeshStandardMaterial (the scene's lights, tone curve) with the shading above added in its
-// shader
-export function hairMaterial(THREE: typeof import('three'), map: import('three').Texture | null, h: HairShade) {
-  const mat = new THREE.MeshStandardMaterial({ roughness: 0.9, metalness: 0, side: THREE.DoubleSide, map });
+// shader; edge = the blended pass for the soft edge texels
+export function hairMaterial(THREE: typeof import('three'), map: import('three').Texture | null, h: HairShade, edge: boolean) {
+  const mat = new THREE.MeshStandardMaterial({ roughness: 0.9, metalness: 0, side: THREE.DoubleSide, map,
+    transparent: edge, depthWrite: !edge });
   mat.onBeforeCompile = sh => {
     sh.uniforms.hairBase = { value: new THREE.Color(h.base[0], h.base[1], h.base[2]) };
     sh.uniforms.hairShade = { value: new THREE.Vector4(h.recolour, h.meanLum, h.sheen, h.cut) };
@@ -211,7 +214,9 @@ export function hairMaterial(THREE: typeof import('three'), map: import('three')
 	hCol *= mix( 0.72, 1.0, smoothstep( 0.0, 0.035, vHairDist ) ) * mix( 1.0, 1.04, smoothstep( 0.05, 0.16, vHairDist ) );
 	diffuseColor.rgb *= hCol; diffuseColor.a *= hTex.a;`)
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n\tvec3 hGeoN = normal;\n\tnormal = normalize( mix( faceforward( normal, -vHairVol, normal ), vHairVol, hairVolume ) );')
-      .replace('#include <alphatest_fragment>', '\tif ( diffuseColor.a < hairShade.w ) discard;')
+      .replace('#include <alphatest_fragment>', edge
+        ? '\tif ( diffuseColor.a >= hairShade.w || diffuseColor.a < 0.03 ) discard;\n\tdiffuseColor.a = smoothstep( 0.0, 1.0, diffuseColor.a / hairShade.w );'
+        : '\tif ( diffuseColor.a < hairShade.w ) discard;')
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
 	#if NUM_DIR_LIGHTS > 0
 	{
@@ -230,7 +235,7 @@ export function hairMaterial(THREE: typeof import('three'), map: import('three')
 	}
 	#endif`);
   };
-  mat.customProgramCacheKey = () => 'fitah-hair';
+  mat.customProgramCacheKey = () => `fitah-hair-${edge ? 'edge' : 'body'}`;
   return mat;
 }
 
