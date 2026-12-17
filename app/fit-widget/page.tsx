@@ -16,7 +16,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { jeansState, type PantsData } from '../fit-lab/jeansFit';
 import { bustFromBra, lengthWords, pushOutside, pushOutsideLegs, suggestTop, type GridMeta } from '../fit-lab/engine';
 import WomenInputs, { bustOf, rangesOf, readIn, saveIn, waistHipOf, type WomenIn } from './WomenInputs';
-import { browColour, hairAttributes, hairMaterial, hairShade, headFrame, lashColour, pushHairOut, readLook, readPart, relaxHands, saveLook, type LookChoice, type LookIndex, type PackPart } from './look';
+import { browColour, HAIR_COLOURS, hairAttributes, hairMaterial, hairShade, headFrame, lashColour, pushHairOut, readLook, readPart, relaxHands, saveLook, scalpColour, setHairShade, type LookChoice, type LookIndex, type PackPart } from './look';
 
 const ROOT = '/models/fitlab/widget';
 type Info = { name: string; brand: string; sizes: string[]; body?: string; meta?: string; women?: boolean; kind?: 'top' | 'pants'; intended_fit?: string | null;
@@ -246,16 +246,16 @@ type Stage = {
   ctl: import('three/addons/controls/OrbitControls.js').OrbitControls; content: import('three').Group | null; render: () => void;
   // the shown body, for the women's look: its positions (head frame), the product's (hair goes outside it), its skin
   // material (tint), its own eyebrows (hidden when the look's brows show) and the look's meshes (null = none yet)
-  ctx: { bodyP: Float32Array; bodyIdx: ArrayLike<number>; garmentP: Float32Array; skin: import('three').MeshStandardMaterial | null; faceOwn: import('three').Object3D[]; ownTex: (name: string) => Promise<Tex | null>; look: import('three').Group | null; seq: number } | null;
+  ctx: { bodyP: Float32Array; bodyIdx: ArrayLike<number>; garmentP: Float32Array; skin: import('three').MeshStandardMaterial | null; faceOwn: import('three').Object3D[]; ownTex: (name: string) => Promise<Tex | null>; look: import('three').Group | null; lookKey: string; seq: number } | null;
 };
-type LookProp = { idx: LookIndex; hair: string; skin: string };
+type LookProp = { idx: LookIndex; hair: string; skin: string; hairColor: string };
 const disposeTree = (g: import('three').Object3D) => g.traverse(o => {
   const m = o as import('three').Mesh; if (m.isMesh) { m.geometry.dispose(); (m.material as import('three').Material).dispose(); }
 });
 // one look pack placed on a body by its head frame (shared textures; hair cards cut out by their alpha)
 // hair: the hair shading (look.ts hairMaterial) on the body's scalp; null = brows / lashes / eyes
 async function packGroup(s: Stage, id: string, fr: { o: number[]; s: number[] }, push: ((P: Float32Array) => void) | null,
-  hair: { bodyP: Float32Array; toneT: number } | null = null) {
+  hair: { bodyP: Float32Array; toneT: number; colour: readonly number[] | null } | null = null) {
   const THREE = s.THREE, pk = await loadPack(id), tex = await loadTextures(THREE, pk);
   const g = new THREE.Group(); let bo = 0;
   for (const p of pk.base.parts) {
@@ -272,9 +272,11 @@ async function packGroup(s: Stage, id: string, fr: { o: number[]; s: number[] },
       const a = hairAttributes(r.P, hair.bodyP, pk.scalp, fr.o);
       geo.setAttribute('hairDist', new THREE.BufferAttribute(a.dist, 1)); geo.setAttribute('hairFlow', new THREE.BufferAttribute(a.flow, 3));
       geo.setAttribute('hairVol', new THREE.BufferAttribute(a.vol, 3));
-      const sh = hairShade(id, pk.scalpColor, hair.toneT, p.alphaTest ?? 0.45);
+      const sh = hairShade(id, pk.scalpColor, hair.toneT, p.alphaTest ?? 0.45, hair.colour);
       const edge = new THREE.Mesh(geo, hairMaterial(THREE, t, sh, true)); edge.renderOrder = 1;
-      g.add(new THREE.Mesh(geo, hairMaterial(THREE, t, sh, false)), edge);
+      const body = new THREE.Mesh(geo, hairMaterial(THREE, t, sh, false));
+      body.userData.cut = edge.userData.cut = p.alphaTest ?? 0.45;   // for a new colour in place (tintHair)
+      g.add(body, edge);
       continue;
     }
     const mat = p.opaque ? new THREE.MeshStandardMaterial({ roughness: p.roughness ?? 0.4, metalness: 0 })
@@ -307,7 +309,7 @@ async function packGroup(s: Stage, id: string, fr: { o: number[]; s: number[] },
 }
 // a hair-coloured scalp under the hair cards (the pack lists the body's head vertices it covers), 1.5 mm out from
 // the skin, so light skin does not show through the gaps between cards or along a jagged hairline
-async function scalpMesh(s: Stage, id: string, c: NonNullable<Stage['ctx']>, fr: { o: number[] }, toneT: number) {
+async function scalpMesh(s: Stage, id: string, c: NonNullable<Stage['ctx']>, fr: { o: number[] }, toneT: number, colour: readonly number[] | null) {
   const THREE = s.THREE, pk = await loadPack(id), on = new Set(pk.scalp), tri: number[] = [];
   for (let f = 0; f < c.bodyIdx.length; f += 3) {
     const a = c.bodyIdx[f], b = c.bodyIdx[f + 1], d = c.bodyIdx[f + 2];
@@ -321,8 +323,28 @@ async function scalpMesh(s: Stage, id: string, c: NonNullable<Stage['ctx']>, fr:
   const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(P, 3));
   geo.setIndex(tri.map(v => map.get(v)!)); geo.computeVertexNormals();
   // the hair's own colour at the roots (round 6: a black pack's scalp follows its re-coloured dark brown)
-  const col = hairShade(id, pk.scalpColor, toneT, 0).base;
-  return new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: new THREE.Color(col[0], col[1], col[2]), roughness: 0.95, metalness: 0, side: THREE.DoubleSide }));
+  const col = scalpColour(hairShade(id, pk.scalpColor, toneT, 0, colour), !!colour);
+  const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: new THREE.Color(col[0], col[1], col[2]), roughness: 0.95, metalness: 0, side: THREE.DoubleSide }));
+  m.userData.scalp = true; return m;
+}
+// a chosen hair colour (linear), null = the style's own; and the brows' colour, which leans toward the hair's hue
+const hairColourOf = (L: LookProp) => HAIR_COLOURS.find(h => h.id === L.hairColor)?.lin ?? null;
+const browFor = (L: LookProp, toneIx: number, pk: Pack) => {
+  const c = hairColourOf(L);
+  return browColour(Math.max(0, toneIx), L.idx.skins.length, c ? [...c] : pk.scalpColor ? pk.scalpColor.map(v => v / 0.7) : null);
+};
+// only the hair colour changed: the shown hair, its scalp and the brows take it in place (uniforms + colours: no new
+// meshes, no shader compile)
+function tintHair(look: import('three').Group, L: LookProp, pk: Pack, pack: string, toneT: number, toneIx: number) {
+  const colour = hairColourOf(L);
+  look.traverse(o => {
+    const m = o as import('three').Mesh; if (!m.isMesh) return;
+    const mat = m.material as import('three').MeshStandardMaterial;
+    if (mat.userData.hair) setHairShade(mat, hairShade(pack, pk.scalpColor, toneT, m.userData.cut, colour));
+    else if (m.userData.scalp) { const c = scalpColour(hairShade(pack, pk.scalpColor, toneT, 0, colour), !!colour); mat.color.setRGB(c[0], c[1], c[2]); }
+  });
+  let brow: import('three').Object3D | undefined; look.traverse(o => { if (o.userData.brow) brow = o; });
+  if (brow) { const b = browFor(L, toneIx, pk); ((brow as import('three').Mesh).material as import('three').MeshLambertMaterial).color.setRGB(b[0], b[1], b[2]); }
 }
 // put the chosen look on the shown body: skin tint at once, then the hair + brows / lashes (each pack downloaded once)
 async function applyLook(s: Stage, L: LookProp | null, alive: () => boolean) {
@@ -332,9 +354,11 @@ async function applyLook(s: Stage, L: LookProp | null, alive: () => boolean) {
   if (c.skin && tone) { c.skin.color.setRGB(tone.tint[0], tone.tint[1], tone.tint[2]); c.skin.roughness = tone.roughness ?? 0.85; s.render(); }
   const style = L.idx.styles.find(k => k.id === L.hair) ?? L.idx.styles[0];
   const fr = headFrame(c.bodyP, L.idx.head_frame.indices);
-  const toneT = Math.max(0, L.idx.skins.indexOf(tone)) / Math.max(1, L.idx.skins.length - 1);
-  const [hair, face] = await Promise.all([packGroup(s, style.pack, fr, P => pushHairOut(P, c.garmentP), { bodyP: c.bodyP, toneT }), packGroup(s, L.idx.face.pack, fr, null).catch(() => null)]);
-  hair.add(await scalpMesh(s, style.pack, c, fr, toneT));
+  const toneIx = L.idx.skins.indexOf(tone), toneT = Math.max(0, toneIx) / Math.max(1, L.idx.skins.length - 1);
+  const key = `${style.pack} ${tone?.id}`, colour = hairColourOf(L);
+  if (c.look && c.lookKey === key) { tintHair(c.look, L, await loadPack(style.pack), style.pack, toneT, toneIx); s.render(); return; }
+  const [hair, face] = await Promise.all([packGroup(s, style.pack, fr, P => pushHairOut(P, c.garmentP), { bodyP: c.bodyP, toneT, colour }), packGroup(s, L.idx.face.pack, fr, null).catch(() => null)]);
+  hair.add(await scalpMesh(s, style.pack, c, fr, toneT, colour));
   if (!alive() || s.ctx !== c || c.seq !== seq) { disposeTree(hair); if (face) disposeTree(face); return; }
   const g = new s.THREE.Group(); g.add(hair);
   if (!face) {
@@ -348,14 +372,13 @@ async function applyLook(s: Stage, L: LookProp | null, alive: () => boolean) {
   }
   if (face) {
     g.add(face); for (const o of c.faceOwn) o.visible = false;   // the look's brows / lashes / eyes replace the body's
-    const brow = face.children[0] as import('three').Mesh | undefined, hp = await loadPack(style.pack);
-    const col = browColour(Math.max(0, L.idx.skins.indexOf(tone)), L.idx.skins.length, hp.scalpColor ? hp.scalpColor.map(v => v / 0.7) : null);
-    if (brow) (brow.material as import('three').MeshLambertMaterial).color.setRGB(col[0], col[1], col[2]);
+    const brow = face.children[0] as import('three').Mesh | undefined, col = browFor(L, toneIx, await loadPack(style.pack));
+    if (brow) { brow.userData.brow = true; (brow.material as import('three').MeshLambertMaterial).color.setRGB(col[0], col[1], col[2]); }
     const lash = face.getObjectByName('eyelashes') as import('three').Mesh | undefined, lc = lashColour(toneT);
     if (lash) (lash.material as import('three').MeshLambertMaterial).color.setRGB(lc[0], lc[1], lc[2]);
   }
   if (c.look) { c.look.removeFromParent(); disposeTree(c.look); }
-  c.look = g; s.content?.add(g); s.render();
+  c.look = g; c.lookKey = key; s.content?.add(g); s.render();
 }
 // put a new picture in (null = empty), freeing the old one's buffers + materials (the shared textures are kept)
 function setContent(s: Stage, g: import('three').Group | null) {
@@ -486,20 +509,20 @@ function View({ garment, top, bodyKey, centre, bodyDir, heightM, look }: { garme
       const skin = bodyG.children.find(o => o.userData.part === 0) as import('three').Mesh | undefined;
       const faceOwn = bodyG.children.filter(o => own(parts[o.userData.part])); for (const o of faceOwn) o.visible = false;
       s.ctx = { bodyP: bodyD.P, bodyIdx: arraysOf(bodyL)[0].idx, garmentP: gD.P, skin: (skin?.material as import('three').MeshStandardMaterial) ?? null,
-        faceOwn, ownTex: n => loadTex(THREE, `${bodyL.dir}/${n}`), look: null, seq: 0 };
+        faceOwn, ownTex: n => loadTex(THREE, `${bodyL.dir}/${n}`), look: null, lookKey: '', seq: 0 };
       s.cam.position.set(0, ty, backRef.current ? -dist : dist); s.ctl.target.set(0, ty, 0); s.ctl.update(); s.render();   // keeps a turn-around asked before the picture came
       await applyLook(s, L, () => !dead);
     })().catch(e => { if (!dead) setErr(String(e)); });
     return () => { dead = true; bodyF.drop(); garmentF.drop(); };
   }, [garment, top, bodyKey, centre, bodyDir, heightM]);
   // a new look on the same picture: only the hair / skin change
-  const lookOn = !!look, hair = look?.hair, skinId = look?.skin;
+  const lookOn = !!look, hair = look?.hair, skinId = look?.skin, hairColor = look?.hairColor;
   useEffect(() => {
     if (!lookOn) return;
     let dead = false;
     stage.current?.then(s => (s ? applyLook(s, lookRef.current, () => !dead) : undefined)).catch(e => { if (!dead) setErr(String(e)); });
     return () => { dead = true; };
-  }, [lookOn, hair, skinId]);
+  }, [lookOn, hair, skinId, hairColor]);
   // turn the model half way round (front <-> back), for shoppers who do not find drag-to-turn
   const turn = async () => {
     backRef.current = !backRef.current;
@@ -584,7 +607,7 @@ export default function FitWidget() {
     loadLookIndex().then(ix => { setLookIdx(ix); setLook(readLook(ix)); }, () => {}).finally(() => setLookDone(true));
   }, [women, isTop]);
   const choose = (c: Partial<LookChoice>) => setLook(l => { if (!l) return l; const n = { ...l, ...c }; saveLook(n); return n; });
-  const lookProp = useMemo(() => (women && isTop && lookIdx && look ? { idx: lookIdx, hair: look.hair, skin: look.skin } : null), [women, isTop, lookIdx, look]);
+  const lookProp = useMemo(() => (women && isTop && lookIdx && look ? { idx: lookIdx, ...look } : null), [women, isTop, lookIdx, look]);
   useEffect(() => prefetchLook(lookProp), [lookProp]);
   const [tops, setTops] = useState<Record<string, TopFit> | null>(null);
   const [hasDrop, setHasDrop] = useState(true);
@@ -768,6 +791,12 @@ export default function FitWidget() {
             {lookProp.idx.skins.map(k => (
               <button key={k.id} type="button" role="radio" aria-checked={lookProp.skin === k.id} aria-label={k.label} title={k.label} onClick={() => choose({ skin: k.id })}
                 className="rounded-full" style={{ width: 28, height: 28, background: k.swatch, boxShadow: lookProp.skin === k.id ? '0 0 0 2px #fff, 0 0 0 4px #1c1917' : 'inset 0 0 0 1px rgba(0,0,0,.15)' }} />))}
+          </div>
+          {/* hair colour: 'Natural' = the style as it comes (a half-and-half swatch of dark and brown), then five shades */}
+          <div role="radiogroup" aria-label="Hair colour" className="flex flex-wrap items-center gap-2">
+            {[{ id: 'natural', label: 'Natural (as the style comes)', swatch: 'linear-gradient(135deg, #2a1f19 50%, #7a5537 50%)' }, ...HAIR_COLOURS].map(h => (
+              <button key={h.id} type="button" role="radio" aria-checked={lookProp.hairColor === h.id} aria-label={h.label} title={h.label} onClick={() => choose({ hairColor: h.id })}
+                className="rounded-full" style={{ width: 28, height: 28, background: h.swatch, boxShadow: lookProp.hairColor === h.id ? '0 0 0 2px #fff, 0 0 0 4px #1c1917' : 'inset 0 0 0 1px rgba(0,0,0,.15)' }} />))}
           </div>
           <p style={{ opacity: 0.6 }}>Only changes how the model looks, not the fit.</p>
         </div>}

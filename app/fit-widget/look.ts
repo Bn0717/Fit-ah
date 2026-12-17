@@ -10,7 +10,18 @@ export type LookIndex = {
   head_frame: { indices: number[] }; hide_parts: string[]; face: { pack: string; replaces: string; replaces_material?: string };
   styles: LookStyle[]; skins: LookSkin[]; default: { hair: string; skin: string };
 };
-export type LookChoice = { hair: string; skin: string };
+// hairColor: one of HAIR_COLOURS, or 'natural' = the style's own colour (as the pack looks)
+export type LookChoice = { hair: string; skin: string; hairColor: string };
+// hair colour (round 7, 17 Dec 2026): five natural shades over any style. lin = the hair's mean colour in linear RGB
+// (the shader keeps the texture's strand detail around it); swatch = how the picker shows it (sRGB, lit a little)
+export type HairColour = { id: string; label: string; swatch: string; lin: [number, number, number] };
+export const HAIR_COLOURS: HairColour[] = [
+  { id: 'black', label: 'Black', swatch: '#211c19', lin: [0.0105, 0.0078, 0.0066] },
+  { id: 'dark_brown', label: 'Dark brown', swatch: '#3b281d', lin: [0.026, 0.0145, 0.009] },
+  { id: 'brown', label: 'Brown', swatch: '#6b4a31', lin: [0.068, 0.037, 0.019] },
+  { id: 'auburn', label: 'Auburn', swatch: '#8a3f22', lin: [0.13, 0.042, 0.017] },
+  { id: 'blonde', label: 'Blonde', swatch: '#c49e66', lin: [0.37, 0.225, 0.09] },
+];
 export type PackPart = { name: string; verts: number; indices: number; texture: string;
   color?: [number, number, number]; alphaTest?: number; roughness?: number; opaque?: boolean; transparent?: boolean; opacity?: number };
 
@@ -22,6 +33,8 @@ export function readLook(ix: LookIndex): LookChoice {
   return {
     hair: ix.styles.some(s => s.id === c.hair) ? c.hair! : ix.default.hair,
     skin: ix.skins.some(s => s.id === c.skin) ? c.skin! : ix.default.skin,
+    // saved before hair colours existed (or an unknown one): the style's own colour
+    hairColor: HAIR_COLOURS.some(h => h.id === c.hairColor) ? c.hairColor! : 'natural',
   };
 }
 export function saveLook(c: LookChoice) {
@@ -147,20 +160,31 @@ export function browColour(toneIndex: number, toneCount: number, hair: number[] 
 //    the hair's flow taken as "away from the crown" along the card), weak on coily hair
 //  - soft edges: an opaque cut-out pass plus a blended pass for the thin edge texels (no depth write); the edge pass
 //    takes the hair colour, not the texture's colour under see-through texels, so no light fringe can show
-export type HairShade = { base: [number, number, number]; recolour: number; meanLum: number; sheen: number; cut: number; volume: number };
+//  - a chosen colour (round 7): every pack is re-coloured the same way, colour = chosen * (texture lum / its mean)^0.3,
+//    so the strands stay; light colours get deeper roots (blonde with flat roots read as a wig)
+// root: the shade at the scalp (1 = none)
+export type HairShade = { base: [number, number, number]; recolour: number; meanLum: number; sheen: number; cut: number; volume: number; root: number };
 const lum = (c: ArrayLike<number>) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
 // per pack: how much strand sheen (coily hair scatters light: little sheen)
 const SHEEN: Record<string, number> = { hair_afro01: 0.25, hair_braid01: 0.8, hair_ponytail01: 0.6, hair_short02: 0.45 };
-// toneT: 0 = fairest skin, 1 = deepest; mean = the pack's average hair colour (linear; pack.json scalp_color)
-export function hairShade(pack: string, mean: number[] | null, toneT: number, cut: number): HairShade {
+// toneT: 0 = fairest skin, 1 = deepest; mean = the pack's average hair colour (linear; pack.json scalp_color);
+// colour = a chosen hair colour (linear, HAIR_COLOURS), null = the style's own
+export function hairShade(pack: string, mean: number[] | null, toneT: number, cut: number, colour: readonly number[] | null = null): HairShade {
   const m = mean ?? [0.03, 0.02, 0.015], ml = Math.max(lum(m), 1e-4);
   // the darkest a hair colour may be: a warm, very dark brown, a little deeper on deeper skin (it stays darker than her skin)
   const floor = [0.012, 0.0075, 0.0055].map(v => v * (1 - 0.2 * toneT)) as [number, number, number];
   const dark = ml < lum(floor);
-  return { base: dark ? floor : [m[0], m[1], m[2]], recolour: dark ? 1 : 0, meanLum: ml, sheen: SHEEN[pack] ?? 1, cut,
-    // how far the lighting follows the head's round shape instead of each card: the brown textures carry their own
-    // painted shading, so less there
-    volume: dark ? 0.85 : 0.5 };
+  // how far the lighting follows the head's round shape instead of each card: the brown textures carry their own
+  // painted shading, so less there
+  const volume = dark ? 0.85 : 0.5, sheen = SHEEN[pack] ?? 1;
+  if (colour) return { base: [colour[0], colour[1], colour[2]], recolour: 1, meanLum: ml, sheen, cut, volume,
+    root: 0.72 - 0.14 * Math.min(1, lum(colour) / 0.2) };
+  return { base: dark ? floor : [m[0], m[1], m[2]], recolour: dark ? 1 : 0, meanLum: ml, sheen, cut, volume, root: 0.72 };
+}
+// the hair-coloured scalp under the cards: the hair's colour at its roots (a style's own colour: as it was)
+export function scalpColour(h: HairShade, chosen: boolean): [number, number, number] {
+  const k = chosen ? h.root + 0.08 : 1;
+  return [h.base[0] * k, h.base[1] * k, h.base[2] * k];
 }
 
 // per hair vertex, once when the hair is placed (no per-frame work): its distance to the nearest scalp vertex of the
@@ -193,27 +217,29 @@ export function hairAttributes(P: Float32Array, bodyP: Float32Array, scalp: numb
 
 // the hair material: a rough MeshStandardMaterial (the scene's lights, tone curve) with the shading above added in its
 // shader; edge = the blended pass for the soft edge texels
+// shader; edge = the blended pass for the soft edge texels. Every number is a uniform (setHairShade changes the colour
+// in place): the shader text is the same for every pack and colour, so a new colour never compiles a new program
 export function hairMaterial(THREE: typeof import('three'), map: import('three').Texture | null, h: HairShade, edge: boolean) {
   const mat = new THREE.MeshStandardMaterial({ roughness: 0.9, metalness: 0, side: THREE.DoubleSide, map,
     transparent: edge, depthWrite: !edge });
+  const u = { hairBase: { value: new THREE.Color() }, hairShade: { value: new THREE.Vector4() }, hairVolume: { value: new THREE.Vector2() } };
+  mat.userData.hair = u; setHairShade(mat, h);
   mat.onBeforeCompile = sh => {
-    sh.uniforms.hairBase = { value: new THREE.Color(h.base[0], h.base[1], h.base[2]) };
-    sh.uniforms.hairShade = { value: new THREE.Vector4(h.recolour, h.meanLum, h.sheen, h.cut) };
-    sh.uniforms.hairVolume = { value: h.volume };
+    Object.assign(sh.uniforms, u);
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nattribute float hairDist;\nattribute vec3 hairFlow;\nattribute vec3 hairVol;\nvarying float vHairDist;\nvarying vec3 vHairFlow;\nvarying vec3 vHairVol;')
       .replace('#include <project_vertex>', '#include <project_vertex>\n\tvHairDist = hairDist;\n\tvHairFlow = normalize( ( modelViewMatrix * vec4( hairFlow, 0.0 ) ).xyz );\n\tvHairVol = normalize( ( modelViewMatrix * vec4( hairVol, 0.0 ) ).xyz );');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform vec3 hairBase;\nuniform vec4 hairShade;\nuniform float hairVolume;\nvarying float vHairDist;\nvarying vec3 vHairFlow;\nvarying vec3 vHairVol;')
+      .replace('#include <common>', '#include <common>\nuniform vec3 hairBase;\nuniform vec4 hairShade;\nuniform vec2 hairVolume;\nvarying float vHairDist;\nvarying vec3 vHairFlow;\nvarying vec3 vHairVol;')
       .replace('#include <map_fragment>', `
 	vec4 hTex = texture2D( map, vMapUv );
 	float hL = dot( hTex.rgb, vec3( 0.2126, 0.7152, 0.0722 ) );
 	vec3 hCol = mix( hTex.rgb, hairBase * clamp( pow( hL / hairShade.y, 0.3 ), 0.75, 1.35 ), hairShade.x );
 	hCol = mix( hairBase, hCol, smoothstep( 0.3, 0.9, hTex.a ) );   // edge texels: the hair colour (no light fringe)
 	hCol *= mix( 0.8, 1.0, hairShade.x );   // a brown texture's painted light + the rounder lighting: a touch deeper
-	hCol *= mix( 0.72, 1.0, smoothstep( 0.0, 0.035, vHairDist ) ) * mix( 1.0, 1.04, smoothstep( 0.05, 0.16, vHairDist ) );
+	hCol *= mix( hairVolume.y, 1.0, smoothstep( 0.0, 0.035, vHairDist ) ) * mix( 1.0, 1.04, smoothstep( 0.05, 0.16, vHairDist ) );
 	diffuseColor.rgb *= hCol; diffuseColor.a *= hTex.a;`)
-      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n\tvec3 hGeoN = normal;\n\tnormal = normalize( mix( faceforward( normal, -vHairVol, normal ), vHairVol, hairVolume ) );')
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n\tvec3 hGeoN = normal;\n\tnormal = normalize( mix( faceforward( normal, -vHairVol, normal ), vHairVol, hairVolume.x ) );')
       .replace('#include <alphatest_fragment>', edge
         ? '\tif ( diffuseColor.a >= hairShade.w || diffuseColor.a < 0.03 ) discard;\n\tdiffuseColor.a = smoothstep( 0.0, 1.0, diffuseColor.a / hairShade.w );'
         : '\tif ( diffuseColor.a < hairShade.w ) discard;')
@@ -237,6 +263,13 @@ export function hairMaterial(THREE: typeof import('three'), map: import('three')
   };
   mat.customProgramCacheKey = () => `fitah-hair-${edge ? 'edge' : 'body'}`;
   return mat;
+}
+export function setHairShade(mat: import('three').Material, h: HairShade) {
+  const u = mat.userData.hair as { hairBase: { value: import('three').Color }; hairShade: { value: import('three').Vector4 }; hairVolume: { value: import('three').Vector2 } } | undefined;
+  if (!u) return;
+  u.hairBase.value.setRGB(h.base[0], h.base[1], h.base[2]);
+  u.hairShade.value.set(h.recolour, h.meanLum, h.sheen, h.cut);
+  u.hairVolume.value.set(h.volume, h.root);
 }
 
 // lashes (round 6): the panel read the eyes as dark and stern. The lash texture is black, so its colour is dropped
