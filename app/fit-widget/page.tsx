@@ -502,6 +502,8 @@ export default function FitWidget() {
   // women's tops: height + bra size (or bust) pick the body; shape / waist / hips only feed the honest notes (WomenInputs.tsx)
   const wIn = women && isTop;
   const [wi, setWi] = useState<WomenIn>(readIn);
+  // the shirt's length in her units (inches beside cm once she picked ft/in)
+  const lenTxt = (cm: number) => wIn && wi.unit === 'ft' ? `${cm.toFixed(0)} cm / ${(cm / 2.54).toFixed(0)} in` : `${cm.toFixed(0)} cm`;
   // saved on this device at most every 0.3 s (a slider drag changes it many times a second), and when she leaves
   const saveT = useRef<{ t: ReturnType<typeof setTimeout> | null; v: WomenIn | null }>({ t: null, v: null });
   const flushSave = () => { const q = saveT.current; if (q.t) clearTimeout(q.t); q.t = null; if (q.v) saveIn(q.v); q.v = null; };
@@ -613,7 +615,7 @@ export default function FitWidget() {
   // outside the simulated bodies: the nearest one is shown, said kindly and short (one line each)
   const out = (x: number | null | undefined, r: [number, number] | undefined) => (x == null || !r ? 0 : x > r[1] ? 1 : x < r[0] ? -1 : 0);
   const oH = out(wIn ? wi.h : null, G?.h), oB = out(wIn ? wBust : null, G?.b);
-  if (pick && oH) notes.push(`${oH > 0 ? 'Taller' : 'More petite'} than our bodies so far: shown on the closest (${pick.body.height.toFixed(0)} cm). The tee will end ${oH > 0 ? 'higher' : 'lower'} on you.`);
+  if (pick && oH) notes.push(`Shown on our closest model (${pick.body.height.toFixed(0)} cm). On you the tee will sit a little ${oH > 0 ? 'shorter' : 'longer'}.`);
   if (pick && oB) notes.push(`Bust ${oB > 0 ? 'fuller' : 'slimmer'} than our bodies so far: shown on the closest (${pick.body.chest.toFixed(0)}). Sizes are read from your bust; it will be ${oB > 0 ? 'closer' : 'roomier'} than drawn.`);
   // waist / hips, per size under each picture: the grid's waist and hips follow its bust, so her own are said in words.
   // Hem room = the brand's chest width x 2 - her hips (the brand gives no hem width; a straight tee's hem is about as wide)
@@ -628,9 +630,9 @@ export default function FitWidget() {
         const r = Math.round(c * 2 - wh.hip);
         L.push(r < 0 ? `Hips: ${-r} cm more than the hem; it may ride up.` : r < 4 ? `Hips: ${r} cm of room at the hem; it may sit close.`
           : `Hips: ${r} cm of room at the hem, ${dH > 0 ? 'closer' : 'looser'} than drawn.`);
-      } else L.push(`Hips: ${Math.abs(dH)} cm ${dH > 0 ? 'fuller' : 'slimmer'} than shown, so ${dH > 0 ? 'closer' : 'looser'} there.`);
+      } else L.push(`Hips: ${dH > 0 ? 'closer' : 'looser'} on you than shown.`);
     }
-    if (wh.waist != null && Math.abs(dW) > 3) L.push(`Waist: ${Math.abs(dW)} cm ${dW > 0 ? 'fuller' : 'slimmer'} than shown, so ${dW > 0 ? 'closer' : 'looser'} there.`);
+    if (wh.waist != null && Math.abs(dW) > 3) L.push(`Waist: ${dW > 0 ? 'closer' : 'looser'} on you than shown.`);
     return L;
   };
   // why this size, in one line from the numbers: the room at her bust and how it compares with the cut the brand designed
@@ -668,7 +670,7 @@ export default function FitWidget() {
             {b.bust !== chest && <button type="button" onClick={() => setChest(b.bust)} className="rounded-lg border px-2 py-1">Use {b.bust} cm</button>}</>
           : <span style={{ color: '#b91c1c' }}>Write it as band + cup, e.g. 75B or 34C</span>)}
       </div>)(bustFromBra(bra))}
-      {pick && <p className="text-xs" style={{ opacity: 0.7 }}>Shown on the nearest simulated body: {pick.body.height.toFixed(0)} cm tall, {bustWord.toLowerCase()} {pick.body.chest.toFixed(0)}, hips {(pick.body.hip ?? 0).toFixed(0)}, waist {(pick.body.waist ?? 0).toFixed(0)} cm{pick.byTape ? ' (matched to your tape numbers)' : ''}. {wIn ? ' Only height and bust choose this body.' : ' Your numbers stay on this page.'}</p>}
+      {pick && <p className="text-xs" style={{ opacity: 0.7 }}>Model: {pick.body.height.toFixed(0)} cm, {bustWord.toLowerCase()} {pick.body.chest.toFixed(0)}, hips {(pick.body.hip ?? 0).toFixed(0)}, waist {(pick.body.waist ?? 0).toFixed(0)} cm{pick.byTape ? ' (matched to your tape numbers)' : ''}. {wIn ? ' Picked by your height and bust.' : ' Your numbers stay on this page.'}</p>}
       {wIn && notes.length > 0 && <div className="space-y-1 rounded-xl px-3 py-2 text-xs" style={{ background: '#fdf6e7', color: '#78350f' }}>{notes.map(t => <p key={t}>{t}</p>)}</div>}
       {lookProp && <div className="text-xs">
         <button type="button" onClick={() => setLookOpen(o => !o)} aria-expanded={lookOpen} aria-controls="look-picker"
@@ -695,15 +697,15 @@ export default function FitWidget() {
         {topRows.map(({ z, n, ease, label, tier, color, yours, tooSmall, onChart }) => (
           <section key={z} className="space-y-1">
             <div className="flex items-baseline gap-2"><span className="font-semibold">{z}</span>{yours && <span className="text-xs rounded-full px-2" style={{ background: '#1c1917', color: '#fff' }}>suggested</span>}</div>
-            {!n || !pick || tooSmall ? <div className="w-full flex items-center justify-center p-3 text-center text-sm" style={{ aspectRatio: '3 / 4', background: '#f4efe7', borderRadius: 16, color: '#b91c1c' }}>{n && tooSmall ? 'Too small to put on' : 'Not simulated for this body yet'}</div>
+            {!n || !pick || tooSmall ? <div className="w-full flex items-center justify-center p-3 text-center text-sm" style={{ aspectRatio: '3 / 4', background: '#f4efe7', borderRadius: 16, color: '#b91c1c' }}>{n && tooSmall ? 'Too small to put on' : 'Not ready for this size yet'}</div>
               : <View garment={`${ROOT}/${product}/${z}`} top bodyKey={pick.key} centre={meta!.centre} bodyDir={n.pose === 'apose' ? `${bodyDir}_apose` : bodyDir} heightM={pick.body.height / 100} look={lookProp} />}
             {n && <div className="text-xs space-y-0.5">
               <div className="font-semibold" style={{ color }}>{label}</div>
               {wIn && yours && !tooSmall && <div style={{ opacity: 0.8 }}>{why(z, ease, tier, onChart)}</div>}
-              {n.pose === 'apose' && mixedPose && <div style={{ opacity: 0.7 }}>Drawn with the arms out: this size is snug, so the sleeves could not follow the arms down. It looks a little wider here than it will be.</div>}
+              {n.pose === 'apose' && mixedPose && <div style={{ opacity: 0.7 }}>Arms out in this view: it fits a little slimmer than it looks.</div>}
               {!(wIn && yours && !tooSmall) && <div>{bustWord}: {ease >= 0 ? `${ease.toFixed(0)} cm of room` : `${(-ease).toFixed(0)} cm too small`}</div>}
               {wIn && shapeLines(z, n).map(t => <div key={t} style={{ color: '#92400e' }}>{t}</div>)}
-              <div>Length: {n.hem_front_cm != null && n.crotch_cm != null && pick ? `${lengthWords(n.hem_front_cm, n.crotch_cm, pick.body.height)} (${n.length_cm.toFixed(0)} cm)` : `${n.length_cm.toFixed(0)} cm`}</div>
+              <div>Length: {n.hem_front_cm != null && n.crotch_cm != null && pick ? `${lengthWords(n.hem_front_cm, n.crotch_cm, pick.body.height)} (${lenTxt(n.length_cm)})` : lenTxt(n.length_cm)}</div>
             </div>}
           </section>
         ))}
