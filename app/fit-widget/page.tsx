@@ -697,6 +697,10 @@ export default function FitWidget() {
       } else L.push(`Hips: ${dH > 0 ? 'closer' : 'looser'} on you than shown.`);
     }
     if (wh.waist != null && Math.abs(dW) > 3) L.push(`Waist: ${dW > 0 ? 'closer' : 'looser'} on you than shown.`);
+    // shoulders (optional): about 3 cm broader or narrower than the drawn body (1.5 SD of women's shoulder width), so each
+    // shoulder seam sits about 1.5 cm nearer the neck / further down the arm than drawn
+    if (wi.shoulders === 'broad') L.push('Shoulders: the seam sits about 1.5 cm nearer your neck than drawn, a little closer across the back.');
+    else if (wi.shoulders === 'narrow') L.push('Shoulders: the seam sits about 1.5 cm further down your arm than drawn.');
     return L;
   };
   // why this size, in one line from the numbers: the room at her bust and how it compares with the cut the brand designed

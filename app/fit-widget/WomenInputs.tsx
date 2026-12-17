@@ -10,6 +10,7 @@ export type Shape = 'straight' | 'pear' | 'hourglass' | 'apple' | 'inverted';
 export type WomenIn = {
   h: number; unit: 'cm' | 'ft'; mode: 'bra' | 'cm'; sys: 'EU' | 'US' | 'UK'; band: number; cup: string; bust: number;
   shape: Shape | null; waist: number | null; hip: number | null; done: boolean;
+  shoulders?: 'narrow' | 'broad' | null;   // optional; null = average
 };
 export type Ranges = { h: [number, number]; b: [number, number]; w: [number, number]; hp: [number, number] };
 
@@ -113,7 +114,7 @@ const seg = (on: boolean) => ({ background: on ? '#1c1917' : '#fff', color: on ?
 // the compact row once the numbers are in ("160 cm · 70B · Pear   Edit")
 export function summaryOf(v: WomenIn) {
   const s = SHAPES.find(x => x.id === v.shape);
-  return [v.unit === 'ft' ? ftText(v.h) : `${v.h} cm`, v.mode === 'bra' ? `${v.band}${v.cup}` : `bust ${v.bust} cm`, s?.label].filter(Boolean).join(' · ');
+  return [v.unit === 'ft' ? ftText(v.h) : `${v.h} cm`, v.mode === 'bra' ? `${v.band}${v.cup}` : `bust ${v.bust} cm`, s?.label, v.shoulders && `${v.shoulders} shoulders`].filter(Boolean).join(' · ');
 }
 
 export default function WomenInputs({ value: v, onChange, shownWaist, shownHip }: { value: WomenIn; onChange: (v: WomenIn) => void; shownWaist: number | null; shownHip: number | null }) {
@@ -179,6 +180,16 @@ export default function WomenInputs({ value: v, onChange, shownWaist, shownHip }
               </button>);
           })}
         </div>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <span>Shoulders <span className="text-xs" style={{ opacity: 0.6 }}>(optional)</span></span>
+        <span className="flex overflow-hidden rounded-full border text-xs" role="radiogroup" aria-label="Shoulders">
+          {([['narrow', 'Narrow'], [null, 'Average'], ['broad', 'Broad']] as const).map(([id, label]) => {
+            const on = (v.shoulders ?? null) === id;
+            return <button key={label} type="button" role="radio" aria-checked={on} onClick={() => set({ shoulders: id })} className="px-2.5 py-0.5" style={seg(on)}>{label}</button>;
+          })}
+        </span>
       </div>
 
       <div className="space-y-3">
