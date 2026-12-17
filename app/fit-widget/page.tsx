@@ -541,6 +541,8 @@ export default function FitWidget() {
   // the size shown beside the suggestion when she picks one to compare, for the body it was picked on (another body =
   // the widget's own choice again; null = the widget's choice)
   const [cmpPick, setCmpPick] = useState<{ key: string; z: string } | null>(null);
+  // phones: one picture full width on request (two side by side are about 165 px wide at 375)
+  const [big, setBig] = useState<string | null>(null);
   const [info, setInfo] = useState<Info | null>(null);
   const [meta, setMeta] = useState<GridMeta | null>(null); const [pants, setPants] = useState<PantsData | null>(null);
   const [off, setOff] = useState(false);
@@ -773,8 +775,9 @@ export default function FitWidget() {
       </div>}
       {isTop && (!women || lookDone) && <div className={`grid ${showAll ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-2'} gap-3`}>
         {topRows.map(({ z, n, ease, label, tier, color, yours, tooSmall, onChart, closer }) => (
-          <section key={z} className="space-y-1">
-            <div className="flex items-baseline gap-2"><span className="font-semibold">{z}</span>{yours && <span className="text-xs rounded-full px-2" style={{ background: '#1c1917', color: '#fff' }}>suggested</span>}</div>
+          <section key={z} className={`space-y-1 ${big === z && !showAll ? 'col-span-2 sm:col-span-1' : ''}`}>
+            <div className="flex items-baseline gap-2"><span className="font-semibold">{z}</span>{yours && <span className="text-xs rounded-full px-2" style={{ background: '#1c1917', color: '#fff' }}>suggested</span>}
+              {!showAll && n && !tooSmall && <button type="button" onClick={() => setBig(b => b === z ? null : z)} aria-pressed={big === z} className="ml-auto text-xs underline sm:hidden" style={{ opacity: 0.7 }}>{big === z ? 'Smaller' : 'Bigger'}</button>}</div>
             {!n || !pick || tooSmall ? <div className="w-full flex items-center justify-center p-3 text-center text-sm" style={{ aspectRatio: '3 / 4', background: '#f4efe7', borderRadius: 16, color: '#b91c1c' }}>{n && tooSmall ? 'Too small to put on' : 'Not ready for this size yet'}</div>
               : <View garment={`${ROOT}/${product}/${z}`} top bodyKey={pick.key} centre={meta!.centre} bodyDir={n.pose === 'apose' ? `${bodyDir}_apose` : bodyDir} heightM={pick.body.height / 100} look={lookProp} />}
             {n && <div className="text-xs space-y-0.5">
