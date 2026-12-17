@@ -604,10 +604,16 @@ export default function FitWidget() {
     const sg = suggestTop(nums, bc, info.intended_fit ?? 'Regular', ranges, her);
     const all = info.sizes.map((z, k) => {
       const r = sg.rows[k];
-      return r ? { z, n: nums[k], ease: r.ease, label: r.pulls ? `${r.label}; may feel close at the shoulders or sleeves` : r.label, tier: r.tier, color: r.color, tight: r.tight, tooSmall: r.tooSmall, onChart: !!ranges?.[k] && her >= ranges[k]![0] && her <= ranges[k]![1] }
-        : { z, n: null, ease: 0, label: '', tier: '', color: '', tight: false, tooSmall: false, onChart: false };
+      return r ? { z, n: nums[k], ease: r.ease, label: r.pulls ? `${r.label}; may feel close at the shoulders or sleeves` : r.label, tier: r.tier, color: r.color, tight: r.tight, tooSmall: r.tooSmall, onChart: !!ranges?.[k] && her >= ranges[k]![0] && her <= ranges[k]![1], closer: null as { z: string; ease: number; label: string } | null }
+        : { z, n: null, ease: 0, label: '', tier: '', color: '', tight: false, tooSmall: false, onChart: false, closer: null };
     });
     const i = sg.index;
+    // the size below the suggestion when it also reaches the intended fit on this body (not tight): said beside the
+    // suggestion, so a shopper who sees it called "Regular" knows why the brand's size is still the pick
+    const lo = i > 0 ? all[i - 1] : null;
+    const TN = ['compression', 'slim', 'regular', 'relaxed', 'oversized'], want = TN.indexOf((info.intended_fit ?? 'Regular').toLowerCase());
+    const closer = lo && lo.n && !lo.tight && TN.indexOf(lo.tier.toLowerCase()) >= want && !lo.label.startsWith('Between Slim') ? { z: lo.z, ease: lo.ease, label: lo.label } : null;
+    if (i >= 0) all[i] = { ...all[i], closer };
     if (showAll) return all.map((r, k) => ({ ...r, yours: k === i }));
     if (i < 0) return all.slice(0, 2).map(r => ({ ...r, yours: false }));
     // beside it: the brand's other size when the chest is between two (e.g. bust 88 = S or M), else the next size up
@@ -649,10 +655,12 @@ export default function FitWidget() {
   };
   // why this size, in one line from the numbers: the room at her bust and how it compares with the cut the brand designed
   const intended = (info?.intended_fit ?? 'Regular').toLowerCase();
-  const why = (z: string, ease: number, tier: string, onChart: boolean) => {
+  const why = (z: string, ease: number, tier: string, onChart: boolean, label: string, closer?: { z: string; ease: number; label: string } | null) => {
     const t = tier.toLowerCase(), k = ['compression', 'slim', 'regular', 'relaxed', 'oversized'];
-    const look = t === intended ? `the ${t} fit this tee is designed for` : k.indexOf(t) > k.indexOf(intended) ? `a ${t} fit, roomier than its ${intended} cut` : `a ${t} fit, closer than its ${intended} cut`;
-    return `${onChart ? `${info?.brand ?? 'The brand'}'s size for your bust. ` : ''}${Math.round(ease)} cm of room at the bust: ${look}.`;
+    const btw = /^Between (\w+) and (\w+)/.exec(label);
+    const look = btw ? `between ${btw[1].toLowerCase()} and ${btw[2].toLowerCase()}, a little ${btw[2].toLowerCase() === t ? 'closer' : 'roomier'} than ${t}` : t === intended ? `the ${t} fit this tee is designed for` : k.indexOf(t) > k.indexOf(intended) ? `a ${t} fit, roomier than its ${intended} cut` : `a ${t} fit, closer than its ${intended} cut`;
+    const alsoFits = closer ? ` ${closer.z} also fits you (${Math.round(closer.ease)} cm, ${closer.label.toLowerCase()}) if you like it a little closer.` : '';
+    return `${onChart ? `${info?.brand ?? 'The brand'}'s size for your bust. ` : ''}${Math.round(ease)} cm of room at the bust: ${look}.${alsoFits}`;
   };
   if (off || !product || !info) return null;
   // one shown size drawn arms-out (snug: blender/armsdown_apose_pairs.py) beside an arms-down one: the arms-out one looks
@@ -714,14 +722,14 @@ export default function FitWidget() {
         })}
       </div>}
       {isTop && (!women || lookDone) && <div className={`grid ${showAll ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-2'} gap-3`}>
-        {topRows.map(({ z, n, ease, label, tier, color, yours, tooSmall, onChart }) => (
+        {topRows.map(({ z, n, ease, label, tier, color, yours, tooSmall, onChart, closer }) => (
           <section key={z} className="space-y-1">
             <div className="flex items-baseline gap-2"><span className="font-semibold">{z}</span>{yours && <span className="text-xs rounded-full px-2" style={{ background: '#1c1917', color: '#fff' }}>suggested</span>}</div>
             {!n || !pick || tooSmall ? <div className="w-full flex items-center justify-center p-3 text-center text-sm" style={{ aspectRatio: '3 / 4', background: '#f4efe7', borderRadius: 16, color: '#b91c1c' }}>{n && tooSmall ? 'Too small to put on' : 'Not ready for this size yet'}</div>
               : <View garment={`${ROOT}/${product}/${z}`} top bodyKey={pick.key} centre={meta!.centre} bodyDir={n.pose === 'apose' ? `${bodyDir}_apose` : bodyDir} heightM={pick.body.height / 100} look={lookProp} />}
             {n && <div className="text-xs space-y-0.5">
               <div className="font-semibold" style={{ color }}>{label}</div>
-              {wIn && yours && !tooSmall && <div style={{ opacity: 0.8 }}>{why(z, ease, tier, onChart)}</div>}
+              {wIn && yours && !tooSmall && <div style={{ opacity: 0.8 }}>{why(z, ease, tier, onChart, label, closer)}</div>}
               {n.pose === 'apose' && mixedPose && <div style={{ opacity: 0.7 }}>Arms out in this view: it fits a little slimmer than it looks.</div>}
               {!(wIn && yours && !tooSmall) && <div>{bustWord}: {ease >= 0 ? `${ease.toFixed(0)} cm of room` : `${(-ease).toFixed(0)} cm too small`}</div>}
               {wIn && shapeLines(z, n).map(t => <div key={t} style={{ color: '#92400e' }}>{t}</div>)}
