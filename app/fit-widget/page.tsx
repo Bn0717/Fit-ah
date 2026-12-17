@@ -606,10 +606,12 @@ export default function FitWidget() {
 
   // the nearest simulated body: by height + the tape numbers given (waist and / or hips: pants fit there), else
   // height + chest (bust)
+  // a top's bodies: every body simulated in ANY size (the plus-size rows are simulated in the large sizes only)
+  const topKeys = useMemo(() => tops && info ? [...new Set(info.sizes.flatMap(z => Object.keys(tops[z]?.bodies ?? {})))] : [], [tops, info]);
   const pick = useMemo(() => {
     if (!meta || !info || !(isTop ? tops : pants)) return null;
     // a top fits at the chest: the tape waist / hips are not used for it
-    const keys = Object.keys(isTop ? tops![info.sizes[0]].bodies : pants!.sizes[info.sizes[0]].bodies);
+    const keys = isTop ? topKeys : Object.keys(pants!.sizes[info.sizes[0]].bodies);
     const w = !isTop && +waistUse > 0 ? +waistUse : null, hp = !isTop && +hipUse > 0 ? +hipUse : null;
     let best: { k: string; d: number } | null = null;
     for (const k of keys) {
@@ -619,7 +621,7 @@ export default function FitWidget() {
       if (!best || d < best.d) best = { k, d };
     }
     return best && { key: best.k, body: meta.body[best.k], byTape: w !== null || hp !== null };
-  }, [meta, pants, tops, isTop, hUse, cUse, waistUse, hipUse, info]);
+  }, [meta, pants, tops, isTop, hUse, cUse, waistUse, hipUse, info, topKeys]);
 
   const rows = useMemo(() => {
     if (!meta || !pants || !pick || !info) return [];
@@ -673,7 +675,9 @@ export default function FitWidget() {
   // women's tops: her waist / hips (shape estimate or slider) against the body drawn. The body's waist and hips are
   // locked to its bust, so a gap over 3 cm is said in words; the hem room uses the brand's chest width (the brand gives
   // no hem width; a straight tee's hem is about as wide as its chest)
-  const G = meta && wIn ? rangesOf(meta) : null;   // what the simulated bodies cover
+  // what this product's simulated bodies cover (the shared meta may list bodies other products have no sims on)
+  const subB = meta ? topKeys.map(k => meta.body[k]).filter(Boolean) : [];
+  const G = meta && wIn ? rangesOf(subB.length ? { ...meta, heights: subB.map(b => b.height), chests: subB.map(b => b.chest) } : meta) : null;
   const wh = wIn ? waistHipOf(wi, wBust) : null;
   const dW = wh?.waist != null && pick?.body.waist ? Math.round(wh.waist - pick.body.waist) : 0;
   const dH = wh?.hip != null && pick?.body.hip ? Math.round(wh.hip - pick.body.hip) : 0;
