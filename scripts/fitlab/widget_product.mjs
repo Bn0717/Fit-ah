@@ -44,7 +44,7 @@ for (const m of top ? [] : ['belt', 'drop']) for (const z of sizes) {
   writeFileSync(`${o}/fit.json`, JSON.stringify({ size: j.size, chart: j.chart, bodies: j.bodies, variants: j.variants ?? {} }));
 }
 const info = { name: name ?? prod.name ?? wname, brand: brand ?? prod.brand ?? '', sizes,
-  ...(top ? { kind: 'top', intended_fit: srcProd.intended_fit ?? null, body_size: prod.body_size ?? null } : {}),
+  ...(top ? { kind: 'top', intended_fit: srcProd.intended_fit ?? null, body_size: prod.body_size ?? null, material: srcProd.material ?? prod.material ?? null, sheer: srcProd.sheer ?? prod.sheer ?? null } : {}),
   ...(women ? { women: true, body: 'body_women', meta: '/models/fitlab/bodies/women/meta.json' } : {}) };
 writeFileSync(`${out}/info.json`, JSON.stringify(info, null, 1));
 console.log('WIDGET READY', `/fit-widget?p=${wname}`, sizes.join(' '));

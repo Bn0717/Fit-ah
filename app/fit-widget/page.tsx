@@ -20,7 +20,7 @@ import { browColour, hairAttributes, hairMaterial, hairShade, headFrame, lashCol
 
 const ROOT = '/models/fitlab/widget';
 type Info = { name: string; brand: string; sizes: string[]; body?: string; meta?: string; women?: boolean; kind?: 'top' | 'pants'; intended_fit?: string | null;
-  body_size?: Record<string, { chest?: [number, number] }> | null };
+  body_size?: Record<string, { chest?: [number, number] }> | null; material?: string | null; sheer?: string | null };
 // a top's simulated numbers on each grid body (blender/build_shirt_meta.py, via scripts/fitlab/widget_product.mjs --top)
 // pose 'apose': this size was simulated with the arms out (a snug sleeve cannot follow the arm down), so it is drawn
 // on the arms-out body, <body dir>_apose (blender/armsdown_apose_pairs.py)
@@ -802,6 +802,7 @@ export default function FitWidget() {
           );
         })}
       </div>}
+      {isTop && (info.material || info.sheer) && <p className="text-xs" style={{ opacity: 0.8 }}>Fabric: {[info.material, info.sheer && (/not/i.test(info.sheer) ? 'not see-through' : info.sheer.toLowerCase())].filter(Boolean).join(' · ')}</p>}
       <p className="text-xs" style={{ opacity: 0.55 }}>A cloth simulation of this garment on a body close to yours, not a photo. Drag to turn.{usedChart ? ' Hem room uses the brand’s chest width.' : ''}</p>
     </main>
   );
