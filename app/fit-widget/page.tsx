@@ -16,7 +16,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { jeansState, type PantsData } from '../fit-lab/jeansFit';
 import { bustFromBra, lengthWords, pushOutside, suggestTop, type GridMeta } from '../fit-lab/engine';
 import WomenInputs, { bustOf, rangesOf, readIn, saveIn, waistHipOf, type WomenIn } from './WomenInputs';
-import { browColour, headFrame, pushHairOut, readLook, readPart, relaxHands, saveLook, type LookChoice, type LookIndex, type PackPart } from './look';
+import { browColour, hairAttributes, hairMaterial, hairShade, headFrame, pushHairOut, readLook, readPart, relaxHands, saveLook, type LookChoice, type LookIndex, type PackPart } from './look';
 
 const ROOT = '/models/fitlab/widget';
 type Info = { name: string; brand: string; sizes: string[]; body?: string; meta?: string; women?: boolean; kind?: 'top' | 'pants'; intended_fit?: string | null;
@@ -253,7 +253,9 @@ const disposeTree = (g: import('three').Object3D) => g.traverse(o => {
   const m = o as import('three').Mesh; if (m.isMesh) { m.geometry.dispose(); (m.material as import('three').Material).dispose(); }
 });
 // one look pack placed on a body by its head frame (shared textures; hair cards cut out by their alpha)
-async function packGroup(s: Stage, id: string, fr: { o: number[]; s: number[] }, push: ((P: Float32Array) => void) | null) {
+// hair: the hair shading (look.ts hairMaterial) on the body's scalp; null = brows / lashes / eyes
+async function packGroup(s: Stage, id: string, fr: { o: number[]; s: number[] }, push: ((P: Float32Array) => void) | null,
+  hair: { bodyP: Float32Array; toneT: number } | null = null) {
   const THREE = s.THREE, pk = await loadPack(id), tex = await loadTextures(THREE, pk);
   const g = new THREE.Group(); let bo = 0;
   for (const p of pk.base.parts) {
@@ -261,21 +263,31 @@ async function packGroup(s: Stage, id: string, fr: { o: number[]; s: number[] },
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(r.P, 3)); geo.setAttribute('uv', new THREE.BufferAttribute(r.uv, 2));
     geo.setIndex(new THREE.BufferAttribute(r.idx, 1)); geo.computeVertexNormals();
-    // hair: matte (rough, no metal), cut out by its strand alpha; brows / lashes / eyes: their own colour / gloss
-    // cards (hair, brows, lashes): matte (no specular) and a plain alpha cut-out. Round 4: alpha-to-coverage was the
-    // cause of the white dotted lines along hairlines, the nape and curl outlines (checked by switching only it off in
-    // the browser: the lines went; the texture's colour under its see-through texels was already the hair colour)
+    // hair: shaded below; brows / lashes: matte (no specular) and a plain alpha cut-out; eyes: their own colour / gloss.
+    // Round 4: alpha-to-coverage was the cause of the white dotted lines along hairlines, the nape and curl outlines
+    // (checked by switching only it off in the browser: the lines went; the texture's colour under its see-through
+    // texels was already the hair colour)
+    const t = tex.get(p.texture) ?? null;
+    if (hair && t) {
+      // round 6: shaded hair (roots, sheen; look.ts hairMaterial)
+      const a = hairAttributes(r.P, hair.bodyP, pk.scalp, fr.o);
+      geo.setAttribute('hairDist', new THREE.BufferAttribute(a.dist, 1)); geo.setAttribute('hairFlow', new THREE.BufferAttribute(a.flow, 3));
+      geo.setAttribute('hairVol', new THREE.BufferAttribute(a.vol, 3));
+      const sh = hairShade(id, pk.scalpColor, hair.toneT, p.alphaTest ?? 0.45);
+      g.add(new THREE.Mesh(geo, hairMaterial(THREE, t, sh)));
+      continue;
+    }
     const mat = p.opaque ? new THREE.MeshStandardMaterial({ roughness: p.roughness ?? 0.4, metalness: 0 })
       : new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, alphaTest: p.alphaTest ?? 0.45, transparent: !!p.transparent, opacity: p.opacity ?? 1, depthWrite: !p.transparent });
     if (p.color) mat.color.setRGB(p.color[0], p.color[1], p.color[2]);
-    const t = tex.get(p.texture); if (t) mat.map = t;
+    if (t) mat.map = t;
     g.add(new THREE.Mesh(geo, mat));
   }
   return g;
 }
 // a hair-coloured scalp under the hair cards (the pack lists the body's head vertices it covers), 1.5 mm out from
 // the skin, so light skin does not show through the gaps between cards or along a jagged hairline
-async function scalpMesh(s: Stage, id: string, c: NonNullable<Stage['ctx']>, fr: { o: number[] }) {
+async function scalpMesh(s: Stage, id: string, c: NonNullable<Stage['ctx']>, fr: { o: number[] }, toneT: number) {
   const THREE = s.THREE, pk = await loadPack(id), on = new Set(pk.scalp), tri: number[] = [];
   for (let f = 0; f < c.bodyIdx.length; f += 3) {
     const a = c.bodyIdx[f], b = c.bodyIdx[f + 1], d = c.bodyIdx[f + 2];
@@ -288,7 +300,8 @@ async function scalpMesh(s: Stage, id: string, c: NonNullable<Stage['ctx']>, fr:
   });
   const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(P, 3));
   geo.setIndex(tri.map(v => map.get(v)!)); geo.computeVertexNormals();
-  const col = pk.scalpColor ?? [0.03, 0.02, 0.015];
+  // the hair's own colour at the roots (round 6: a black pack's scalp follows its re-coloured dark brown)
+  const col = hairShade(id, pk.scalpColor, toneT, 0).base;
   return new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: new THREE.Color(col[0], col[1], col[2]), roughness: 0.95, metalness: 0, side: THREE.DoubleSide }));
 }
 // put the chosen look on the shown body: skin tint at once, then the hair + brows / lashes (each pack downloaded once)
@@ -299,8 +312,9 @@ async function applyLook(s: Stage, L: LookProp | null, alive: () => boolean) {
   if (c.skin && tone) { c.skin.color.setRGB(tone.tint[0], tone.tint[1], tone.tint[2]); c.skin.roughness = tone.roughness ?? 0.85; s.render(); }
   const style = L.idx.styles.find(k => k.id === L.hair) ?? L.idx.styles[0];
   const fr = headFrame(c.bodyP, L.idx.head_frame.indices);
-  const [hair, face] = await Promise.all([packGroup(s, style.pack, fr, P => pushHairOut(P, c.garmentP)), packGroup(s, L.idx.face.pack, fr, null).catch(() => null)]);
-  hair.add(await scalpMesh(s, style.pack, c, fr));
+  const toneT = Math.max(0, L.idx.skins.indexOf(tone)) / Math.max(1, L.idx.skins.length - 1);
+  const [hair, face] = await Promise.all([packGroup(s, style.pack, fr, P => pushHairOut(P, c.garmentP), { bodyP: c.bodyP, toneT }), packGroup(s, L.idx.face.pack, fr, null).catch(() => null)]);
+  hair.add(await scalpMesh(s, style.pack, c, fr, toneT));
   if (!alive() || s.ctx !== c || c.seq !== seq) { disposeTree(hair); if (face) disposeTree(face); return; }
   const g = new s.THREE.Group(); g.add(hair);
   if (!face) {
