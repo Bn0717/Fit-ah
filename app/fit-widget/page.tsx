@@ -128,27 +128,12 @@ function arraysOf(L: Loaded) {
   }
   return a;
 }
-// inside = a garment: its inside (the back faces; the triangles face outward) gets a little of its own colour as light,
-// so the inside of the back neck reads as the same fabric, not a grey band (no vertex is moved)
-function build(THREE: typeof import('three'), L: Loaded, D: { P: Float32Array; q: Uint16Array }, hide: (p: Part) => boolean, tex: Map<string, Tex | null>, inside = false) {
+// one body / garment on one grid body, ready to draw: positions + each drawn part's normals (null = hidden part)
+type Shape = { P: Float32Array; q: Uint16Array; N: (Float32Array | null)[] };
+function shapeOf(L: Loaded, D: { P: Float32Array; q: Uint16Array }, hide: (p: Part) => boolean): Shape {
   const { P, q } = D, arrays = arraysOf(L);
-  const group = new THREE.Group(); let vo = 0; const geos: { g: import('three').BufferGeometry; vo: number; n: number }[] = [];
-  L.base.parts.forEach((p, pi) => {
-    if (!hide(p)) {
-      const g = new THREE.BufferGeometry(), { idx, uv } = arrays[pi];
-      g.setAttribute('position', new THREE.BufferAttribute(P.subarray(vo * 3, (vo + p.verts) * 3), 3));
-      g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setIndex(new THREE.BufferAttribute(idx, 1));
-      const mat = new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0, side: THREE.DoubleSide, color: p.color ? new THREE.Color(p.color[0], p.color[1], p.color[2]) : 0xffffff });
-      const t = p.texture ? tex.get(p.texture) : null; if (t) mat.map = t;
-      if (inside) {
-        mat.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n\tif (!gl_FrontFacing) totalEmissiveRadiance += diffuseColor.rgb * 0.55;'); };
-        mat.customProgramCacheKey = () => 'fitah-inside';
-      }
-      const m = new THREE.Mesh(g, mat); m.name = p.mesh; m.userData.part = pi; m.userData.material = p.material; m.userData.texture = p.texture;
-      group.add(m); geos.push({ g, vo, n: p.verts });
-    }
-    vo += p.verts;
-  });
+  let vo = 0; const geos: { pi: number; vo: number; n: number }[] = [];
+  L.base.parts.forEach((p, pi) => { if (!hide(p)) geos.push({ pi, vo, n: p.verts }); vo += p.verts; });
   // normals: face normals summed per POSITION (vertices doubled along texture seams and between parts share one).
   // A position is its three 16-bit numbers packed into one exact integer (< 2^48) with its own slot in acc; the sums
   // are made in the same order and precision as the old string-keyed map, so the normals are bit-for-bit the same
@@ -162,8 +147,8 @@ function build(THREE: typeof import('three'), L: Loaded, D: { P: Float32Array; q
       acc[s * 3] = nx; acc[s * 3 + 1] = ny; acc[s * 3 + 2] = nz;
     } else { acc[s * 3] += nx; acc[s * 3 + 1] += ny; acc[s * 3 + 2] += nz; }
   };
-  for (const { g, vo: o } of geos) {
-    const ix = g.index!.array;
+  for (const { pi, vo: o } of geos) {
+    const ix = arrays[pi].idx;
     for (let f = 0; f < ix.length; f += 3) {
       const a = (o + ix[f]) * 3, b = (o + ix[f + 1]) * 3, c = (o + ix[f + 2]) * 3;
       const ux = P[b] - P[a], uy = P[b + 1] - P[a + 1], uz = P[b + 2] - P[a + 2], vx = P[c] - P[a], vy = P[c + 1] - P[a + 1], vz = P[c + 2] - P[a + 2];
@@ -171,14 +156,48 @@ function build(THREE: typeof import('three'), L: Loaded, D: { P: Float32Array; q
       add(o + ix[f], nx, ny, nz); add(o + ix[f + 1], nx, ny, nz); add(o + ix[f + 2], nx, ny, nz);
     }
   }
-  for (const { g, vo: o, n } of geos) {
-    const N = new Float32Array(n * 3);
+  const N: (Float32Array | null)[] = L.base.parts.map(() => null);
+  for (const { pi, vo: o, n } of geos) {
+    const Np = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) {
       const s = slot.get(key(o + i)), ex = s === undefined ? 0 : acc[s * 3], ey = s === undefined ? 1 : acc[s * 3 + 1], ez = s === undefined ? 0 : acc[s * 3 + 2];
-      const l = Math.hypot(ex, ey, ez) || 1; N[i * 3] = ex / l; N[i * 3 + 1] = ey / l; N[i * 3 + 2] = ez / l;
+      const l = Math.hypot(ex, ey, ez) || 1; Np[i * 3] = ex / l; Np[i * 3 + 1] = ey / l; Np[i * 3 + 2] = ez / l;
     }
-    g.setAttribute('normal', new THREE.BufferAttribute(N, 3));
+    N[pi] = Np;
   }
+  return { P, q, N };
+}
+// the shapes made so far, shared by every view (the same body is in every size card) and kept for going back to a body
+// already seen; the 24 most recently used are kept
+const shapes = new Map<string, unknown>();
+function shapeCached<T>(k: string, make: () => T): T {
+  let v = shapes.get(k) as T | undefined;
+  if (v === undefined) { v = make(); if (shapes.size >= 24) shapes.delete(shapes.keys().next().value!); } else shapes.delete(k);
+  shapes.set(k, v); return v;
+}
+// inside = a garment: its inside (the back faces; the triangles face outward) gets a little of its own colour as light,
+// so the inside of the back neck reads as the same fabric, not a grey band (no vertex is moved)
+function build(THREE: typeof import('three'), L: Loaded, sh: Shape, tex: Map<string, Tex | null>, inside = false) {
+  const { P, N } = sh, arrays = arraysOf(L);
+  const group = new THREE.Group(); let vo = 0;
+  L.base.parts.forEach((p, pi) => {
+    const Np = N[pi];
+    if (Np) {
+      const g = new THREE.BufferGeometry(), { idx, uv } = arrays[pi];
+      g.setAttribute('position', new THREE.BufferAttribute(P.subarray(vo * 3, (vo + p.verts) * 3), 3));
+      g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setIndex(new THREE.BufferAttribute(idx, 1));
+      g.setAttribute('normal', new THREE.BufferAttribute(Np, 3));
+      const mat = new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0, side: THREE.DoubleSide, color: p.color ? new THREE.Color(p.color[0], p.color[1], p.color[2]) : 0xffffff });
+      const t = p.texture ? tex.get(p.texture) : null; if (t) mat.map = t;
+      if (inside) {
+        mat.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n\tif (!gl_FrontFacing) totalEmissiveRadiance += diffuseColor.rgb * 0.55;'); };
+        mat.customProgramCacheKey = () => 'fitah-inside';
+      }
+      const m = new THREE.Mesh(g, mat); m.name = p.mesh; m.userData.part = pi; m.userData.material = p.material; m.userData.texture = p.texture;
+      group.add(m);
+    }
+    vo += p.verts;
+  });
   return group;
 }
 
@@ -337,18 +356,27 @@ function View({ garment, top, bodyKey, centre, bodyDir, heightM, look }: { garme
       const pantsTP = loadTextures(THREE, pantsL); void loadTextures(THREE, bodyL, i => i === 0);
       const [bodyP, pantsP] = await Promise.all([bodyF.p, garmentF.p]);
       if (dead) return;
-      const bodyD = decode(bodyP), gD = decode(pantsP);
-      // relaxed hands (round 4: on; ?hands=0 shows them as simulated): arms-down bodies, body vertices past the knuckles only
-      if (HANDS && top && !bodyDir.endsWith('_apose')) relaxHands(partOf(bodyL, bodyD.P, bodyL.base.parts[0].mesh)!, arraysOf(bodyL)[0].idx, heightM);
-      // a top was simulated on the skin: it is moved out over the body's basic leggings (engine.ts pushOutside), or
-      // they poke through its hem. Only the shirt moves: the leggings are painted on the skin, so pressing them in
-      // under the hem (layerShirtOverPants' pressUnder, made for real jeans) sank them into the body and bare hip
-      // skin showed below the hem (men's crew S/M/L, 14 Dec 2026)
-      const legs = top ? partOf(bodyL, bodyD.P, 'Pants') : null;
-      if (legs) pushOutside(gD.P, legs);
       const L = lookRef.current, hidden = new Set(L ? L.idx.hide_parts : []);
       // the body's basic layer is under the product; with a look, the body's own (men's) hair is not drawn
       const hide = (p: Part) => p.mesh === (top ? 'Top' : 'Pants') || hidden.has(p.mesh);
+      // the body's shape is made once per body and shared by every size card (and kept for going back to it)
+      const relax = HANDS && top && !bodyDir.endsWith('_apose');
+      const bodyD = shapeCached(`body ${bodyDir} ${bodyKey} ${top} ${relax} ${[...hidden].join(',')}`, () => {
+        const D = decode(bodyP);
+        // relaxed hands (round 4: on; ?hands=0 shows them as simulated): arms-down bodies, body vertices past the knuckles only
+        if (relax) relaxHands(partOf(bodyL, D.P, bodyL.base.parts[0].mesh)!, arraysOf(bodyL)[0].idx, heightM);
+        return shapeOf(bodyL, D, hide);
+      });
+      const gD = shapeCached(`garment ${garment} ${bodyDir} ${bodyKey} ${top}`, () => {
+        const D = decode(pantsP);
+        // a top was simulated on the skin: it is moved out over the body's basic leggings (engine.ts pushOutside), or
+        // they poke through its hem. Only the shirt moves: the leggings are painted on the skin, so pressing them in
+        // under the hem (layerShirtOverPants' pressUnder, made for real jeans) sank them into the body and bare hip
+        // skin showed below the hem (men's crew S/M/L, 14 Dec 2026)
+        const legs = top ? partOf(bodyL, bodyD.P, 'Pants') : null;
+        if (legs) pushOutside(D.P, legs);
+        return shapeOf(pantsL, D, () => false);
+      });
       // the look's brows / lashes / eyes replace the body's own: those wait (hidden, no texture) for the look
       const own = (p: Part) => !!L && (p.mesh === L.idx.face.replaces || p.material === L.idx.face.replaces_material);
       let ty = top ? 0.6 * heightM : 0.6, dist = top ? 1.05 * heightM : 3.1;
@@ -374,8 +402,8 @@ function View({ garment, top, bodyKey, centre, bodyDir, heightM, look }: { garme
       const [bodyT, pantsT] = await Promise.all([loadTextures(THREE, bodyL, i => i === 0 || (!hide(parts[i]) && !own(parts[i]) && inPicture(partAt(bodyL, bodyD.P, i)))), pantsTP]);
       if (dead) return;
       const g = new THREE.Group();
-      const bodyG = build(THREE, bodyL, bodyD, hide, bodyT);
-      g.add(bodyG); g.add(build(THREE, pantsL, gD, () => false, pantsT, true));
+      const bodyG = build(THREE, bodyL, bodyD, bodyT);
+      g.add(bodyG); g.add(build(THREE, pantsL, gD, pantsT, true));
       setContent(s, g);
       const skin = bodyG.children.find(o => o.userData.part === 0) as import('three').Mesh | undefined;
       const faceOwn = bodyG.children.filter(o => own(parts[o.userData.part])); for (const o of faceOwn) o.visible = false;
