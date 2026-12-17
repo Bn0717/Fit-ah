@@ -81,6 +81,12 @@
  },
  "styles": [
   {
+   "id": "braid01",
+   "pack": "hair_braid01",
+   "label": "Braid",
+   "thumb": "hair_braid01/thumb.webp"
+  },
+  {
    "id": "ponytail01",
    "pack": "hair_ponytail01",
    "label": "Ponytail",
@@ -93,12 +99,6 @@
    "thumb": "hair_afro01/thumb.webp"
   },
   {
-   "id": "braid01",
-   "pack": "hair_braid01",
-   "label": "Braid",
-   "thumb": "hair_braid01/thumb.webp"
-  },
-  {
    "id": "short02",
    "pack": "hair_short02",
    "label": "Pixie",
@@ -106,7 +106,7 @@
   }
  ],
  "default": {
-  "hair": "ponytail01",
+  "hair": "braid01",
   "skin": "tone3"
  },
  "skins": [
