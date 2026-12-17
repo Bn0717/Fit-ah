@@ -554,15 +554,19 @@ export const TIERS = [
   { name: 'Relaxed', upto: 0.25, color: '#0ea5e9' },
   { name: 'Oversized', upto: Infinity, color: '#3b5bdb' },
 ];
+export const tierWords = (n: string) => n === 'Compression' ? 'Close-fitting' : n;
 export function fitTier(easeCm: number, bodyCm: number, droppedShoulder = true) {
   const pct = easeCm / bodyCm;
   let i = TIERS.findIndex(t => pct < t.upto);
   if (!droppedShoulder && i === 4) i = 3;                         // oversized needs a dropped shoulder
   const t = TIERS[i];
   const lo = i > 0 ? TIERS[i - 1].upto * bodyCm : -Infinity, hi = t.upto * bodyCm;
-  let label = t.name;
-  if (easeCm - lo < 1.5 && i > 0) label = `Between ${TIERS[i - 1].name} and ${t.name}`;
-  else if (hi - easeCm < 1.5 && i < TIERS.length - 1) label = `Between ${t.name} and ${TIERS[i + 1].name}`;
+  // shown words: "Compression" is sportswear talk; on a tee with no room it reads as close-fitting (17 Dec 2026 review).
+  // The tier name itself stays (other screens compare it)
+  const say = tierWords;
+  let label = say(t.name);
+  if (easeCm - lo < 1.5 && i > 0) label = `Between ${say(TIERS[i - 1].name)} and ${say(t.name)}`;
+  else if (hi - easeCm < 1.5 && i < TIERS.length - 1) label = `Between ${say(t.name)} and ${say(TIERS[i + 1].name)}`;
   const sizedUp = !droppedShoulder && pct >= 0.25;
   if (sizedUp) label = 'Regular, sized up (loose)';
   return { tier: t.name, label, color: t.color, pct, sizedUp };
@@ -618,14 +622,14 @@ export function suggestTop(rows: ({ chest_cm: number; stretch_p95: number; chart
     const tooSmall = n.stretch_p95 > KNIT_STRETCH_MAX || (fromChart && ease < -0.1 * bodyChest);
     // tight from stretch while the bust has room (6 cm+): it pulls somewhere (shoulders, upper arms), said so, not as if the
     // whole shirt were too small (17 Dec 2026 QA: "Tight" next to "12 cm of room")
-    let label = tooSmall ? 'Too small to put on: try a bigger size' : tight ? (ease >= 6 ? 'Tight in places: the fabric pulls' : 'Tight: the fabric is stretched') : t.label;
+    let label = tooSmall ? 'Too small to put on: try a bigger size' : tight ? (ease >= 6 ? 'Tight in places: it pulls at the shoulders, arms or across the middle' : 'Tight: the fabric is stretched') : t.label;
     if (!tooSmall && !tight && k === first && t.sizedUp) label = 'Loose on you, even the smallest size';
     return { ease, tier: t.tier, label, color: tight || tooSmall ? '#b91c1c' : t.color, tight: tight || tooSmall, tooSmall, pulls, fromChart };
   });
   const want = Math.max(1, TIERS.findIndex(t => t.name === intended));
   const reaches = (r: NonNullable<(typeof out)[number]>) => {
     const k = TIERS.findIndex(t => t.name === r.tier);
-    return k > want || (k === want && !r.label.startsWith(`Between ${TIERS[want - 1].name}`));
+    return k > want || (k === want && !r.label.startsWith(`Between ${tierWords(TIERS[want - 1].name)}`));
   };
   const her = userChest ?? bodyChest;
   const b = bodyRanges ? brandSize(bodyRanges, her) : -1;

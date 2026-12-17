@@ -681,11 +681,16 @@ export default function FitWidget() {
     // body would read 19 cm too roomy); closer, the drawn body's keeps the room numbers matching the picture. The brand's
     // chart always reads her own bust (112 is XXL, not the 106 body's XL; 17 Dec 2026 accuracy review)
     const her = cUse ?? pick.body.chest;
-    const bc = Math.abs(her - pick.body.chest) > 3 ? her : pick.body.chest;
+    // the room now comes from the brand chart (garment chest), so it is always measured on her own bust (17 Dec 2026
+    // review: within 3 cm the drawn body's bust was used, off by up to 3 cm right at the 6 cm "tight in places" line)
+    const bc = nums.some(n => n?.chart_cm != null) || Math.abs(her - pick.body.chest) > 3 ? her : pick.body.chest;
     const sg = suggestTop(nums, bc, info.intended_fit ?? 'Regular', ranges, her);
     const all = info.sizes.map((z, k) => {
       const r = sg.rows[k];
-      return r ? { z, n: nums[k], ease: r.ease, label: r.pulls ? `${r.label}; may feel close at the shoulders or sleeves` : r.label, tier: r.tier, color: r.color, tight: r.tight, tooSmall: r.tooSmall, onChart: !!ranges?.[k] && her >= ranges[k]![0] && her <= ranges[k]![1], closer: null as { z: string; ease: number; label: string } | null }
+      return r ? { z, n: nums[k], ease: r.ease, label: (r.pulls ? `${r.label}; may feel close at the shoulders or sleeves` : r.label)
+        // the picture far off the brand's measurements (an arms-out sim, a failed drape): the words follow the brand, and
+        // say the picture does not (17 Dec 2026 review: "6 cm too small" beside a shirt drawn 36 cm roomy)
+        + (r.fromChart && !r.tooSmall && nums[k] ? (nums[k]!.chest_cm > nums[k]!.chart_cm! ? '. The picture looks roomier than this size is' : '. The picture looks tighter than this size is') : ''), tier: r.tier, color: r.color, tight: r.tight, tooSmall: r.tooSmall, onChart: !!ranges?.[k] && her >= ranges[k]![0] && her <= ranges[k]![1], closer: null as { z: string; ease: number; label: string } | null }
         : { z, n: null, ease: 0, label: '', tier: '', color: '', tight: false, tooSmall: false, onChart: false, closer: null };
     });
     const i = sg.index;
