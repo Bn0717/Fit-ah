@@ -201,7 +201,39 @@ function build(THREE: typeof import('three'), L: Loaded, sh: Shape, tex: Map<str
   return group;
 }
 
-// one renderer / scene / camera per view, kept while the view is on the page (a new size or body only swaps the meshes)
+// ONE WebGL renderer for the whole page, off screen: each view draws its scene into it and copies the picture into its
+// own plain 2D canvas (a phone allows only a few WebGL contexts; ?all=1 had 8, each with its own copy of every texture).
+// Kept while any view is on the page.
+type Three = typeof import('three');
+let gl: { r: import('three').WebGLRenderer; users: number } | null = null;
+const drawSize = { x: 0, y: 0 };   // the shared renderer's size (it only grows)
+function takeRenderer(THREE: Three) {
+  if (!gl) {
+    // opaque, painted the card colour (nothing can show through a model's edges)
+    const r = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+    r.setClearColor(0xf4efe7, 1); r.setPixelRatio(1);
+    // light (round 2, 16 Dec 2026): a neutral tone curve so a white tee keeps its folds instead of blowing out
+    r.toneMapping = THREE.NeutralToneMapping; r.toneMappingExposure = 1.0;
+    gl = { r, users: 0 }; drawSize.x = drawSize.y = 0;
+  }
+  gl.users++; return gl.r;
+}
+function dropRenderer() {
+  if (!gl) return; gl.users--;
+  // a moment later, so a view that is only re-made (React's dev double effect) keeps the context
+  setTimeout(() => { if (gl && gl.users <= 0) { gl.r.dispose(); gl.r.forceContextLoss(); gl = null; } }, 0);
+}
+// draw one view: its picture rendered in the shared renderer's bottom-left corner (W x H device pixels), then copied
+// into the view's canvas in the same task (the drawing buffer is still there)
+function drawView(r: import('three').WebGLRenderer, scene: import('three').Scene, cam: import('three').Camera, to: CanvasRenderingContext2D) {
+  const W = to.canvas.width, H = to.canvas.height; if (!W || !H) return;
+  if (drawSize.x < W || drawSize.y < H) { drawSize.x = Math.max(drawSize.x, W); drawSize.y = Math.max(drawSize.y, H); r.setSize(drawSize.x, drawSize.y, false); }
+  r.setViewport(0, 0, W, H); r.setScissor(0, 0, W, H); r.setScissorTest(true);
+  r.render(scene, cam);
+  to.drawImage(r.domElement, 0, r.domElement.height - H, W, H, 0, 0, W, H);
+}
+
+// one scene / camera per view, kept while the view is on the page (a new size or body only swaps the meshes)
 type Stage = {
   THREE: typeof import('three'); scene: import('three').Scene; cam: import('three').PerspectiveCamera;
   ctl: import('three/addons/controls/OrbitControls.js').OrbitControls; content: import('three').Group | null; render: () => void;
@@ -303,23 +335,21 @@ function View({ garment, top, bodyKey, centre, bodyDir, heightM, look }: { garme
     stage.current = (async () => {
       const THREE = await import('three'); const { OrbitControls } = await import('three/addons/controls/OrbitControls.js');
       if (dead || !ref.current) return null;
-      // an opaque canvas painted the card colour (nothing on the page can show through a model's edges)
-      const el = ref.current, r = new THREE.WebGLRenderer({ antialias: true, alpha: false }); renderer = r;
-      r.setClearColor(0xf4efe7, 1);
-      r.domElement.style.display = 'block';   // no gap under the canvas: the box keeps its 3:4 size when the canvas is resized
-      el.replaceChildren(r.domElement);
+      const el = ref.current, r = takeRenderer(THREE); renderer = r;
+      const cv = document.createElement('canvas'), to = cv.getContext('2d')!;
+      cv.style.display = 'block';   // no gap under the canvas: the box keeps its 3:4 size when the canvas is resized
+      el.replaceChildren(cv);
       // light (round 2, 16 Dec 2026): a soft sky + key / fill / rim that turn with the camera (the side being looked
-      // at is always lit the same way), and a neutral tone curve so a white tee keeps its folds instead of blowing out
-      r.toneMapping = THREE.NeutralToneMapping; r.toneMappingExposure = 1.0;
+      // at is always lit the same way)
       const scene = new THREE.Scene(); scene.add(new THREE.HemisphereLight(0xffffff, 0xb8afa2, 1.1));
       const cam = new THREE.PerspectiveCamera(28, 3 / 4, 0.1, 20); scene.add(cam);
       for (const [c, i, x, y, z] of [[0xfff4e8, 2.1, 1.6, 2.2, 2.6], [0xe6eeff, 0.7, -2.4, 0.6, 1.8], [0xffffff, 1.5, -0.8, 2.4, -3]] as const) {
         const l = new THREE.DirectionalLight(c, i); l.position.set(x, y, z); l.target.position.set(0, 0, -3); cam.add(l, l.target);
       }
-      const ctl = new OrbitControls(cam, r.domElement); ctl.enablePan = false; ctl.enableZoom = false;
+      const ctl = new OrbitControls(cam, cv); ctl.enablePan = false; ctl.enableZoom = false;
       ctl.minPolarAngle = ctl.maxPolarAngle = Math.PI / 2 - 0.02;
       // one frame; with damping on, ctl.update() asks for the next frame (via 'change') only while the view still moves
-      const frame = () => { raf = 0; if (dead) return; if (ctl.enableDamping) ctl.update(); r.render(scene, cam); };
+      const frame = () => { raf = 0; if (dead) return; if (ctl.enableDamping) ctl.update(); drawView(r, scene, cam, to); };
       const render = () => { if (!raf && !dead) raf = requestAnimationFrame(frame); };
       ctl.addEventListener('change', render);
       // sharp enough without drawing 9x the pixels on a phone: pixel ratio at most 1.5 up to 768 px wide, else 2
@@ -327,7 +357,9 @@ function View({ garment, top, bodyKey, centre, bodyDir, heightM, look }: { garme
       const fit = () => {
         const w = el.clientWidth, h = el.clientHeight, pr = Math.min(devicePixelRatio, innerWidth <= 768 ? 1.5 : 2);
         if (!w || !h || (w === lw && h === lh && pr === lp)) return;
-        lw = w; lh = h; lp = pr; r.setPixelRatio(pr); r.setSize(w, h); cam.aspect = w / h; cam.updateProjectionMatrix(); render();
+        lw = w; lh = h; lp = pr;
+        cv.width = Math.floor(w * pr); cv.height = Math.floor(h * pr); cv.style.width = `${w}px`; cv.style.height = `${h}px`;
+        cam.aspect = w / h; cam.updateProjectionMatrix(); render();
       };
       fit(); ro = new ResizeObserver(fit); ro.observe(el);
       s = { THREE, scene, cam, ctl, content: null, render, ctx: null };
@@ -336,7 +368,7 @@ function View({ garment, top, bodyKey, centre, bodyDir, heightM, look }: { garme
     return () => {
       dead = true; cancelAnimationFrame(raf); ro?.disconnect(); stage.current = null;
       if (s) { s.ctl.dispose(); setContent(s, null); }
-      renderer?.dispose(); renderer?.forceContextLoss();
+      if (renderer) dropRenderer();
     };
   }, []);
   // the picture: a new size / body loads (from the page's cache when seen before) and replaces the old meshes
