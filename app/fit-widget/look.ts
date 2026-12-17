@@ -239,3 +239,10 @@ export function hairMaterial(THREE: typeof import('three'), map: import('three')
   return mat;
 }
 
+// lashes (round 6): the panel read the eyes as dark and stern. The lash texture is black, so its colour is dropped
+// (only its alpha is used, cut thinner) and the lashes take a soft brown-black that follows the skin tone: lighter on
+// fair skin, where black lashes looked heavy, near-black on deep skin
+export function lashColour(toneT: number): [number, number, number] {
+  const fair = [0.09, 0.06, 0.045], deep = [0.03, 0.022, 0.018];
+  return fair.map((f, k) => f + (deep[k] - f) * toneT) as [number, number, number];
+}

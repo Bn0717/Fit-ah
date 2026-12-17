@@ -16,7 +16,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { jeansState, type PantsData } from '../fit-lab/jeansFit';
 import { bustFromBra, lengthWords, pushOutside, suggestTop, type GridMeta } from '../fit-lab/engine';
 import WomenInputs, { bustOf, rangesOf, readIn, saveIn, waistHipOf, type WomenIn } from './WomenInputs';
-import { browColour, hairAttributes, hairMaterial, hairShade, headFrame, pushHairOut, readLook, readPart, relaxHands, saveLook, type LookChoice, type LookIndex, type PackPart } from './look';
+import { browColour, hairAttributes, hairMaterial, hairShade, headFrame, lashColour, pushHairOut, readLook, readPart, relaxHands, saveLook, type LookChoice, type LookIndex, type PackPart } from './look';
 
 const ROOT = '/models/fitlab/widget';
 type Info = { name: string; brand: string; sizes: string[]; body?: string; meta?: string; women?: boolean; kind?: 'top' | 'pants'; intended_fit?: string | null;
@@ -281,7 +281,27 @@ async function packGroup(s: Stage, id: string, fr: { o: number[]; s: number[] },
       : new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, alphaTest: p.alphaTest ?? 0.45, transparent: !!p.transparent, opacity: p.opacity ?? 1, depthWrite: !p.transparent });
     if (p.color) mat.color.setRGB(p.color[0], p.color[1], p.color[2]);
     if (t) mat.map = t;
-    g.add(new THREE.Mesh(geo, mat));
+    if (p.name === 'eyelashes' && t) {
+      // round 6: thinner, softer lashes: the texture's alpha only (its colour is black), the colour set by the skin tone
+      mat.alphaTest = 0.4;
+      mat.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', 'diffuseColor.a *= texture2D( map, vMapUv ).a;'); };
+      mat.customProgramCacheKey = () => 'fitah-lash';
+    }
+    if (p.name === 'eyes' && mat instanceof THREE.MeshStandardMaterial) {
+      // round 6: brighter whites (a glow from their own texture was tried: it lit the brown irises red)
+      // and the texture's red-brown irises (they read as red on a phone) turned to a warm brown
+      mat.color.setRGB(0.88, 0.85, 0.81);
+      mat.onBeforeCompile = sh => {
+        sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', `
+	vec4 eTex = texture2D( map, vMapUv );
+	float eM = max( eTex.r, max( eTex.g, eTex.b ) ), eL = dot( eTex.rgb, vec3( 0.2126, 0.7152, 0.0722 ) );
+	float eS = ( eM - min( eTex.r, min( eTex.g, eTex.b ) ) ) / max( eM, 1e-3 );   // saturation: the whites have little
+	eTex.rgb = mix( eTex.rgb, eL * vec3( 1.5, 1.0, 0.6 ), smoothstep( 0.25, 0.6, eS ) );
+	diffuseColor *= eTex;`);
+      };
+      mat.customProgramCacheKey = () => 'fitah-eyes';
+    }
+    const m = new THREE.Mesh(geo, mat); m.name = p.name; g.add(m);
   }
   return g;
 }
@@ -331,6 +351,8 @@ async function applyLook(s: Stage, L: LookProp | null, alive: () => boolean) {
     const brow = face.children[0] as import('three').Mesh | undefined, hp = await loadPack(style.pack);
     const col = browColour(Math.max(0, L.idx.skins.indexOf(tone)), L.idx.skins.length, hp.scalpColor ? hp.scalpColor.map(v => v / 0.7) : null);
     if (brow) (brow.material as import('three').MeshLambertMaterial).color.setRGB(col[0], col[1], col[2]);
+    const lash = face.getObjectByName('eyelashes') as import('three').Mesh | undefined, lc = lashColour(toneT);
+    if (lash) (lash.material as import('three').MeshLambertMaterial).color.setRGB(lc[0], lc[1], lc[2]);
   }
   if (c.look) { c.look.removeFromParent(); disposeTree(c.look); }
   c.look = g; s.content?.add(g); s.render();
