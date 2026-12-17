@@ -607,13 +607,18 @@ export function suggestTop(rows: ({ chest_cm: number; stretch_p95: number; chart
   const out = rows.map((n, k) => {
     if (!n) return null;
     const fromChart = n.chart_cm != null && Math.abs(n.chest_cm - n.chart_cm) > SIM_CHART_TOL_CM;
-    const ease = (fromChart ? n.chart_cm! : n.chest_cm) - bodyChest, t = fitTier(ease, bodyChest, intended === 'Oversized');
+    // the room said is the brand's garment chest minus her bust whenever the brand gives it (17 Dec 2026 QA: the
+    // simulated girth wobbles a cm or two on loose sizes, so M and L could read the same room); the simulation decides
+    // what is tight (its stretch). fromChart still marks a sim far off the chart.
+    const ease = (n.chart_cm ?? n.chest_cm) - bodyChest, t = fitTier(ease, bodyChest, intended === 'Oversized');
     const tight = ease < 0 || n.stretch_p95 >= 15 || (n.stretch_p95 >= 10 && ease < PULL_ROOM_CM);
     const pulls = !tight && n.stretch_p95 >= 10;
     // too small to put on: the sim says the knit would stretch past what it can; or, when only the chart is trusted, the
     // chart girth is more than 10 % under the body (a few cm under is tight, not impossible: knit stretches)
     const tooSmall = n.stretch_p95 > KNIT_STRETCH_MAX || (fromChart && ease < -0.1 * bodyChest);
-    let label = tooSmall ? 'Too small to put on: try a bigger size' : tight ? 'Tight: the fabric is stretched' : t.label;
+    // tight from stretch while the bust has room (6 cm+): it pulls somewhere (shoulders, upper arms), said so, not as if the
+    // whole shirt were too small (17 Dec 2026 QA: "Tight" next to "12 cm of room")
+    let label = tooSmall ? 'Too small to put on: try a bigger size' : tight ? (ease >= 6 ? 'Tight in places: the fabric pulls' : 'Tight: the fabric is stretched') : t.label;
     if (!tooSmall && !tight && k === first && t.sizedUp) label = 'Loose on you, even the smallest size';
     return { ease, tier: t.tier, label, color: tight || tooSmall ? '#b91c1c' : t.color, tight: tight || tooSmall, tooSmall, pulls, fromChart };
   });

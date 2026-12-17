@@ -21,7 +21,7 @@ test('a stretched or too-small size is never suggested and is labelled tight', (
   const r = suggestTop(rows(95, { chest_cm: 115, stretch_p95: 18 }, 118), 100);
   assert.equal(r.rows[0].tight, true);                      // smaller than the body
   assert.equal(r.rows[1].tight, true);                      // 18 % of the fabric stretched: tight, still wearable
-  assert.equal(r.rows[1].label, 'Tight: the fabric is stretched');
+  assert.equal(r.rows[1].label, 'Tight in places: the fabric pulls');   // 15 cm of bust room: it pulls elsewhere
   assert.equal(r.index, 2);
 });
 

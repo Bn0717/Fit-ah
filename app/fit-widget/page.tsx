@@ -389,11 +389,12 @@ function setContent(s: Stage, g: import('three').Group | null) {
 // garment: the size's widget folder; top = a shirt (framed chin to hips, the women's plain top hidden under it), else
 // pants (framed chest down, the body's basic leggings hidden under them); heightM = the body's height, for framing;
 // look (women): hair / brows / skin tone on the body, and the picture framed from the hair down to below the hem
-function View({ garment, top, bodyKey, centre, bodyDir, heightM, look }: { garment: string; top: boolean; bodyKey: string; centre: string; bodyDir: string; heightM: number; look?: LookProp | null }) {
+function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, frame }: { garment: string; top: boolean; bodyKey: string; centre: string; bodyDir: string; heightM: number; look?: LookProp | null; frame?: { drop: number; wide: boolean } | null }) {
   const ref = useRef<HTMLDivElement>(null); const [err, setErr] = useState('');
   const stage = useRef<Promise<Stage | null> | null>(null);
   const lookRef = useRef<LookProp | null>(null);
-  const backRef = useRef(false);   // the back is shown (turn-around)
+  const backRef = useRef(false);
+  const fb = frame?.drop ?? 0, fw = !!frame?.wide;   // the back is shown (turn-around)
   useEffect(() => { lookRef.current = look ?? null; });
   // the renderer: made once per view; drawn only when something changes (a drag, a resize, a new picture), not every frame
   useEffect(() => {
@@ -488,6 +489,10 @@ function View({ garment, top, bodyKey, centre, bodyDir, heightM, look }: { garme
         const body = partOf(bodyL, bodyD.P, bodyL.base.parts[0].mesh)!;
         for (let i = 1; i < body.length; i += 3) yTop = Math.max(yTop, body[i]);
         for (let i = 0; i < gD.P.length; i += 3) { yBot = Math.min(yBot, gD.P[i + 1]); rMax = Math.max(rMax, Math.hypot(gD.P[i], gD.P[i + 2])); }
+        // one frame for every card on the page (17 Dec 2026 QA: the zoom changed from size to size): the lowest hem
+        // shown, and arms-out width when any shown size is drawn arms-out
+        yBot -= fb;   // down to the lowest hem among the shown sizes (this card's own lowest point is its reference)
+        if (fw) rMax = Math.max(rMax, 0.27 * heightM);   // about an arms-out sleeve's reach
         yTop += 0.06; yBot -= 0.03;
         const tv = Math.tan((s.cam.fov * Math.PI) / 360);
         ty = (yTop + yBot) / 2; dist = Math.max(((yTop - yBot) / 2) / tv, (rMax + 0.03) / (tv * 0.75)) * 1.06 + 0.1;
@@ -514,7 +519,7 @@ function View({ garment, top, bodyKey, centre, bodyDir, heightM, look }: { garme
       await applyLook(s, L, () => !dead);
     })().catch(e => { if (!dead) setErr(String(e)); });
     return () => { dead = true; bodyF.drop(); garmentF.drop(); };
-  }, [garment, top, bodyKey, centre, bodyDir, heightM]);
+  }, [garment, top, bodyKey, centre, bodyDir, heightM, fb, fw]);
   // a new look on the same picture: only the hair / skin change
   const lookOn = !!look, hair = look?.hair, skinId = look?.skin, hairColor = look?.hairColor;
   useEffect(() => {
@@ -748,6 +753,10 @@ export default function FitWidget() {
   // one shown size drawn arms-out (snug: blender/armsdown_apose_pairs.py) beside an arms-down one: the arms-out one looks
   // wider than it is, so it says why (scripts/fitlab/widget_pose_check.mjs lists the bodies where this happens)
   const shownPoses = topRows.filter(r => r.n && !r.tooSmall).map(r => r.n!.pose === 'apose');
+  // one frame for all the shown cards: down to the lowest hem shown (m), arms-out width if any is drawn arms-out
+  const shownN = topRows.filter(r => r.n && !r.tooSmall).map(r => r.n!);
+  const hems = shownN.map(n => n.hem_cm ?? n.hem_front_cm).filter((x): x is number => x != null);
+  const topFrame = hems.length ? { bot: Math.min(...hems), wide: shownPoses.includes(true) } : null;   // bot in cm
   const mixedPose = shownPoses.includes(true) && shownPoses.includes(false);
   const mode = belt || !hasDrop ? 'belt' : 'drop', bodyDir = info.body ?? 'body', bustWord = women ? 'Bust' : 'Chest';
   const hr = meta ? [meta.heights[0], meta.heights[meta.heights.length - 1]] : [155, 195];
@@ -815,7 +824,7 @@ export default function FitWidget() {
             <div className="flex items-baseline gap-2"><span className="font-semibold">{z}</span>{yours && <span className="text-xs rounded-full px-2" style={{ background: '#1c1917', color: '#fff' }}>suggested</span>}
               {!showAll && n && !tooSmall && <button type="button" onClick={() => setBig(b => b === z ? null : z)} aria-label={big === z ? `Show size ${z} smaller` : `Show size ${z} full width`} className="ml-auto text-xs underline sm:hidden" style={{ opacity: 0.7 }}>{big === z ? 'Smaller' : 'Bigger'}</button>}</div>
             {!n || !pick || tooSmall ? <div className="w-full flex items-center justify-center p-3 text-center text-sm" style={{ aspectRatio: '3 / 4', background: '#f4efe7', borderRadius: 16, color: '#b91c1c' }}>{n && tooSmall ? 'Too small to put on' : 'Not ready for this size yet'}</div>
-              : <View garment={`${ROOT}/${product}/${z}`} top bodyKey={pick.key} centre={meta!.centre} bodyDir={n.pose === 'apose' ? `${bodyDir}_apose` : bodyDir} heightM={pick.body.height / 100} look={lookProp} />}
+              : <View garment={`${ROOT}/${product}/${z}`} top frame={topFrame && { drop: Math.max(0, ((n.hem_cm ?? n.hem_front_cm ?? 0) - topFrame.bot) / 100), wide: topFrame.wide }} bodyKey={pick.key} centre={meta!.centre} bodyDir={n.pose === 'apose' ? `${bodyDir}_apose` : bodyDir} heightM={pick.body.height / 100} look={lookProp} />}
             {n && <div className="text-xs space-y-0.5">
               <div className="font-semibold" style={{ color }}>{label}</div>
               {wIn && yours && !tooSmall && <div style={{ opacity: 0.8 }}>{why(z, ease, tier, onChart, label, closer)}</div>}
