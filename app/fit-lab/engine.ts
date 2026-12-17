@@ -832,6 +832,171 @@ export function pushOutside(shirt: Float32Array, jeans: Float32Array, gapM = 0.0
   return moved;
 }
 
+// The thighs, for a long top whose hem hangs below the crotch (a women's L at mid-thigh): pushOutside only sees the
+// hip part as one ring, so the thighs further down poked through the cloth near the hem. Below the crotch the
+// leggings are split by side of the body centre into two legs; each leg is a (1 cm height, 10 deg angle) table of
+// radius round that leg's own centre, like the hip ring. Shirt points inside a leg move out (away from the body's
+// centre line) to just over it, the cloth round them with them as one sheet (no ridge at the hem), at most capM (a
+// stray deeper inside must not balloon the hem). Cloth between the legs (inside neither) is never pushed by a leg; it
+// only moves with the sheet next to it, so cloth far from the legs keeps its place. Runs after pushOutside; returns
+// how many shirt points moved (0 when the hem stays above the crotch, e.g. men's regular tees).
+export function pushOutsideLegs(shirt: Float32Array, legs: Float32Array, gapM = 0.008, capM = 0.03) {
+  let y1 = -Infinity, yMin = Infinity;
+  for (let i = 1; i < legs.length; i += 3) { y1 = Math.max(y1, legs[i]); yMin = Math.min(yMin, legs[i]); }
+  let sMin = Infinity;
+  for (let i = 1; i < shirt.length; i += 3) sMin = Math.min(sMin, shirt[i]);
+  if (!(y1 > yMin) || !isFinite(sMin)) return 0;
+  // the body's centre line: the hip part's centre, as pushOutside
+  const yHip = y1 - 0.24;
+  let cx = 0, cz = 0, cn = 0;
+  for (let i = 0; i < legs.length; i += 3) if (legs[i + 1] >= yHip) { cx += legs[i]; cz += legs[i + 2]; cn++; }
+  if (!cn) return 0;
+  cx /= cn; cz /= cn;
+  // the crotch: walking down from the waistband, the first 1 cm band where the leggings have no point near the centre
+  // line (within 6 mm) and both sides have points, for 3 bands in a row (one empty band is a sparse seam, not a gap)
+  const NB = Math.ceil((y1 - yMin) / 0.01) + 1, near = new Uint32Array(NB), side = new Uint8Array(NB);
+  for (let i = 0; i < legs.length; i += 3) {
+    const b = Math.floor((legs[i + 1] - yMin) / 0.01), dx = legs[i] - cx;
+    if (Math.abs(dx) < 0.006) near[b]++;
+    side[b] |= dx < 0 ? 1 : 2;
+  }
+  let crotch = -Infinity;
+  for (let b = Math.floor((yHip + 0.04 - yMin) / 0.01); b >= 2; b--) {
+    let gap = true;
+    for (let k = 0; k < 3; k++) if (near[b - k] || side[b - k] !== 3) gap = false;
+    if (gap) { crotch = yMin + (b + 1) * 0.01; break; }
+  }
+  if (!isFinite(crotch) || sMin >= crotch) return 0;
+  // each leg's table, from just under the hem up to the crotch
+  const yb = Math.max(yMin, sMin - 0.02), H = Math.max(1, Math.ceil((crotch - yb) / 0.01)), A = 36, AB = 72;
+  const band = (y: number) => Math.max(0, Math.min(H - 1, Math.floor((y - yb) / 0.01)));
+  // per leg and band: the centre (middle of the leg's extent; smoothed over +-2 cm so the centre has no steps)
+  const box = new Float32Array(2 * H * 4);
+  for (let k = 0; k < 2 * H; k++) box.set([Infinity, -Infinity, Infinity, -Infinity], k * 4);
+  for (let i = 0; i < legs.length; i += 3) {
+    const y = legs[i + 1]; if (y < yb || y >= crotch) continue;
+    const k = ((legs[i] < cx ? 0 : 1) * H + band(y)) * 4;
+    box[k] = Math.min(box[k], legs[i]); box[k + 1] = Math.max(box[k + 1], legs[i]);
+    box[k + 2] = Math.min(box[k + 2], legs[i + 2]); box[k + 3] = Math.max(box[k + 3], legs[i + 2]);
+  }
+  const C = new Float32Array(2 * H * 2);                // (x, z) per leg and band
+  for (let s = 0; s < 2; s++) for (let h = 0; h < H; h++) {
+    let x = 0, z = 0, c = 0;
+    for (let dh = -2; dh <= 2; dh++) {
+      const hh = h + dh; if (hh < 0 || hh >= H) continue; const k = (s * H + hh) * 4;
+      if (isFinite(box[k])) { x += (box[k] + box[k + 1]) / 2; z += (box[k + 2] + box[k + 3]) / 2; c++; }
+    }
+    C[(s * H + h) * 2] = c ? x / c : NaN; C[(s * H + h) * 2 + 1] = c ? z / c : NaN;
+  }
+  const centreAt = (s: number, y: number): [number, number] => {
+    const hf = Math.max(0, Math.min(H - 1, (y - yb) / 0.01 - 0.5)), h0 = Math.floor(hf), h1 = Math.min(H - 1, h0 + 1), v = hf - h0;
+    const a = (s * H + h0) * 2, b = (s * H + h1) * 2;
+    return [C[a] * (1 - v) + C[b] * v, C[a + 1] * (1 - v) + C[b + 1] * v];
+  };
+  const angOf = (dx: number, dz: number) => ((Math.atan2(dz, dx) + Math.PI) / (2 * Math.PI)) * A;
+  // radius per (leg, band, angle): the largest, gaps filled from neighbours, then lightly smoothed but never below
+  // the leg's own radius (as the hip ring)
+  const R = new Float32Array(2 * H * A);
+  for (let i = 0; i < legs.length; i += 3) {
+    const y = legs[i + 1]; if (y < yb || y >= crotch) continue;
+    const s = legs[i] < cx ? 0 : 1, h = band(y), cxz = (s * H + h) * 2;
+    if (Number.isNaN(C[cxz])) continue;
+    const dx = legs[i] - C[cxz], dz = legs[i + 2] - C[cxz + 1], k = (s * H + h) * A + Math.floor(angOf(dx, dz)) % A, r = Math.hypot(dx, dz);
+    if (r > R[k]) R[k] = r;
+  }
+  let cur = R;
+  for (let pass = 0; pass < 6; pass++) {
+    const nx = new Float32Array(cur.length);
+    for (let s = 0; s < 2; s++) for (let h = 0; h < H; h++) for (let a = 0; a < A; a++) {
+      const own = cur[(s * H + h) * A + a];
+      let t = 0, c = 0;
+      for (let dh = -1; dh <= 1; dh++) for (let da = -1; da <= 1; da++) {
+        const hh = h + dh; if (hh < 0 || hh >= H) continue; const v = cur[(s * H + hh) * A + (a + da + A) % A];
+        if (v > 0) { t += v; c++; }
+      }
+      nx[(s * H + h) * A + a] = pass < 3 ? (own > 0 ? own : c ? t / c : 0) : Math.max(R[(s * H + h) * A + a], c ? t / c : 0);
+    }
+    cur = nx;
+  }
+  const ringAt = (s: number, y: number, af: number) => {
+    const hf = Math.max(0, Math.min(H - 1, (y - yb) / 0.01 - 0.5)), h0 = Math.floor(hf), h1 = Math.min(H - 1, h0 + 1), v = hf - h0;
+    const a0 = Math.floor(af) % A, a1 = (a0 + 1) % A, u = af - Math.floor(af);
+    const at = (h: number) => cur[(s * H + h) * A + a0] * (1 - u) + cur[(s * H + h) * A + a1] * u;
+    return at(h0) * (1 - v) + at(h1) * v;
+  };
+  // 1) how far each point inside a leg must move out, along its own way out from the body's centre line (a sheet
+  //    cutting through the thigh moves out in front of it as a whole; pushing each point out from the leg's own centre
+  //    wrapped the far half of the cut round the back of the thigh, a box-shaped lump at the hem). Kept on a
+  //    (height, angle round the body) grid, capped
+  const geo = (i: number) => {
+    const y = shirt[i + 1]; if (y < yb || y >= crotch) return null;
+    const s = shirt[i] < cx ? 0 : 1, [lx, lz] = centreAt(s, y);
+    if (Number.isNaN(lx)) return null;
+    const ox = shirt[i] - cx, oz = shirt[i + 2] - cz, ro = Math.hypot(ox, oz);
+    if (ro < 1e-6) return null;
+    const dx = shirt[i] - lx, dz = shirt[i + 2] - lz, r = Math.hypot(dx, dz), rl = ringAt(s, y, angOf(dx, dz));
+    if (!(rl > 0)) return null;
+    return { s, y, lx, lz, ux: ox / ro, uz: oz / ro, out: r - (rl + gapM), ab: angOf(ox, oz) * (AB / A) };
+  };
+  const exitAlong = (g: NonNullable<ReturnType<typeof geo>>, x: number, z: number) => {
+    for (let t = 0.002; t <= capM + 1e-9; t += 0.002) {
+      const px = x + g.ux * t - g.lx, pz = z + g.uz * t - g.lz;
+      if (Math.hypot(px, pz) >= ringAt(g.s, g.y, angOf(px, pz)) + gapM) return t;
+    }
+    return capM;
+  };
+  const SH = H, P = new Float32Array(SH * AB), own = new Float32Array(shirt.length / 3);
+  for (let i = 0; i < shirt.length; i += 3) {
+    const g = geo(i); if (!g || g.out >= 0) continue;
+    const need = exitAlong(g, shirt[i], shirt[i + 2]), k = band(g.y) * AB + Math.floor(g.ab) % AB;
+    own[i / 3] = need; P[k] = Math.max(P[k], need);
+  }
+  // 2) carried up the hanging cloth (fading 8 % per cm: the cloth above a pushed hem bends out with it), widened to the
+  //    neighbours' largest (+-4 cm, +-20 deg), then smoothed (twice over +-2 cm, +-10 deg) so the cloth round a pushed
+  //    point moves with it (no ridges). The widening is wider than the smoothing, so a cell's push never drops below
+  //    its own need: the points there move by the same smooth amount and keep their order (a fold's layers)
+  for (let a = 0; a < AB; a++) for (let h = 1; h < SH; h++) { const k = h * AB + a; P[k] = Math.max(P[k], 0.92 * P[k - AB]); }
+  for (let pass = 0; pass < 3; pass++) {
+    const nx = new Float32Array(P.length), w = pass === 0 ? 4 : 2;
+    for (let h = 0; h < SH; h++) for (let a = 0; a < AB; a++) {
+      let m = 0, t = 0, c = 0;
+      for (let dh = -w; dh <= w; dh++) for (let da = -w; da <= w; da++) {
+        const hh = h + dh; if (hh < 0 || hh >= SH) continue; const v = P[hh * AB + (a + da + AB) % AB];
+        m = Math.max(m, v); t += v; c++;
+      }
+      nx[h * AB + a] = pass === 0 ? m : t / c;
+    }
+    P.set(nx);
+  }
+  // 3) apply: the cloth below the crotch moves out as one sheet (as pushOutside), a point inside a leg at least to
+  //    just over it (at most capM). The cloth between the legs only moves with the sheet next to it (it is never
+  //    pushed by a leg itself). Above the crotch the top row's push fades out over fadeM, so the cloth bends onto the
+  //    push smoothly (cut off at the crotch, everything below it stood out as a cuff round the hem: men's XXL)
+  const fadeM = 0.08, pRow = (h: number, ab: number) => {
+    const a0 = Math.floor(ab) % AB, a1 = (a0 + 1) % AB, u = ab - Math.floor(ab);
+    return P[h * AB + a0] * (1 - u) + P[h * AB + a1] * u;
+  };
+  let moved = 0;
+  for (let i = 0; i < shirt.length; i += 3) {
+    const y = shirt[i + 1];
+    let t = 0, ux = 0, uz = 0;
+    if (y >= crotch) {
+      if (y >= crotch + fadeM) continue;
+      const ox = shirt[i] - cx, oz = shirt[i + 2] - cz, ro = Math.hypot(ox, oz);
+      if (ro < 1e-6) continue;
+      const f = 1 - (y - crotch) / fadeM;
+      ux = ox / ro; uz = oz / ro; t = pRow(SH - 1, angOf(ox, oz) * (AB / A)) * f * f * (3 - 2 * f);
+    } else {
+      const g = geo(i); if (!g) continue;
+      const hf = Math.max(0, Math.min(SH - 1, (g.y - yb) / 0.01 - 0.5)), h0 = Math.floor(hf), h1 = Math.min(SH - 1, h0 + 1), v = hf - h0;
+      const push = pRow(h0, g.ab) * (1 - v) + pRow(h1, g.ab) * v;
+      ux = g.ux; uz = g.uz; t = g.out < 0 ? Math.max(push, own[i / 3]) : push;
+    }
+    if (t > 1e-5) { shirt[i] += ux * t; shirt[i + 2] += uz * t; moved++; }
+  }
+  return moved;
+}
+
 // Denim still outside the shirt where the shirt covers it (a loose waistband flap standing out, or what pushOutside
 // left) is pressed in under the shirt, as the shirt's own weight would: the shirt is always the outer layer.
 // shirts: every shirt part (positions, already pushed out); jeans: changed in place.

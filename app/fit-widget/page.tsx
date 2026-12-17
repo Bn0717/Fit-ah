@@ -14,7 +14,7 @@
 //    no code change (16 Nov 2026, women's bodies).
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { jeansState, type PantsData } from '../fit-lab/jeansFit';
-import { bustFromBra, lengthWords, pushOutside, suggestTop, type GridMeta } from '../fit-lab/engine';
+import { bustFromBra, lengthWords, pushOutside, pushOutsideLegs, suggestTop, type GridMeta } from '../fit-lab/engine';
 import WomenInputs, { bustOf, rangesOf, readIn, saveIn, waistHipOf, type WomenIn } from './WomenInputs';
 import { browColour, hairAttributes, hairMaterial, hairShade, headFrame, lashColour, pushHairOut, readLook, readPart, relaxHands, saveLook, type LookChoice, type LookIndex, type PackPart } from './look';
 
@@ -451,7 +451,8 @@ function View({ garment, top, bodyKey, centre, bodyDir, heightM, look }: { garme
         // under the hem (layerShirtOverPants' pressUnder, made for real jeans) sank them into the body and bare hip
         // skin showed below the hem (men's crew S/M/L, 14 Dec 2026)
         const legs = top ? partOf(bodyL, bodyD.P, 'Pants') : null;
-        if (legs) pushOutside(D.P, legs);
+        // and a long hem (mid-thigh) over the thighs below the crotch, which the hip-only push missed (16 Dec 2026)
+        if (legs) { pushOutside(D.P, legs); pushOutsideLegs(D.P, legs); }
         return shapeOf(pantsL, D, () => false);
       });
       // the look's brows / lashes / eyes replace the body's own: those wait (hidden, no texture) for the look
