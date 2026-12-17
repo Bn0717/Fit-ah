@@ -287,7 +287,7 @@ async function packGroup(s: Stage, id: string, fr: { o: number[]; s: number[] },
       mat.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', 'diffuseColor.a *= texture2D( map, vMapUv ).a;'); };
       mat.customProgramCacheKey = () => 'fitah-lash';
     }
-    if (p.name === 'eyes' && mat instanceof THREE.MeshStandardMaterial) {
+    if (p.name === 'eyes' && t && mat instanceof THREE.MeshStandardMaterial) {
       // round 6: brighter whites (a glow from their own texture was tried: it lit the brown irises red)
       // and the texture's red-brown irises (they read as red on a phone) turned to a warm brown
       mat.color.setRGB(0.88, 0.85, 0.81);
@@ -370,6 +370,7 @@ function View({ garment, top, bodyKey, centre, bodyDir, heightM, look }: { garme
   const ref = useRef<HTMLDivElement>(null); const [err, setErr] = useState('');
   const stage = useRef<Promise<Stage | null> | null>(null);
   const lookRef = useRef<LookProp | null>(null);
+  const backRef = useRef(false);   // the back is shown (turn-around)
   useEffect(() => { lookRef.current = look ?? null; });
   // the renderer: made once per view; drawn only when something changes (a drag, a resize, a new picture), not every frame
   useEffect(() => {
@@ -485,7 +486,7 @@ function View({ garment, top, bodyKey, centre, bodyDir, heightM, look }: { garme
       const faceOwn = bodyG.children.filter(o => own(parts[o.userData.part])); for (const o of faceOwn) o.visible = false;
       s.ctx = { bodyP: bodyD.P, bodyIdx: arraysOf(bodyL)[0].idx, garmentP: gD.P, skin: (skin?.material as import('three').MeshStandardMaterial) ?? null,
         faceOwn, ownTex: n => loadTex(THREE, `${bodyL.dir}/${n}`), look: null, seq: 0 };
-      s.cam.position.set(0, ty, dist); s.ctl.target.set(0, ty, 0); s.ctl.update(); s.render();
+      s.cam.position.set(0, ty, backRef.current ? -dist : dist); s.ctl.target.set(0, ty, 0); s.ctl.update(); s.render();   // keeps a turn-around asked before the picture came
       await applyLook(s, L, () => !dead);
     })().catch(e => { if (!dead) setErr(String(e)); });
     return () => { dead = true; bodyF.drop(); garmentF.drop(); };
@@ -500,13 +501,14 @@ function View({ garment, top, bodyKey, centre, bodyDir, heightM, look }: { garme
   }, [lookOn, hair, skinId]);
   // turn the model half way round (front <-> back), for shoppers who do not find drag-to-turn
   const turn = async () => {
+    backRef.current = !backRef.current;
     const s = await stage.current; if (!s) return;
     const o = s.cam.position.clone().sub(s.ctl.target); o.set(-o.x, o.y, -o.z);
     s.cam.position.copy(s.ctl.target).add(o); s.ctl.update(); s.render();
   };
   return <div className="relative">
     <div ref={ref} className="w-full" style={{ aspectRatio: '3 / 4', background: '#f4efe7', borderRadius: 16, overflow: 'hidden' }}>{err && <p className="p-3 text-xs" style={{ color: '#b91c1c' }}>{err}</p>}</div>
-    {!err && <button type="button" onClick={turn} aria-label="Turn the model around" className="absolute bottom-2 right-2 rounded-full px-2.5 py-1 text-xs"
+    {!err && <button type="button" onClick={turn} aria-label={`Turn size ${garment.split('/').pop()} around`} className="absolute bottom-2 right-2 rounded-full px-2.5 py-1 text-xs"
       style={{ background: 'rgba(255,255,255,.85)', boxShadow: '0 1px 3px rgba(0,0,0,.15)' }}>↻ Turn around</button>}
   </div>;
 }
@@ -677,7 +679,7 @@ export default function FitWidget() {
   // no hem width; a straight tee's hem is about as wide as its chest)
   // what this product's simulated bodies cover (the shared meta may list bodies other products have no sims on)
   const subB = meta ? topKeys.map(k => meta.body[k]).filter(Boolean) : [];
-  const G = meta && wIn ? rangesOf(subB.length ? { ...meta, heights: subB.map(b => b.height), chests: subB.map(b => b.chest) } : meta) : null;
+  const G = meta && wIn ? rangesOf(subB.length ? { ...meta, body: Object.fromEntries(topKeys.filter(k => meta.body[k]).map(k => [k, meta.body[k]])), heights: subB.map(b => b.height), chests: subB.map(b => b.chest) } : meta) : null;
   const wh = wIn ? waistHipOf(wi, wBust) : null;
   const dW = wh?.waist != null && pick?.body.waist ? Math.round(wh.waist - pick.body.waist) : 0;
   const dH = wh?.hip != null && pick?.body.hip ? Math.round(wh.hip - pick.body.hip) : 0;
@@ -779,9 +781,9 @@ export default function FitWidget() {
       </div>}
       {isTop && (!women || lookDone) && <div className={`grid ${showAll ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-2'} gap-3`}>
         {topRows.map(({ z, n, ease, label, tier, color, yours, tooSmall, onChart, closer }) => (
-          <section key={z} className={`space-y-1 ${big === z && !showAll ? 'col-span-2 sm:col-span-1' : ''}`}>
+          <section key={z} className={`space-y-1 ${big === z && !showAll && n && !tooSmall ? 'col-span-2 sm:col-span-1' : ''}`}>
             <div className="flex items-baseline gap-2"><span className="font-semibold">{z}</span>{yours && <span className="text-xs rounded-full px-2" style={{ background: '#1c1917', color: '#fff' }}>suggested</span>}
-              {!showAll && n && !tooSmall && <button type="button" onClick={() => setBig(b => b === z ? null : z)} aria-pressed={big === z} className="ml-auto text-xs underline sm:hidden" style={{ opacity: 0.7 }}>{big === z ? 'Smaller' : 'Bigger'}</button>}</div>
+              {!showAll && n && !tooSmall && <button type="button" onClick={() => setBig(b => b === z ? null : z)} aria-label={big === z ? `Show size ${z} smaller` : `Show size ${z} full width`} className="ml-auto text-xs underline sm:hidden" style={{ opacity: 0.7 }}>{big === z ? 'Smaller' : 'Bigger'}</button>}</div>
             {!n || !pick || tooSmall ? <div className="w-full flex items-center justify-center p-3 text-center text-sm" style={{ aspectRatio: '3 / 4', background: '#f4efe7', borderRadius: 16, color: '#b91c1c' }}>{n && tooSmall ? 'Too small to put on' : 'Not ready for this size yet'}</div>
               : <View garment={`${ROOT}/${product}/${z}`} top bodyKey={pick.key} centre={meta!.centre} bodyDir={n.pose === 'apose' ? `${bodyDir}_apose` : bodyDir} heightM={pick.body.height / 100} look={lookProp} />}
             {n && <div className="text-xs space-y-0.5">
@@ -813,7 +815,7 @@ export default function FitWidget() {
           );
         })}
       </div>}
-      {isTop && (info.material || info.sheer) && <p className="text-xs" style={{ opacity: 0.8 }}>Fabric: {[info.material, info.sheer && (/not/i.test(info.sheer) ? 'not see-through' : info.sheer.toLowerCase())].filter(Boolean).join(' · ')}</p>}
+      {isTop && (info.material || info.sheer) && <p className="text-xs" style={{ opacity: 0.8 }}>Fabric: {[info.material, info.sheer && (/\bnot\b/i.test(info.sheer) ? 'not see-through' : info.sheer.toLowerCase())].filter(Boolean).join(' · ')}</p>}
       <p className="text-xs" style={{ opacity: 0.55 }}>A cloth simulation of this garment on a body close to yours, not a photo. Drag to turn.{usedChart ? ' Hem room uses the brand’s chest width.' : ''}</p>
     </main>
   );
