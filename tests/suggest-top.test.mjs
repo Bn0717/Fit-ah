@@ -105,3 +105,31 @@ test('lengthWords: where the hem ends, scaled to the height', async () => {
   assert.equal(lengthWords(65.6, 75.6, 160), 'Long: reaches the top of the thighs');
   assert.equal(lengthWords(95, 70, 150), 'Cropped: ends above the hips');
 });
+
+// 17 Dec 2026 accuracy review
+test('a sim girth far off the chart is not trusted: the chart gives the room', () => {
+  const r = suggestTop([{ chest_cm: 150, stretch_p95: 3, chart_cm: 106 }, { chest_cm: 114, stretch_p95: 3, chart_cm: 114 }], 100);
+  assert.equal(r.rows[0].fromChart, true);
+  assert.equal(r.rows[0].ease, 6);
+});
+test('stretch with plenty of chest room is a note (pulls), not tight; 15 %+ is tight', () => {
+  const r = suggestTop([{ chest_cm: 117, stretch_p95: 12 }, { chest_cm: 117, stretch_p95: 16 }, { chest_cm: 108, stretch_p95: 11 }], 100);
+  assert.equal(r.rows[0].tight, false); assert.equal(r.rows[0].pulls, true);
+  assert.equal(r.rows[1].tight, true);
+  assert.equal(r.rows[2].tight, true);
+});
+test('a few cm under the body on the chart is tight, not too small to put on', () => {
+  const r = suggestTop([{ chest_cm: 140, stretch_p95: 3, chart_cm: 97 }, { chest_cm: 140, stretch_p95: 3, chart_cm: 85 }], 100);
+  assert.equal(r.rows[0].tight, true); assert.equal(r.rows[0].tooSmall, false);
+  assert.equal(r.rows[1].tooSmall, true);
+});
+test("the brand chart reads her own bust (112 is XXL even when drawn on the 106 body)", () => {
+  const UQ8 = [[78, 84], [80, 88], [88, 96], [96, 104], [104, 112], [112, 120], [120, 128], [128, 136]];
+  const rows8 = [92, 100, 108, 116, 124, 132, 140, 148].map(c => ({ chest_cm: c, stretch_p95: 3 }));
+  assert.equal(suggestTop(rows8, 106, 'Regular', UQ8).index, 4);
+  assert.equal(suggestTop(rows8, 106, 'Regular', UQ8, 113).index, 5);
+});
+test('loose on the smallest size is not called "sized up"', () => {
+  const r = suggestTop([{ chest_cm: 110, stretch_p95: 2 }, { chest_cm: 118, stretch_p95: 2 }], 80);
+  assert.equal(r.rows[0].label, 'Loose on you, even the smallest size');
+});

@@ -563,8 +563,9 @@ export function fitTier(easeCm: number, bodyCm: number, droppedShoulder = true) 
   let label = t.name;
   if (easeCm - lo < 1.5 && i > 0) label = `Between ${TIERS[i - 1].name} and ${t.name}`;
   else if (hi - easeCm < 1.5 && i < TIERS.length - 1) label = `Between ${t.name} and ${TIERS[i + 1].name}`;
-  if (!droppedShoulder && pct >= 0.25) label = 'Regular, sized up (loose)';
-  return { tier: t.name, label, color: t.color, pct };
+  const sizedUp = !droppedShoulder && pct >= 0.25;
+  if (sizedUp) label = 'Regular, sized up (loose)';
+  return { tier: t.name, label, color: t.color, pct, sizedUp };
 }
 
 // Which top size to suggest on one body (shop widget, 18 Nov 2026): rows = the sizes in order with the shirt's simulated
@@ -609,9 +610,11 @@ export function suggestTop(rows: ({ chest_cm: number; stretch_p95: number; chart
     const ease = (fromChart ? n.chart_cm! : n.chest_cm) - bodyChest, t = fitTier(ease, bodyChest, intended === 'Oversized');
     const tight = ease < 0 || n.stretch_p95 >= 15 || (n.stretch_p95 >= 10 && ease < PULL_ROOM_CM);
     const pulls = !tight && n.stretch_p95 >= 10;
-    const tooSmall = n.stretch_p95 > KNIT_STRETCH_MAX || ease < -2;
+    // too small to put on: the sim says the knit would stretch past what it can; or, when only the chart is trusted, the
+    // chart girth is more than 10 % under the body (a few cm under is tight, not impossible: knit stretches)
+    const tooSmall = n.stretch_p95 > KNIT_STRETCH_MAX || (fromChart && ease < -0.1 * bodyChest);
     let label = tooSmall ? 'Too small to put on: try a bigger size' : tight ? 'Tight: the fabric is stretched' : t.label;
-    if (!tooSmall && !tight && k === first && label === 'Regular, sized up (loose)') label = 'Loose on you, even the smallest size';
+    if (!tooSmall && !tight && k === first && t.sizedUp) label = 'Loose on you, even the smallest size';
     return { ease, tier: t.tier, label, color: tight || tooSmall ? '#b91c1c' : t.color, tight: tight || tooSmall, tooSmall, pulls, fromChart };
   });
   const want = Math.max(1, TIERS.findIndex(t => t.name === intended));
