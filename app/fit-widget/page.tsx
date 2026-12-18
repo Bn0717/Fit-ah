@@ -389,13 +389,16 @@ function setContent(s: Stage, g: import('three').Group | null) {
 // garment: the size's widget folder; top = a shirt (framed chin to hips, the women's plain top hidden under it), else
 // pants (framed chest down, the body's basic leggings hidden under them); heightM = the body's height, for framing;
 // look (women): hair / brows / skin tone on the body, and the picture framed from the hair down to below the hem
-function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, frame }: { garment: string; top: boolean; bodyKey: string; centre: string; bodyDir: string; heightM: number; look?: LookProp | null; frame?: { drop: number; wide: boolean } | null }) {
+function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, frame, onReach }: { garment: string; top: boolean; bodyKey: string; centre: string; bodyDir: string; heightM: number; look?: LookProp | null; frame?: { bot?: number; r?: number; wide: boolean } | null; onReach?: (bot: number, r: number) => void }) {
   const ref = useRef<HTMLDivElement>(null); const [err, setErr] = useState('');
   const stage = useRef<Promise<Stage | null> | null>(null);
   const lookRef = useRef<LookProp | null>(null);
   const backRef = useRef(false);
-  const fb = frame?.drop ?? 0, fw = !!frame?.wide;   // the back is shown (turn-around)
-  useEffect(() => { lookRef.current = look ?? null; });
+  // the page's shared frame (lowest point and widest reach over every shown card, metres, rounded to mm so a re-report
+  // never loops); this card reports its own through onReach (a ref: not a picture dependency)
+  const fb = frame?.bot != null ? Math.round(frame.bot * 1000) / 1000 : null, fr = Math.round((frame?.r ?? 0) * 1000) / 1000, fw = !!frame?.wide;
+  const reachRef = useRef(onReach);
+  useEffect(() => { lookRef.current = look ?? null; reachRef.current = onReach; });
   // the renderer: made once per view; drawn only when something changes (a drag, a resize, a new picture), not every frame
   useEffect(() => {
     let dead = false, raf = 0, s: Stage | null = null, ro: ResizeObserver | null = null;
@@ -489,9 +492,12 @@ function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, frame }: 
         const body = partOf(bodyL, bodyD.P, bodyL.base.parts[0].mesh)!;
         for (let i = 1; i < body.length; i += 3) yTop = Math.max(yTop, body[i]);
         for (let i = 0; i < gD.P.length; i += 3) { yBot = Math.min(yBot, gD.P[i + 1]); rMax = Math.max(rMax, Math.hypot(gD.P[i], gD.P[i + 2])); }
-        // one frame for every card on the page (17 Dec 2026 QA: the zoom changed from size to size): the lowest hem
-        // shown, and arms-out width when any shown size is drawn arms-out
-        yBot -= fb;   // down to the lowest hem among the shown sizes (this card's own lowest point is its reference)
+        // one frame for every card on the page (17 Dec 2026 QA: the zoom changed from size to size; review: a relative
+        // hem drop and per-card width still let the wide plus sizes zoom out): each card reports its own lowest point
+        // and reach, and all use the page's lowest and widest; arms-out width when any shown size is drawn arms-out
+        reachRef.current?.(yBot, rMax);
+        if (fb != null) yBot = Math.min(yBot, fb);
+        rMax = Math.max(rMax, fr);
         if (fw) rMax = Math.max(rMax, 0.27 * heightM);   // about an arms-out sleeve's reach
         yTop += 0.06; yBot -= 0.03;
         const tv = Math.tan((s.cam.fov * Math.PI) / 360);
@@ -519,7 +525,7 @@ function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, frame }: 
       await applyLook(s, L, () => !dead);
     })().catch(e => { if (!dead) setErr(String(e)); });
     return () => { dead = true; bodyF.drop(); garmentF.drop(); };
-  }, [garment, top, bodyKey, centre, bodyDir, heightM, fb, fw]);
+  }, [garment, top, bodyKey, centre, bodyDir, heightM, fb, fr, fw]);
   // a new look on the same picture: only the hair / skin change
   const lookOn = !!look, hair = look?.hair, skinId = look?.skin, hairColor = look?.hairColor;
   useEffect(() => {
@@ -574,6 +580,8 @@ export default function FitWidget() {
   const [cmpPick, setCmpPick] = useState<{ key: string; z: string } | null>(null);
   // phones: one picture full width on request (two side by side are about 165 px wide at 375)
   const [big, setBig] = useState<string | null>(null);
+  // each shown card's own lowest point and reach (metres), keyed product|body|size: the shared frame (View)
+  const [reach, setReach] = useState<Record<string, { bot: number; r: number }>>({});
   const [info, setInfo] = useState<Info | null>(null);
   const [meta, setMeta] = useState<GridMeta | null>(null); const [pants, setPants] = useState<PantsData | null>(null);
   const [off, setOff] = useState(false);
@@ -760,8 +768,10 @@ export default function FitWidget() {
   const shownPoses = topRows.filter(r => r.n && !r.tooSmall).map(r => r.n!.pose === 'apose');
   // one frame for all the shown cards: down to the lowest hem shown (m), arms-out width if any is drawn arms-out
   const shownN = topRows.filter(r => r.n && !r.tooSmall).map(r => r.n!);
-  const hems = shownN.map(n => n.hem_cm ?? n.hem_front_cm).filter((x): x is number => x != null);
-  const topFrame = hems.length ? { bot: Math.min(...hems), wide: shownPoses.includes(true) } : null;   // bot in cm
+  const shownZ = topRows.filter(r => r.n && !r.tooSmall).map(r => r.z);
+  const reached = shownZ.map(z => reach[`${product}|${pick?.key}|${z}`]).filter((x): x is { bot: number; r: number } => !!x);
+  const topFrame = shownN.length ? { bot: reached.length ? Math.min(...reached.map(x => x.bot)) : undefined,
+    r: reached.length ? Math.max(...reached.map(x => x.r)) : undefined, wide: shownPoses.includes(true) } : null;
   const mixedPose = shownPoses.includes(true) && shownPoses.includes(false);
   const mode = belt || !hasDrop ? 'belt' : 'drop', bodyDir = info.body ?? 'body', bustWord = women ? 'Bust' : 'Chest';
   const hr = meta ? [meta.heights[0], meta.heights[meta.heights.length - 1]] : [155, 195];
@@ -829,7 +839,7 @@ export default function FitWidget() {
             <div className="flex items-baseline gap-2"><span className="font-semibold">{z}</span>{yours && <span className="text-xs rounded-full px-2" style={{ background: '#1c1917', color: '#fff' }}>suggested</span>}
               {!showAll && n && !tooSmall && <button type="button" onClick={() => setBig(b => b === z ? null : z)} aria-label={big === z ? `Show size ${z} smaller` : `Show size ${z} full width`} className="ml-auto text-xs underline sm:hidden" style={{ opacity: 0.7 }}>{big === z ? 'Smaller' : 'Bigger'}</button>}</div>
             {!n || !pick || tooSmall ? <div className="w-full flex items-center justify-center p-3 text-center text-sm" style={{ aspectRatio: '3 / 4', background: '#f4efe7', borderRadius: 16, color: '#b91c1c' }}>{n && tooSmall ? 'Too small to put on' : 'Not ready for this size yet'}</div>
-              : <View garment={`${ROOT}/${product}/${z}`} top frame={topFrame && { drop: Math.max(0, ((n.hem_cm ?? n.hem_front_cm ?? 0) - topFrame.bot) / 100), wide: topFrame.wide }} bodyKey={pick.key} centre={meta!.centre} bodyDir={n.pose === 'apose' ? `${bodyDir}_apose` : bodyDir} heightM={pick.body.height / 100} look={lookProp} />}
+              : <View garment={`${ROOT}/${product}/${z}`} top frame={topFrame} onReach={(bot, r) => { const k = `${product}|${pick.key}|${z}`; setReach(m => m[k] && Math.abs(m[k].bot - bot) < 1e-3 && Math.abs(m[k].r - r) < 1e-3 ? m : { ...m, [k]: { bot, r } }); }} bodyKey={pick.key} centre={meta!.centre} bodyDir={n.pose === 'apose' ? `${bodyDir}_apose` : bodyDir} heightM={pick.body.height / 100} look={lookProp} />}
             {n && <div className="text-xs space-y-0.5">
               <div className="font-semibold" style={{ color }}>{label}</div>
               {wIn && yours && !tooSmall && <div style={{ opacity: 0.8 }}>{why(z, ease, tier, onChart, label, closer)}</div>}
