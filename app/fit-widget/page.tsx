@@ -837,6 +837,10 @@ export default function FitWidget() {
               {!(wIn && yours && !tooSmall) && <div>{bustWord}: {ease >= 0 ? `${ease.toFixed(0)} cm of room` : `${(-ease).toFixed(0)} cm too small`}</div>}
               {wIn && shapeLines(z, n).map(t => <div key={t} style={{ color: '#92400e' }}>{t}</div>)}
               <div>Length: {n.hem_front_cm != null && n.crotch_cm != null && pick ? `${lengthWords(n.hem_front_cm, n.crotch_cm, pick.body.height)} (${lenTxt(n.length_cm)})` : lenTxt(n.length_cm)}</div>
+              {/* rides up: ends 6 cm+ shorter than the brand's length because the hem is snug around her (real life: a hem
+                  narrower than the hips or tummy sits above them; 32 of 672 pairs, snug sizes on full figures; 17 Dec 2026) */}
+              {!tooSmall && n.pose !== 'apose' && (() => { const L = tops?.[z]?.chart?.length; return L && L - n.length_cm >= 6
+                ? <div style={{ opacity: 0.8 }}>Rides up about {lenTxt(Math.round(L - n.length_cm))}: the hem is snug around you, so it sits higher than its {lenTxt(L)} length.{z !== info.sizes[info.sizes.length - 1] ? ' A size up hangs straighter.' : ''}</div> : null; })()}
             </div>}
           </section>
         ))}
