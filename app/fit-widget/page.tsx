@@ -682,7 +682,8 @@ export default function FitWidget() {
     if (i < 0 && judged.length && judged.every(x => x.n!.waistEase < 0)) i = judged[judged.length - 1].k;
     if (i < 0) i = all.findIndex(r => r.st && !r.st.hide);
     if (i < 0) return all.slice(0, 2).map(r => ({ ...r, yours: false }));
-    const j = i + 1 < all.length ? i + 1 : i - 1;
+    // beside it: the next size up, unless that one was never judged (no numbers) and i is the largest judged size
+    const j = i + 1 < all.length && (all[i + 1].st?.now || !judged.length || i !== judged[judged.length - 1].k) ? i + 1 : i - 1;
     // no "suggested" on a size that does not fit her (every size too small: the largest is shown, said in a note)
     const ok = !!all[i].st?.now && all[i].st!.now!.tone !== 'red';
     return [{ ...all[i], yours: ok }, ...(j >= 0 ? [{ ...all[j], yours: false }] : [])].sort((a, b) => info.sizes.indexOf(a.z) - info.sizes.indexOf(b.z));
@@ -894,7 +895,7 @@ export default function FitWidget() {
                 <div className="font-semibold" style={{ color: TONE[n.tone] }}>{n.label}</div>
                 <div>Waist: {n.waistEase >= 0 ? `${n.waistEase.toFixed(1)} cm of room`
                   // an elastic band within its stretch is not "too small": it stretches round her
-                  : n.elasticExtension != null && n.tone !== 'red' ? `the elastic stretches ${(-n.waistEase).toFixed(0)} cm to fit`
+                  : n.elasticExtension != null && n.tone !== 'red' ? `the elastic stretches ${(-n.waistEase).toFixed(1)} cm to fit`
                   : `${(-n.waistEase).toFixed(1)} cm too small`}</div>
                 <div>Hem: {n.hem <= 0.5 ? 'rests on the shoes' : `${n.hem.toFixed(0)} cm above the floor`}</div>
                 {n.drop > 1 && <div>Slips {n.drop.toFixed(0)} cm without a belt</div>}
