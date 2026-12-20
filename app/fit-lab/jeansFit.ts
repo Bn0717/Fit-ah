@@ -36,6 +36,7 @@ export interface JeansState {
   now: JeansNow | null;
   reason: string | null;   // why the jeans are not drawn, in plain words
   qualityIssues: string[]; // internal audit reasons, never physical wearability claims
+  herFills?: boolean; // elastic: no picture only because the drawn body is slimmer than her tape waist
   elastic: boolean;        // elastic waist: no belt
 }
 
@@ -80,6 +81,10 @@ export function jeansState(meta: GridMeta, pants: PantsData | null, size: string
   // Elastic assets are held at the natural waist. Below the relaxed band size they
   // would need a separate slipping simulation; pinned geometry cannot establish that fit.
   const looseElastic = elastic && bodyW < 2 * ew! - 4; // existing loose-fit band; held pose cannot model large slip
+  // loose only on the drawn body: her own tape waist fills the band. Still no picture (it would slip on the model), but
+  // she is graded on her waist and told why the picture is missing (20 Dec 2026: waist 108 in a 3XL, relaxed 99, was
+  // told "Loose elastic waist" / "larger than your waist" from the 90 cm model)
+  const herFills = looseElastic && tW !== null && tW >= 2 * ew! - 4;
   const variant: JeansVariant = elastic ? (pants.belt ? 'belt' : 'held') : pants.drop && pants.belt ? (belt ? 'belt' : 'drop') : 'held';
   const J = variant === 'held' ? pants.sizes[size] : pants[variant]?.[size];
   if (!J) return null;
@@ -165,7 +170,7 @@ export function jeansState(meta: GridMeta, pants: PantsData | null, size: string
     else if (overTight) { label = 'Too tight: try a larger size'; tone = 'red'; }
     else if (cantPullOn) { label = 'Simulation unavailable for this size and body'; tone = 'red'; }
     else if (elastic && tooSmall) { label = 'Outside the simulated elastic range: try a larger size'; tone = 'red'; }
-    else if (elastic && noSim) { label = looseElastic ? 'Loose elastic waist: preview unavailable' : 'Not simulated for this body yet'; tone = looseElastic ? 'blue' : 'amber'; }
+    else if (elastic && noSim && !(herFills && simulated)) { label = looseElastic ? 'Loose elastic waist: preview unavailable' : 'Not simulated for this body yet'; tone = looseElastic ? 'blue' : 'amber'; }
     else if (elastic && bw < rel - 4) { label = `Loose: the elastic is ${(rel - bw).toFixed(0)} cm bigger than your waist and may slide down`; tone = 'blue'; }
     else if (elastic) {
       const grade = elasticFit(st, stretch - 1);
@@ -199,8 +204,9 @@ export function jeansState(meta: GridMeta, pants: PantsData | null, size: string
     : overTight ? `Too tight on your body: the fabric would have to stretch more than denim can. Try a larger size.`
     : cantPullOn ? `Simulation unavailable for this size and body. Try another size.`
     : elastic && tooSmall ? `Outside the simulated elastic range. Try a larger size.`
+    : herFills ? 'No picture yet: the model shown is slimmer than you at the waist.'
     : looseElastic ? `The relaxed elastic waist is larger than your waist. A slipping preview is not available.`
     : noSim ? (simulated ? 'Not available for your exact shape yet: we have tried these on bodies with your height, but not yet with your waist / belly. Tap below to see them with a natural waist and belly.' : 'Not available for your body size yet.')
     : null;
-  return { variant, tooSmall, cantPullOn, noSim, hide, lock, now, reason, elastic, qualityIssues };
+  return { variant, tooSmall, cantPullOn, noSim, hide, lock, now, reason, elastic, qualityIssues, herFills: herFills && !cantPullOn && !tooSmall };
 }

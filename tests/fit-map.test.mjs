@@ -218,6 +218,12 @@ test('an elastic band larger than the body cannot use an artificially pinned hel
  const state=jeansState(meta,shorts,'2XL',false,160,92,null,null,0);
  assert.equal(state.hide,true);assert.equal(state.noSim,true);assert.match(state.reason,/slipping preview/);assert.doesNotMatch(state.now.label,/Comfortable|holds them up/);
 });
+test('a tape waist that fills a band loose on the drawn body gets the elastic grade, not "loose" (no picture still)',()=>{
+ const rel=2*shorts.sizes['2XL'].chart.elastic_waist, state=jeansState(meta,shorts,'2XL',false,160,92,null,null,0,{waist:rel+5});
+ assert.equal(state.hide,true);assert.equal(state.noSim,true);
+ assert.doesNotMatch(state.now.label,/Loose/);assert.match(state.now.label,/elastic waist/);assert.equal(state.now.basis,'tape');
+ assert.equal(state.herFills,true);assert.match(state.reason,/slimmer than you/);
+});
 test('tape waist far from the 3D body: slip and hem come from the simulations on bodies with that waist',()=>{
  // 175 cm / chest 92: the 3D body's waist is ~74 cm. A shopper who measures 84 cm is judged on the waist-84 bodies
  const plain=jeansState(meta,meta.jeans,'L',false,175,92,null,null,0);
