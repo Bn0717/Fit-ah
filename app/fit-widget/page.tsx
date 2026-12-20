@@ -798,6 +798,8 @@ export default function FitWidget() {
     : tapeW !== null && tapeW > maxW + 3 ? `Your waist is fuller than the models these were simulated on (up to ${maxW.toFixed(0)} cm): the closest is shown, and sizes are read from your waist.`
     : tapeW === null && cUse > maxC + 3 ? `Your ${bustWord.toLowerCase()} is fuller than the models these were simulated on (up to ${maxC.toFixed(0)} cm). Add your waist for a size read from you.`
     : null;
+  // every size shown is short of room at the waist (the largest are shown): one note says it all
+  const noneFits = !isTop && rows.some(r => r.st?.now) && !rows.some(r => r.yours) && rows.every(r => !r.st?.now || r.st.now.waistEase < 0);
   const hr = meta ? [meta.heights[0], meta.heights[meta.heights.length - 1]] : [155, 195];
   return (
     <main className={`mx-auto ${showAll ? 'max-w-6xl' : 'max-w-2xl'} p-4 space-y-3`} style={{ color: '#1c1917' }}>
@@ -821,8 +823,8 @@ export default function FitWidget() {
           : <span style={{ color: '#b91c1c' }}>Write it as band + cup, e.g. 75B or 34C</span>)}
       </div>)(bustFromBra(bra))}
       {pick && <p className="text-xs" style={{ opacity: 0.7 }}>Model: {pick.body.height.toFixed(0)} cm, {bustWord.toLowerCase()} {pick.body.chest.toFixed(0)}, hips {(pick.body.hip ?? 0).toFixed(0)}, waist {(pick.body.waist ?? 0).toFixed(0)} cm{pick.byTape ? ' (matched to your tape numbers)' : ''}. {wIn ? ' Picked by your height and bust.' : ' Your numbers stay on this page.'}</p>}
-      {!isTop && rows.some(r => r.st?.now) && !rows.some(r => r.yours) && rows.every(r => !r.st?.now || r.st.now.waistEase < 0) && <p className="rounded-xl px-3 py-2 text-xs" style={{ background: '#fdf6e7', color: '#78350f' }}>None of these sizes is big enough at the waist{tapeW !== null ? ' for you' : ''}. Shown: the largest, {rows.map(r => r.z).join(' and ')}.</p>}
-      {pantsNote && <p className="rounded-xl px-3 py-2 text-xs" style={{ background: '#fdf6e7', color: '#78350f' }}>{pantsNote}</p>}
+      {noneFits && <p className="rounded-xl px-3 py-2 text-xs" style={{ background: '#fdf6e7', color: '#78350f' }}>None of these sizes is big enough at the waist{tapeW !== null ? ' for you' : ''}. Shown: the largest, {rows.map(r => r.z).join(' and ')}.</p>}
+      {pantsNote && !noneFits && <p className="rounded-xl px-3 py-2 text-xs" style={{ background: '#fdf6e7', color: '#78350f' }}>{pantsNote}</p>}
       {wIn && notes.length > 0 && <div className="space-y-1 rounded-xl px-3 py-2 text-xs" style={{ background: '#fdf6e7', color: '#78350f' }}>{notes.map(t => <p key={t}>{t}</p>)}</div>}
       {lookProp && <div className="text-xs">
         <button type="button" onClick={() => setLookOpen(o => !o)} aria-expanded={lookOpen} aria-controls="look-picker"
