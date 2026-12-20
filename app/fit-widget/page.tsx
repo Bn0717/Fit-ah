@@ -736,16 +736,17 @@ export default function FitWidget() {
   // no hem width; a straight tee's hem is about as wide as its chest)
   // what this product's simulated bodies cover (the shared meta may list bodies other products have no sims on)
   const subB = meta ? topKeys.map(k => meta.body[k]).filter(Boolean) : [];
-  const G = meta && wIn ? rangesOf(subB.length ? { ...meta, body: Object.fromEntries(topKeys.filter(k => meta.body[k]).map(k => [k, meta.body[k]])), heights: subB.map(b => b.height), chests: subB.map(b => b.chest) } : meta) : null;
+  const G = meta && isTop ? rangesOf(subB.length ? { ...meta, body: Object.fromEntries(topKeys.filter(k => meta.body[k]).map(k => [k, meta.body[k]])), heights: subB.map(b => b.height), chests: subB.map(b => b.chest) } : meta) : null;
   const wh = wIn ? waistHipOf(wi, wBust) : null;
   const dW = wh?.waist != null && pick?.body.waist ? Math.round(wh.waist - pick.body.waist) : 0;
   const dH = wh?.hip != null && pick?.body.hip ? Math.round(wh.hip - pick.body.hip) : 0;
   const notes: string[] = [];
   // outside the simulated bodies: the nearest one is shown, said kindly and short (one line each)
   const out = (x: number | null | undefined, r: [number, number] | undefined) => (x == null || !r ? 0 : x > r[1] ? 1 : x < r[0] ? -1 : 0);
-  const oH = out(wIn ? wi.h : null, G?.h), oB = out(wIn ? wBust : null, G?.b);
+  // men's tops too (20 Dec 2026: 195 cm / chest 140 was drawn on the 190 / 132 model with no word said)
+  const oH = out(wIn ? wi.h : isTop ? hUse : null, G?.h), oB = out(wIn ? wBust : isTop ? cUse : null, G?.b), bw_ = women ? 'Bust' : 'Chest';
   if (pick && oH) notes.push(`Shown on our closest model (${pick.body.height.toFixed(0)} cm). On you the tee will sit a little ${oH > 0 ? 'shorter' : 'longer'}.`);
-  if (pick && oB) notes.push(`Bust ${oB > 0 ? 'fuller' : 'slimmer'} than our bodies so far: shown on the closest (${pick.body.chest.toFixed(0)}). Sizes are read from your bust; it will be ${oB > 0 ? 'closer' : 'roomier'} than drawn.`);
+  if (pick && oB) notes.push(`${bw_} ${oB > 0 ? 'fuller' : 'slimmer'} than our bodies so far: shown on the closest (${pick.body.chest.toFixed(0)}). Sizes are read from your ${bw_.toLowerCase()}; it will be ${oB > 0 ? 'closer' : 'roomier'} than drawn.`);
   // waist / hips, per size under each picture: the grid's waist and hips follow its bust, so her own are said in words.
   // Hem room = the brand's chest width x 2 - her hips (the brand gives no hem width; a straight tee's hem is about as wide)
   const usedChart = wh?.hip != null && Math.abs(dH) > 3 && topRows.some(r => !!tops?.[r.z]?.chart?.chest);
@@ -825,7 +826,7 @@ export default function FitWidget() {
       {pick && <p className="text-xs" style={{ opacity: 0.7 }}>Model: {pick.body.height.toFixed(0)} cm, {bustWord.toLowerCase()} {pick.body.chest.toFixed(0)}, hips {(pick.body.hip ?? 0).toFixed(0)}, waist {(pick.body.waist ?? 0).toFixed(0)} cm{pick.byTape ? ' (matched to your tape numbers)' : ''}. {wIn ? ' Picked by your height and bust.' : ' Your numbers stay on this page.'}</p>}
       {noneFits && <p className="rounded-xl px-3 py-2 text-xs" style={{ background: '#fdf6e7', color: '#78350f' }}>None of these sizes is big enough at the waist{tapeW !== null ? ' for you' : ''}. Shown: the largest, {rows.map(r => r.z).join(' and ')}.</p>}
       {pantsNote && !noneFits && <p className="rounded-xl px-3 py-2 text-xs" style={{ background: '#fdf6e7', color: '#78350f' }}>{pantsNote}</p>}
-      {wIn && notes.length > 0 && <div className="space-y-1 rounded-xl px-3 py-2 text-xs" style={{ background: '#fdf6e7', color: '#78350f' }}>{notes.map(t => <p key={t}>{t}</p>)}</div>}
+      {isTop && notes.length > 0 && <div className="space-y-1 rounded-xl px-3 py-2 text-xs" style={{ background: '#fdf6e7', color: '#78350f' }}>{notes.map(t => <p key={t}>{t}</p>)}</div>}
       {lookProp && <div className="text-xs">
         <button type="button" onClick={() => setLookOpen(o => !o)} aria-expanded={lookOpen} aria-controls="look-picker"
           className="rounded-full border px-3 py-1" style={{ background: lookOpen ? '#1c1917' : '#fff', color: lookOpen ? '#fff' : '#1c1917' }}>Edit look</button>
