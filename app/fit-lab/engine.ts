@@ -568,7 +568,7 @@ export function fitTier(easeCm: number, bodyCm: number, droppedShoulder = true) 
   if (easeCm - lo < 1.5 && i > 0) label = `Between ${say(TIERS[i - 1].name)} and ${say(t.name)}`;
   else if (hi - easeCm < 1.5 && i < TIERS.length - 1) label = `Between ${say(t.name)} and ${say(TIERS[i + 1].name)}`;
   const sizedUp = !droppedShoulder && pct >= 0.25;
-  if (sizedUp) label = 'Regular, sized up (loose)';
+  if (sizedUp) label = 'Very loose: a regular tee sized up';   // reads looser than "Relaxed" beside it (19 Dec review)
   return { tier: t.name, label, color: t.color, pct, sizedUp };
 }
 

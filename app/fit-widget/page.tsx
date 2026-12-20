@@ -698,7 +698,7 @@ export default function FitWidget() {
       return r ? { z, n: nums[k], ease: r.ease, label: (r.pulls ? `${r.label}; may feel close at the shoulders or sleeves` : r.label)
         // the picture far off the brand's measurements (an arms-out sim, a failed drape): the words follow the brand, and
         // say the picture does not (17 Dec 2026 review: "6 cm too small" beside a shirt drawn 36 cm roomy)
-        + (r.fromChart && !r.tooSmall && nums[k] ? (nums[k]!.chest_cm > nums[k]!.chart_cm! ? '. The picture looks roomier than this size is' : '. The picture looks tighter than this size is') : ''), tier: r.tier, color: r.color, tight: r.tight, tooSmall: r.tooSmall, onChart: !!ranges?.[k] && her >= ranges[k]![0] && her <= ranges[k]![1], closer: null as { z: string; ease: number; label: string } | null }
+        + (r.fromChart && !r.tooSmall && nums[k] ? (nums[k]!.chest_cm > nums[k]!.chart_cm! ? '. It fits snugger than the picture shows' : '. It fits looser than the picture shows') : ''), tier: r.tier, color: r.color, tight: r.tight, tooSmall: r.tooSmall, onChart: !!ranges?.[k] && her >= ranges[k]![0] && her <= ranges[k]![1], closer: null as { z: string; ease: number; label: string } | null }
         : { z, n: null, ease: 0, label: '', tier: '', color: '', tight: false, tooSmall: false, onChart: false, closer: null };
     });
     const i = sg.index;
