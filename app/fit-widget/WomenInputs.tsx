@@ -19,7 +19,16 @@ export const DEFAULT_IN: WomenIn = { h: 160, unit: 'cm', mode: 'bra', sys: 'EU',
 export function readIn(): WomenIn {
   try {
     const j = JSON.parse(localStorage.getItem(KEY) ?? 'null');
-    if (j && typeof j === 'object' && typeof j.h === 'number') return { ...DEFAULT_IN, ...j };
+    if (j && typeof j === 'object' && typeof j.h === 'number') {
+      const v: WomenIn = { ...DEFAULT_IN, ...j };
+      // an old or damaged save must not make the summary line ("bust 124 cm") disagree with what picks the body
+      // (bustOf reads anything but 'cm' as a bra size): fall back field by field
+      if (v.mode !== 'cm' && v.mode !== 'bra') v.mode = 'bra';
+      if (v.unit !== 'cm' && v.unit !== 'ft') v.unit = 'cm';
+      if (typeof v.bust !== 'number' || !isFinite(v.bust)) v.bust = DEFAULT_IN.bust;
+      if (typeof v.band !== 'number' || !isFinite(v.band)) v.band = DEFAULT_IN.band;
+      return v;
+    }
   } catch { /* no storage */ }
   return DEFAULT_IN;
 }
