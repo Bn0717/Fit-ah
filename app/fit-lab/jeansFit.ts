@@ -62,6 +62,9 @@ export function wornBody(meta: GridMeta, pants: PantsData | null, size: string |
   return { waist: null, belly: 0, lock: true, snap: false };
 }
 
+/** body waist (cm) from which elastic pants may sit with the inseam tops up to 9 cm above the perineum */
+const FULL_FRONT_WAIST = 98;
+
 export function jeansState(meta: GridMeta, pants: PantsData | null, size: string | null, belt: boolean,
   height: number, chest: number, shoulder: number | null, waist: number | null, belly: number, tape: TapeMeasures = {}): JeansState | null {
   if (!pants || !size || !pants.sizes[size]) return null;
@@ -110,7 +113,10 @@ export function jeansState(meta: GridMeta, pants: PantsData | null, size: string
     if (!elastic && (jw[key] ?? 0) >= STRETCH_SHARE && (sample.stretch_p95 ?? 0) > RIGID_STRETCH_LIMIT) report('over-stretched fabric');
     if (![sample.waistband_height_cm, sample.hem_lowest_cm, sample.crotch_drop_cm].every(Number.isFinite)) report('invalid measurements');
     if (J.chart.length >= 80) {
-      if (sample.crotch_drop_cm < -5) report('crotch above body');
+      // elastic pants on a full front: the rise wraps the belly and the inseam tops sit 5-8 cm above the perineum
+      // with no cloth inside the body (all 48 plus sweat sims checked, 20 Dec 2026). Real faults read -17 to -24.
+      // Rigid jeans keep -5: not checked on full bodies
+      if (sample.crotch_drop_cm < (elastic && body.waist >= FULL_FRONT_WAIST ? -9 : -5)) report('crotch above body');
       if (sample.hem_lowest_cm > J.chart.rise) report('legs did not dress');
     }
     // a rigid waistband can only slide down past body parts smaller than it: below the waist it must be bigger than

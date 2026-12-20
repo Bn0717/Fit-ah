@@ -234,3 +234,18 @@ test('tape waist far from the 3D body: slip and hem come from the simulations on
  // a tape waist close to the body's changes nothing
  assert.ok(!jeansState(meta,meta.jeans,'L',false,175,92,null,null,0,{waist:plain.now.bodyWaist+1}).now.waistMatched);
 });
+test('crotch-above-body allows the higher inseam of elastic pants on a full front, still catches real faults',()=>{
+  const J=structuredClone(meta.jeans);
+  for(const s of Object.values(J.belt.XL.bodies)){s.put_on_failed=false;s.seam_gap_mean_cm=0;s.stretch_p95=4;s.hem_lowest_cm=Math.min(15,s.hem_lowest_cm);s.crotch_drop_cm=-7;}
+  for(const c of [124,132])J.belt.XL.bodies[`h175_c${c}`]={...J.belt.XL.bodies.h175_c116};
+  const M=structuredClone(meta);for(const c of [116,124,132])M.body[`h175_c${c}`].waist=Math.max(100,M.body[`h175_c${c}`].waist);
+  const E=structuredClone(J);E.sizes.XL.chart.elastic_waist=50;   // elastic version: relaxed 100 cm
+  const has=(P,chest)=>jeansState(M,P,'XL',true,175,chest,48,null,0).qualityIssues.some(q=>q.endsWith('crotch above body'));
+  assert.equal(has(E,92),true,'slim body (waist 74): -7 cm is a fault');
+  assert.equal(has(E,124),false,'full body (waist 112), elastic: -7 cm is the rise wrapping the belly');
+  assert.equal(has(J,124),true,'rigid jeans keep the -5 cm limit on any body');
+  const set=v=>{for(const s of Object.values(E.belt.XL.bodies))s.crotch_drop_cm=v;};
+  set(-8.9);assert.equal(has(E,124),false,'just inside the full-front limit');
+  set(-9.1);assert.equal(has(E,124),true,'just past the full-front limit');
+  set(-20);assert.equal(has(E,124),true,'-20 cm stays a fault on any body');
+});
