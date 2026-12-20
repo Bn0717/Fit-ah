@@ -15,7 +15,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { jeansState, type PantsData } from '../fit-lab/jeansFit';
 import { bustFromBra, lengthWords, pushOutside, pushOutsideLegs, suggestTop, type GridMeta } from '../fit-lab/engine';
-import WomenInputs, { bustOf, rangesOf, readIn, saveIn, waistHipOf, type WomenIn } from './WomenInputs';
+import WomenInputs, { INPUT, bustOf, rangesOf, readIn, saveIn, waistHipOf, type WomenIn } from './WomenInputs';
 import { browColour, HAIR_COLOURS, hairAttributes, hairMaterial, hairShade, headFrame, lashColour, pushHairOut, readLook, readPart, relaxHands, saveLook, scalpColour, setHairShade, type LookChoice, type LookIndex, type PackPart } from './look';
 
 const ROOT = '/models/fitlab/widget';
@@ -744,7 +744,10 @@ export default function FitWidget() {
   // outside the simulated bodies: the nearest one is shown, said kindly and short (one line each)
   const out = (x: number | null | undefined, r: [number, number] | undefined) => (x == null || !r ? 0 : x > r[1] ? 1 : x < r[0] ? -1 : 0);
   // men's tops too (20 Dec 2026: 195 cm / chest 140 was drawn on the 190 / 132 model with no word said)
-  const oH = out(wIn ? wi.h : isTop ? hUse : null, G?.h), oB = out(wIn ? wBust : isTop ? cUse : null, G?.b), bw_ = women ? 'Bust' : 'Chest';
+  // (men's boxes hold the raw typed number: "1" of "195" or an empty box is not a height, so only values a shopper could
+  // mean are judged, as the women's boxes commit only those)
+  const real = (x: number, r: [number, number]) => (x >= r[0] && x <= r[1] ? x : null);
+  const oH = out(wIn ? wi.h : isTop ? real(hUse, INPUT.h) : null, G?.h), oB = out(wIn ? wBust : isTop && cUse != null ? real(cUse, INPUT.b) : null, G?.b), bw_ = women ? 'Bust' : 'Chest';
   if (pick && oH) notes.push(`Shown on our closest model (${pick.body.height.toFixed(0)} cm). On you the tee will sit a little ${oH > 0 ? 'shorter' : 'longer'}.`);
   if (pick && oB) notes.push(`${bw_} ${oB > 0 ? 'fuller' : 'slimmer'} than our bodies so far: shown on the closest (${pick.body.chest.toFixed(0)}). Sizes are read from your ${bw_.toLowerCase()}; it will be ${oB > 0 ? 'closer' : 'roomier'} than drawn.`);
   // waist / hips, per size under each picture: the grid's waist and hips follow its bust, so her own are said in words.
