@@ -647,10 +647,12 @@ export default function FitWidget() {
   // height + chest (bust)
   // a top's bodies: every body simulated in ANY size (the plus-size rows are simulated in the large sizes only)
   const topKeys = useMemo(() => tops && info ? [...new Set(info.sizes.flatMap(z => Object.keys(tops[z]?.bodies ?? {})))] : [], [tops, info]);
+  // pants too: the plus-size bodies are simulated in the sizes that can reach their waist only (stage 7, 20 Dec 2026)
+  const pantsKeys = useMemo(() => pants && info ? [...new Set(info.sizes.flatMap(z => Object.keys(pants.sizes[z]?.bodies ?? {})))] : [], [pants, info]);
   const pick = useMemo(() => {
     if (!meta || !info || !(isTop ? tops : pants)) return null;
     // a top fits at the chest: the tape waist / hips are not used for it
-    const keys = isTop ? topKeys : Object.keys(pants!.sizes[info.sizes[0]].bodies);
+    const keys = isTop ? topKeys : pantsKeys;
     const w = !isTop && +waistUse > 0 ? +waistUse : null, hp = !isTop && +hipUse > 0 ? +hipUse : null;
     let best: { k: string; d: number } | null = null;
     for (const k of keys) {
@@ -660,7 +662,7 @@ export default function FitWidget() {
       if (!best || d < best.d) best = { k, d };
     }
     return best && { key: best.k, body: meta.body[best.k], byTape: w !== null || hp !== null };
-  }, [meta, pants, tops, isTop, hUse, cUse, waistUse, hipUse, info, topKeys]);
+  }, [meta, pants, tops, isTop, hUse, cUse, waistUse, hipUse, info, topKeys, pantsKeys]);
 
   const rows = useMemo(() => {
     if (!meta || !pants || !pick || !info) return [];
@@ -795,7 +797,7 @@ export default function FitWidget() {
   const mode = belt || !hasDrop ? 'belt' : 'drop', bodyDir = info.body ?? 'body', bustWord = women ? 'Bust' : 'Chest';
   // pants: her numbers past the bodies these pants were simulated on (the shared body list also holds plus-size
   // bodies that only the tops have sims on): the closest is drawn, said plainly, with what makes the size hers
-  const pB = !isTop && pants && meta ? Object.keys(pants.sizes[info.sizes[0]]?.bodies ?? {}).map(k => meta.body[k]).filter(Boolean) : [];
+  const pB = !isTop && pants && meta ? pantsKeys.map(k => meta.body[k]).filter(Boolean) : [];
   const maxW = pB.length ? Math.max(...pB.map(b => b.waist ?? 0)) : 0, maxC = pB.length ? Math.max(...pB.map(b => b.chest)) : 0;
   const tapeW = +waistUse > 0 ? +waistUse : null;
   const pantsNote = !pB.length ? null
