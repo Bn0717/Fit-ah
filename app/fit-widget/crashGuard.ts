@@ -5,7 +5,7 @@
 // (crashedBefore) so it does not crash again, and the last actions are kept for the founder's phone test (?debug=1).
 // Known gap: a tab duplicated by the browser copies sessionStorage, so it may be read as a crash once (lighter drawing
 // for that tab only).
-const ALIVE = 'fitah.widget.alive', LAST = 'fitah.widget.lastCrash';
+const ALIVE = 'fitah.widget.alive', LAST = 'fitah.widget.lastCrash', LITE = 'fitah.widget.lite';
 const trail: string[] = [];
 let read = false, crashed = false;
 
@@ -15,8 +15,11 @@ function init() {
   if (read || typeof window === 'undefined') return;
   read = true;
   const prev = safe(() => sessionStorage.getItem(ALIVE), null);
-  crashed = prev !== null;
-  if (crashed) safe(() => localStorage.setItem(LAST, JSON.stringify({ at: new Date().toISOString(), trail: JSON.parse(prev!) })), undefined);
+  // a reload asked by a "paused" card counts too: that load draws lighter as well
+  const lite = safe(() => sessionStorage.getItem(LITE), null) !== null; safe(() => sessionStorage.removeItem(LITE), undefined);
+  crashed = prev !== null || lite;
+  if (crashed) safe(() => localStorage.setItem(LAST, JSON.stringify({ at: new Date().toISOString(),
+    trail: prev !== null ? safe(() => JSON.parse(prev), []) : ['reload asked by a paused card'] })), undefined);
 }
 
 /** true when the previous load in this tab was closed while the widget was on screen (an out-of-memory kill) */
@@ -35,6 +38,13 @@ export function startGuard(): () => void {
   return () => { clearInterval(id); removeEventListener('pagehide', clear); removeEventListener('pageshow', vis); document.removeEventListener('visibilitychange', vis); clear(); };
 }
 
+/** reload this page drawing lighter (the phone took the 3D drawing away: do not go back to the same load) */
+export function reloadLighter() {
+  safe(() => sessionStorage.setItem(LITE, '1'), undefined); note('reload asked (paused card)');
+  dispatchEvent(new Event('fitah-before-reload'));   // the page saves what the shopper typed
+  location.reload();
+}
+
 /** one line in the action trail (kept: the last 30) */
 export function note(s: string) {
   trail.push(`${(performance.now() / 1000).toFixed(1)}s ${s}`); if (trail.length > 60) trail.splice(0, 30);
@@ -42,5 +52,6 @@ export function note(s: string) {
 
 /** the last recorded crash on this device, for the debug panel */
 export function lastCrash(): { at: string; trail: string[] } | null {
-  return safe(() => JSON.parse(localStorage.getItem(LAST) ?? 'null'), null);
+  const v = safe(() => JSON.parse(localStorage.getItem(LAST) ?? 'null'), null);
+  return v && typeof v.at === 'string' ? { at: v.at, trail: Array.isArray(v.trail) ? v.trail.map(String) : [] } : null;
 }

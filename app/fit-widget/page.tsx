@@ -15,7 +15,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { jeansState, type PantsData } from '../fit-lab/jeansFit';
 import { bustFromBra, lengthWords, pushOutside, pushOutsideLegs, suggestTop, type GridMeta } from '../fit-lab/engine';
-import { crashedBefore, lastCrash, note, startGuard } from './crashGuard';
+import { crashedBefore, lastCrash, note, reloadLighter, startGuard } from './crashGuard';
 import WomenInputs, { INPUT, bustOf, rangesOf, readIn, saveIn, waistHipOf, type WomenIn } from './WomenInputs';
 import { browColour, HAIR_COLOURS, hairAttributes, hairMaterial, hairShade, headFrame, lashColour, pushHairOut, readLook, readPart, relaxHands, saveLook, scalpColour, setHairShade, type LookChoice, type LookIndex, type PackPart } from './look';
 
@@ -90,8 +90,8 @@ const bytesKey = (b: ArrayBuffer) => {
 // own loaders avoid it there too: those decode through an <img>
 const OLD_SAFARI = (() => {
   if (typeof navigator === 'undefined') return false;
-  const m = /Version\/(\d+)[\d.]* (Mobile\/\S+ )?Safari/.exec(navigator.userAgent);
-  return !!m && +m[1] < 17;
+  const ua = navigator.userAgent, m = /Version\/(\d+)[\d.]* (Mobile\/\S+ )?Safari/.exec(ua), ios = /(?:iPhone|iPad|CPU) OS (\d+)_/.exec(ua);
+  return (!!m && +m[1] < 17) || (!!ios && +ios[1] < 17);   // iOS: every browser is Safari's engine (Chrome / in-app have no Version/)
 })();
 async function decodeImage(b: ArrayBuffer): Promise<ImageBitmap | HTMLImageElement> {
   const blob = new Blob([b]);
@@ -100,13 +100,15 @@ async function decodeImage(b: ArrayBuffer): Promise<ImageBitmap | HTMLImageEleme
   try { img.src = u; await img.decode(); return img; } finally { URL.revokeObjectURL(u); }
 }
 // one colour all over (the plain Uniqlo tees: a 768x1024 grey picture, ~4 MB of GPU each): [r, g, b] 0-1 sRGB, drawn
-// as the material's colour instead (the picture is then never uploaded); null = a real picture. Read on a 64x64 copy:
-// a print or logo still shows as a spread of colours
+// as the material's colour instead (the picture is then never uploaded); null = a real picture. Read on a 256x256
+// copy drawn with high-quality smoothing (every source pixel counts, so a small logo or a thin stripe still shows as a
+// spread of colours)
 function flatColour(im: ImageBitmap | HTMLImageElement): number[] | null {
   try {
-    const c = document.createElement('canvas'); c.width = c.height = 64;
-    const x = c.getContext('2d', { willReadFrequently: true })!; x.drawImage(im, 0, 0, 64, 64);
-    const d = x.getImageData(0, 0, 64, 64).data, lo = [255, 255, 255], hi = [0, 0, 0], sum = [0, 0, 0];
+    const N = 256, c = document.createElement('canvas'); c.width = c.height = N;
+    const x = c.getContext('2d', { willReadFrequently: true })!; x.imageSmoothingEnabled = true; x.imageSmoothingQuality = 'high';
+    x.drawImage(im, 0, 0, N, N);
+    const d = x.getImageData(0, 0, N, N).data, lo = [255, 255, 255], hi = [0, 0, 0], sum = [0, 0, 0];
     for (let i = 0; i < d.length; i += 4) {
       if (d[i + 3] < 250) return null;   // see-through parts (hair cards): a real picture
       for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], d[i + k]); hi[k] = Math.max(hi[k], d[i + k]); sum[k] += d[i + k]; }
@@ -116,21 +118,29 @@ function flatColour(im: ImageBitmap | HTMLImageElement): number[] | null {
   } catch { return null; }
 }
 // a texture on a material: a one-colour picture becomes the material's colour
-function applyTex(mat: import('three').MeshStandardMaterial, t: Tex) {
+function applyTex(mat: import('three').MeshStandardMaterial | import('three').MeshLambertMaterial, t: Tex) {
   if (mat.userData.tex) return; mat.userData.tex = true;   // once (a flat colour must not be multiplied in twice)
   const f = t.userData.flat as number[] | null;
-  if (f) mat.color.multiply(mat.color.clone().setRGB(f[0], f[1], f[2], 'srgb')); else mat.map = t;
+  if (f) { const c = mat.color.clone().setRGB(f[0], f[1], f[2], 'srgb'); mat.userData.flatMul = c; mat.color.multiply(c); } else mat.map = t;
 }
 // a failed download (a network blip, memory pressure) is not remembered: the next view asks again
-const retryable = <T,>(k: string, f: () => Promise<T | null>) =>
-  once(k, async (): Promise<T | null> => { let v: T | null = null; try { v = await f(); } catch { v = null; } if (v === null) cache.delete(k); return v; });
+const retryable = <T,>(k: string, f: () => Promise<T | null>) => {
+  const p = once(k, async (): Promise<T | null> => {
+    let v: T | null = null; try { v = await f(); } catch { v = null; }
+    if (v === null && cache.get(k) === p) cache.delete(k);
+    return v;
+  });
+  return p;
+};
 const loadTex = (THREE: typeof import('three'), url: string) => retryable<Tex>(`tex ${url}`, async () => {
   const r = await fetch(url); if (!r.ok) return null;
   const b = await r.arrayBuffer();
   return retryable<Tex>(`texbytes ${bytesKey(b)}`, async () => {
-    const im = await decodeImage(b);
-    const t = new THREE.Texture(im); t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true;
-    t.userData.flat = flatColour(im); return t;
+    const im = await decodeImage(b), flat = flatColour(im);
+    // a one-colour picture keeps only its colour: the decoded picture (~3 MB) is let go (iOS counts it too)
+    if (flat && 'close' in im) im.close();
+    const t = new THREE.Texture(flat ? null : im); t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = !flat;
+    t.userData.flat = flat; return t;
   });
 });
 // only the textures of the parts that are drawn and can come into the picture (want; default: all): e.g. the women's
@@ -272,6 +282,7 @@ type Three = typeof import('three');
 let gl: { r: import('three').WebGLRenderer; users: number; lost: boolean } | null = null;
 const drawSize = { x: 0, y: 0 };   // the shared renderer's size (it only grows)
 const TOUCH = typeof window !== 'undefined' && matchMedia('(pointer: coarse)').matches;
+const KEPT = 'fitah.widget.kept';
 const DEBUG = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('debug') === '1';
 let glLost = 0;   // contexts lost this page (?debug=1)
 const GL_RESTORED = 'fitah-gl-restored', GL_DEAD = 'fitah-gl-dead';
@@ -370,7 +381,7 @@ async function packGroup(s: Stage, id: string, fr: { o: number[]; s: number[] },
     const mat = p.opaque ? new THREE.MeshStandardMaterial({ roughness: p.roughness ?? 0.4, metalness: 0 })
       : new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, alphaTest: p.alphaTest ?? 0.45, transparent: !!p.transparent, opacity: p.opacity ?? 1, depthWrite: !p.transparent });
     if (p.color) mat.color.setRGB(p.color[0], p.color[1], p.color[2]);
-    if (t) mat.map = t;
+    if (t) applyTex(mat, t);
     if (p.name === 'eyelashes' && t) {
       // round 6: thinner, softer lashes: the texture's alpha only (its colour is black), the colour set by the skin tone
       mat.alphaTest = 0.4;
@@ -439,7 +450,10 @@ async function applyLook(s: Stage, L: LookProp | null, alive: () => boolean) {
   const c = s.ctx; if (!c || !L) return;
   const seq = ++c.seq;   // a newer choice made while this one downloads wins
   const tone = L.idx.skins.find(k => k.id === L.skin) ?? L.idx.skins[0];
-  if (c.skin && tone) { c.skin.color.setRGB(tone.tint[0], tone.tint[1], tone.tint[2]); c.skin.roughness = tone.roughness ?? 0.85; s.render(); }
+  if (c.skin && tone) {
+    c.skin.color.setRGB(tone.tint[0], tone.tint[1], tone.tint[2]);
+    if (c.skin.userData.flatMul) c.skin.color.multiply(c.skin.userData.flatMul);   // a one-colour skin picture stays in
+    c.skin.roughness = tone.roughness ?? 0.85; s.render(); }
   const style = L.idx.styles.find(k => k.id === L.hair) ?? L.idx.styles[0];
   const fr = headFrame(c.bodyP, L.idx.head_frame.indices);
   const toneIx = L.idx.skins.indexOf(tone), toneT = Math.max(0, toneIx) / Math.max(1, L.idx.skins.length - 1);
@@ -453,7 +467,7 @@ async function applyLook(s: Stage, L: LookProp | null, alive: () => boolean) {
     // no face pack: the body's own brows / eyes show after all (their texture only now downloaded)
     await Promise.all(c.faceOwn.map(async o => {
       const m = (o as import('three').Mesh).material as import('three').MeshStandardMaterial, n = o.userData.texture as string | null;
-      if (n && !m.map) { const t = await c.ownTex(n); if (t) { m.map = t; m.needsUpdate = true; } }
+      if (n && !m.userData.tex) { const t = await c.ownTex(n); if (t) { applyTex(m, t); m.needsUpdate = true; } }
       o.visible = true;
     }));
     if (!alive() || s.ctx !== c || c.seq !== seq) { disposeTree(hair); return; }
@@ -626,7 +640,8 @@ function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, frame, on
       g.add(bodyG); g.add(build(THREE, pantsL, gD, pantsT, true));
       // shaders compiled (in parallel where the GPU driver can) before the swap: the first draw of a new product used
       // to stall the page while ~8 shader variants compiled on the main thread
-      if (gl && !gl.lost) await gl.r.compileAsync(g, s.cam, s.scene).catch(() => {});
+      // bounded: on a context lost meanwhile, three's readiness poll never settles (the card would stay blank)
+      if (gl && !gl.lost) await Promise.race([gl.r.compileAsync(g, s.cam, s.scene).catch(() => {}), new Promise(r => setTimeout(r, 2000))]);
       if (dead) { disposeTree(g); return; }
       setContent(s, g);
       const skin = bodyG.children.find(o => o.userData.part === 0) as import('three').Mesh | undefined;
@@ -672,7 +687,7 @@ function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, frame, on
     <div ref={ref} className="w-full" style={{ aspectRatio: '3 / 4', background: '#f4efe7', borderRadius: 16, overflow: 'hidden' }}>{err && <p className="p-3 text-xs" style={{ color: '#b91c1c' }}>{err}</p>}</div>
     {!err && <button type="button" onClick={turn} aria-label={`Turn size ${garment.split('/').pop()} around`} className="absolute bottom-2 right-2 rounded-full px-2.5 py-1 text-xs"
       style={{ background: 'rgba(255,255,255,.85)', boxShadow: '0 1px 3px rgba(0,0,0,.15)' }}>↻ Turn around</button>}
-    {paused && <button type="button" onClick={() => location.reload()} className="absolute inset-0 flex items-center justify-center p-4 text-center text-sm"
+    {paused && <button type="button" onClick={reloadLighter} className="absolute inset-0 flex items-center justify-center p-4 text-center text-sm"
       style={{ background: 'rgba(244,239,231,.92)', borderRadius: 16, color: '#1c1917' }}>Your phone paused the 3D picture to save memory. Tap to show it again.</button>}
   </div>;
 }
@@ -716,7 +731,18 @@ export default function FitWidget() {
   const [info, setInfo] = useState<Info | null>(null);
   const [meta, setMeta] = useState<GridMeta | null>(null); const [pants, setPants] = useState<PantsData | null>(null);
   const [off, setOff] = useState(false);
-  const [height, setHeight] = useState(175), [chest, setChest] = useState(101), [waist, setWaist] = useState(''), [hip, setHip] = useState(''), [belt, setBelt] = useState(true);
+  // what was typed before a "paused" card's reload comes back (women's inputs are kept on the device anyway)
+  const [kept] = useState(() => {
+    try { const v = JSON.parse(sessionStorage.getItem(KEPT) ?? 'null'); sessionStorage.removeItem(KEPT); return v; } catch { return null; }
+  });
+  const [height, setHeight] = useState<number>(kept?.height ?? 175), [chest, setChest] = useState<number>(kept?.chest ?? 101);
+  const [waist, setWaist] = useState<string>(kept?.waist ?? ''), [hip, setHip] = useState<string>(kept?.hip ?? ''), [belt, setBelt] = useState<boolean>(kept?.belt ?? true);
+  const keptRef = useRef({ height, chest, waist, hip, belt });
+  useEffect(() => { keptRef.current = { height, chest, waist, hip, belt }; });
+  useEffect(() => {
+    const save = () => { try { sessionStorage.setItem(KEPT, JSON.stringify(keptRef.current)); } catch { /* private mode */ } };
+    addEventListener('fitah-before-reload', save); return () => removeEventListener('fitah-before-reload', save);
+  }, []);
   const [bra, setBra] = useState('');   // optional bra size: estimates the bust for women who do not know it in cm
   useEffect(() => {
     if (!product) return;
