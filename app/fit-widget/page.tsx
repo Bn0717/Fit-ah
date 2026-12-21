@@ -895,8 +895,10 @@ export default function FitWidget() {
           // no picture only because the drawn model is slimmer than her at the waist: still give her numbers
           const herFuller = !!(hidden && st?.herFills);
           return (
-            <section key={z} className="space-y-1">
-              <div className="flex items-baseline gap-2"><span className="font-semibold">{z}</span>{yours && <span className="text-xs rounded-full px-2" style={{ background: '#1c1917', color: '#fff' }}>suggested</span>}</div>
+            <section key={z} className={`space-y-1 ${big === z && !hidden && pick ? 'col-span-2 sm:col-span-1' : ''}`}>
+              <div className="flex items-baseline gap-2"><span className="font-semibold">{z}</span>{yours && <span className="text-xs rounded-full px-2" style={{ background: '#1c1917', color: '#fff' }}>suggested</span>}
+                {/* phones: two cards are ~165 px wide; one can take the full width (as the tops) */}
+                {!hidden && pick && <button type="button" onClick={() => setBig(b => b === z ? null : z)} aria-label={big === z ? `Show size ${z} smaller` : `Show size ${z} full width`} className="ml-auto text-xs underline sm:hidden" style={{ opacity: 0.7 }}>{big === z ? 'Smaller' : 'Bigger'}</button>}</div>
               {hidden || !pick ? <div className="w-full flex items-center justify-center p-3 text-center text-sm" style={{ aspectRatio: '3 / 4', background: '#f4efe7', borderRadius: 16, color: herFuller ? '#57534e' : '#b91c1c' }}>{st?.reason ?? 'Not available for this body'}</div>
                 : <View garment={`${ROOT}/${product}/${mode}/${z}`} top={false} bodyKey={pick.key} centre={meta!.centre} bodyDir={bodyDir} heightM={pick.body.height / 100} />}
               {n && (!hidden || herFuller) && <div className="text-xs space-y-0.5">
