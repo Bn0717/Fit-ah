@@ -99,14 +99,38 @@ async function decodeImage(b: ArrayBuffer): Promise<ImageBitmap | HTMLImageEleme
   const u = URL.createObjectURL(blob), img = new Image();
   try { img.src = u; await img.decode(); return img; } finally { URL.revokeObjectURL(u); }
 }
-// a failed download or decode (a network blip, memory pressure) is not remembered: the next view asks again
+// one colour all over (the plain Uniqlo tees: a 768x1024 grey picture, ~4 MB of GPU each): [r, g, b] 0-1 sRGB, drawn
+// as the material's colour instead (the picture is then never uploaded); null = a real picture. Read on a 64x64 copy:
+// a print or logo still shows as a spread of colours
+function flatColour(im: ImageBitmap | HTMLImageElement): number[] | null {
+  try {
+    const c = document.createElement('canvas'); c.width = c.height = 64;
+    const x = c.getContext('2d', { willReadFrequently: true })!; x.drawImage(im, 0, 0, 64, 64);
+    const d = x.getImageData(0, 0, 64, 64).data, lo = [255, 255, 255], hi = [0, 0, 0], sum = [0, 0, 0];
+    for (let i = 0; i < d.length; i += 4) {
+      if (d[i + 3] < 250) return null;   // see-through parts (hair cards): a real picture
+      for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], d[i + k]); hi[k] = Math.max(hi[k], d[i + k]); sum[k] += d[i + k]; }
+    }
+    c.width = c.height = 0;
+    return hi.every((h, k) => h - lo[k] <= 6) ? sum.map(v => v / (d.length / 4) / 255) : null;
+  } catch { return null; }
+}
+// a texture on a material: a one-colour picture becomes the material's colour
+function applyTex(mat: import('three').MeshStandardMaterial, t: Tex) {
+  if (mat.userData.tex) return; mat.userData.tex = true;   // once (a flat colour must not be multiplied in twice)
+  const f = t.userData.flat as number[] | null;
+  if (f) mat.color.multiply(mat.color.clone().setRGB(f[0], f[1], f[2], 'srgb')); else mat.map = t;
+}
+// a failed download (a network blip, memory pressure) is not remembered: the next view asks again
 const retryable = <T,>(k: string, f: () => Promise<T | null>) =>
   once(k, async (): Promise<T | null> => { let v: T | null = null; try { v = await f(); } catch { v = null; } if (v === null) cache.delete(k); return v; });
 const loadTex = (THREE: typeof import('three'), url: string) => retryable<Tex>(`tex ${url}`, async () => {
   const r = await fetch(url); if (!r.ok) return null;
   const b = await r.arrayBuffer();
   return retryable<Tex>(`texbytes ${bytesKey(b)}`, async () => {
-    const t = new THREE.Texture(await decodeImage(b)); t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true; return t;
+    const im = await decodeImage(b);
+    const t = new THREE.Texture(im); t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true;
+    t.userData.flat = flatColour(im); return t;
   });
 });
 // only the textures of the parts that are drawn and can come into the picture (want; default: all): e.g. the women's
@@ -228,7 +252,7 @@ function build(THREE: typeof import('three'), L: Loaded, sh: Shape, tex: Map<str
       g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setIndex(new THREE.BufferAttribute(idx, 1));
       g.setAttribute('normal', new THREE.BufferAttribute(Np, 3));
       const mat = new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0, side: THREE.DoubleSide, color: p.color ? new THREE.Color(p.color[0], p.color[1], p.color[2]) : 0xffffff });
-      const t = p.texture ? tex.get(p.texture) : null; if (t) mat.map = t;
+      const t = p.texture ? tex.get(p.texture) : null; if (t) applyTex(mat, t);
       if (inside) {
         mat.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n\tif (!gl_FrontFacing) totalEmissiveRadiance += diffuseColor.rgb * 0.55;'); };
         mat.customProgramCacheKey = () => 'fitah-inside';
@@ -614,8 +638,8 @@ function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, frame, on
         s.cam.position.set(Math.sin(ang) * v.dist, v.ty, Math.cos(ang) * v.dist); s.ctl.target.set(0, v.ty, 0); s.ctl.update();
         for (const o of bodyG.children) {
           const m = o as import('three').Mesh, mat = m.material as import('three').MeshStandardMaterial, tn = m.userData.texture as string | null;
-          if (!m.visible || !tn || mat.map || !inPicture(partAt(bodyL, bodyD.P, m.userData.part), v)) continue;
-          void loadTex(THREE, `${bodyL.dir}/${tn}`).then(t => { if (t && !dead && !mat.map) { mat.map = t; mat.needsUpdate = true; s.render(); } });
+          if (!m.visible || !tn || mat.userData.tex || !inPicture(partAt(bodyL, bodyD.P, m.userData.part), v)) continue;
+          void loadTex(THREE, `${bodyL.dir}/${tn}`).then(t => { if (t && !dead && !mat.userData.tex) { applyTex(mat, t); mat.needsUpdate = true; s.render(); } });
         }
         s.render();
       };
