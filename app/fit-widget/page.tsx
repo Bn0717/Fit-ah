@@ -389,6 +389,10 @@ function setContent(s: Stage, g: import('three').Group | null) {
 // garment: the size's widget folder; top = a shirt (framed chin to hips, the women's plain top hidden under it), else
 // pants (framed chest down, the body's basic leggings hidden under them); heightM = the body's height, for framing;
 // look (women): hair / brows / skin tone on the body, and the picture framed from the hair down to below the hem
+// phones only: stacks the size cards full width ("Bigger") or back side by side ("Smaller"); a 24 px+ tap target
+function BigToggle({ big, setBig }: { big: boolean; setBig: (f: (b: boolean) => boolean) => void }) {
+  return <button type="button" onClick={() => setBig(b => !b)} aria-pressed={big} className="ml-auto -my-1.5 px-2 py-1.5 text-xs underline sm:hidden" style={{ color: '#57534e' }}>{big ? 'Smaller' : 'Bigger'}</button>;
+}
 function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, frame, onReach }: { garment: string; top: boolean; bodyKey: string; centre: string; bodyDir: string; heightM: number; look?: LookProp | null; frame?: { bot?: number; r?: number; wide: boolean } | null; onReach?: (bot: number, r: number) => void }) {
   const ref = useRef<HTMLDivElement>(null); const [err, setErr] = useState('');
   const stage = useRef<Promise<Stage | null> | null>(null);
@@ -579,7 +583,8 @@ export default function FitWidget() {
   // the widget's own choice again; null = the widget's choice)
   const [cmpPick, setCmpPick] = useState<{ key: string; z: string } | null>(null);
   // phones: one picture full width on request (two side by side are about 165 px wide at 375)
-  const [big, setBig] = useState<string | null>(null);
+  // phones: two cards side by side are ~165 px wide; 'Bigger' stacks them full width (one mode for every card)
+  const [big, setBig] = useState(false);
   // each shown card's own lowest point and reach (metres), keyed product|body|size: the shared frame (View)
   const [reach, setReach] = useState<Record<string, { bot: number; r: number }>>({});
   const [info, setInfo] = useState<Info | null>(null);
@@ -869,9 +874,9 @@ export default function FitWidget() {
       </div>}
       {isTop && (!women || lookDone) && <div className={`grid ${showAll ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-2'} gap-3`}>
         {topRows.map(({ z, n, ease, label, tier, color, yours, tooSmall, onChart, closer }) => (
-          <section key={z} className={`space-y-1 ${big === z && !showAll && n && !tooSmall ? 'col-span-2 sm:col-span-1' : ''}`}>
+          <section key={z} className={`space-y-1 ${big && !showAll ? 'col-span-2 sm:col-span-1' : ''}`}>
             <div className="flex items-baseline gap-2"><span className="font-semibold">{z}</span>{yours && <span className="text-xs rounded-full px-2" style={{ background: '#1c1917', color: '#fff' }}>suggested</span>}
-              {!showAll && n && !tooSmall && <button type="button" onClick={() => setBig(b => b === z ? null : z)} aria-label={big === z ? `Show size ${z} smaller` : `Show size ${z} full width`} className="ml-auto text-xs underline sm:hidden" style={{ opacity: 0.7 }}>{big === z ? 'Smaller' : 'Bigger'}</button>}</div>
+              {!showAll && n && !tooSmall && <BigToggle big={big} setBig={setBig} />}</div>
             {!n || !pick || tooSmall ? <div className="w-full flex items-center justify-center p-3 text-center text-sm" style={{ aspectRatio: '3 / 4', background: '#f4efe7', borderRadius: 16, color: '#b91c1c' }}>{n && tooSmall ? 'Too small to put on' : 'Not ready for this size yet'}</div>
               : <View garment={`${ROOT}/${product}/${z}`} top frame={topFrame} onReach={(bot, r) => { const k = `${product}|${pick.key}|${z}`; setReach(m => m[k] && Math.abs(m[k].bot - bot) < 1e-3 && Math.abs(m[k].r - r) < 1e-3 ? m : { ...m, [k]: { bot, r } }); }} bodyKey={pick.key} centre={meta!.centre} bodyDir={n.pose === 'apose' ? `${bodyDir}_apose` : bodyDir} heightM={pick.body.height / 100} look={lookProp} />}
             {n && <div className="text-xs space-y-0.5">
@@ -895,10 +900,9 @@ export default function FitWidget() {
           // no picture only because the drawn model is slimmer than her at the waist: still give her numbers
           const herFuller = !!(hidden && st?.herFills);
           return (
-            <section key={z} className={`space-y-1 ${big === z && !hidden && pick ? 'col-span-2 sm:col-span-1' : ''}`}>
+            <section key={z} className={`space-y-1 ${big ? 'col-span-2 sm:col-span-1' : ''}`}>
               <div className="flex items-baseline gap-2"><span className="font-semibold">{z}</span>{yours && <span className="text-xs rounded-full px-2" style={{ background: '#1c1917', color: '#fff' }}>suggested</span>}
-                {/* phones: two cards are ~165 px wide; one can take the full width (as the tops) */}
-                {!hidden && pick && <button type="button" onClick={() => setBig(b => b === z ? null : z)} aria-label={big === z ? `Show size ${z} smaller` : `Show size ${z} full width`} className="ml-auto text-xs underline sm:hidden" style={{ opacity: 0.7 }}>{big === z ? 'Smaller' : 'Bigger'}</button>}</div>
+                {!hidden && pick && <BigToggle big={big} setBig={setBig} />}</div>
               {hidden || !pick ? <div className="w-full flex items-center justify-center p-3 text-center text-sm" style={{ aspectRatio: '3 / 4', background: '#f4efe7', borderRadius: 16, color: herFuller ? '#57534e' : '#b91c1c' }}>{st?.reason ?? 'Not available for this body'}</div>
                 : <View garment={`${ROOT}/${product}/${mode}/${z}`} top={false} bodyKey={pick.key} centre={meta!.centre} bodyDir={bodyDir} heightM={pick.body.height / 100} />}
               {n && (!hidden || herFuller) && <div className="text-xs space-y-0.5">
