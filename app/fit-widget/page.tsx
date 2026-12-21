@@ -15,6 +15,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { jeansState, type PantsData } from '../fit-lab/jeansFit';
 import { bustFromBra, lengthWords, pushOutside, pushOutsideLegs, suggestTop, type GridMeta } from '../fit-lab/engine';
+import { crashedBefore, lastCrash, note } from './crashGuard';
 import WomenInputs, { INPUT, bustOf, rangesOf, readIn, saveIn, waistHipOf, type WomenIn } from './WomenInputs';
 import { browColour, HAIR_COLOURS, hairAttributes, hairMaterial, hairShade, headFrame, lashColour, pushHairOut, readLook, readPart, relaxHands, saveLook, scalpColour, setHairShade, type LookChoice, type LookIndex, type PackPart } from './look';
 
@@ -61,14 +62,39 @@ function wantBody(dir: string, key: string) {
   return { p: it.p, drop: () => {
     if (dropped) return; dropped = true;
     // a moment later, so a view that is only re-made (React's dev double effect) keeps the download
-    if (--it.users <= 0) setTimeout(() => { if (it.users <= 0 && !it.done && bodyFiles.get(url) === it) { it.ac.abort(); bodyFiles.delete(url); } }, 0);
+    if (--it.users <= 0) setTimeout(() => {
+      if (it.users > 0 || bodyFiles.get(url) !== it) return;
+      if (!it.done) { it.ac.abort(); bodyFiles.delete(url); return; }
+      // a finished file no view uses is kept for going back to it, but only the newest 24 of those (it grew without
+      // limit: ~45 MB after a long session of slider moves, 21 Dec 2026 audit); a re-visit comes from the browser cache
+      bodyFiles.delete(url); bodyFiles.set(url, it);   // newest last
+      let idle = 0; for (const v of bodyFiles.values()) if (v.users <= 0 && v.done) idle++;
+      for (const [k, v] of bodyFiles) { if (idle <= 24) break; if (v.users <= 0 && v.done) { bodyFiles.delete(k); idle--; } }
+    }, 0);
   } };
 }
 // a texture is downloaded + decoded once per page and shared by every view (switching size / body reuses it);
 // one that fails to load is drawn without a texture (null)
 type Tex = import('three').Texture;
-const loadTex = (THREE: typeof import('three'), url: string) => once(`tex ${url}`, () => new THREE.TextureLoader().loadAsync(url)
-  .then((t): Tex | null => { t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; return t; }, () => null));
+// The same picture is kept once on the GPU, whatever its address: every size / belt folder ships its own copy of the
+// product's textures (a women's tee session uploaded the same 768x1024 image ~10 times, ~4 MB of GPU each: phones
+// ran out of memory and the tab was closed, 21 Dec 2026). Keyed by the file's bytes (FNV-1a + length: works on a phone
+// over plain http, where crypto.subtle is missing); decoded off the main thread (createImageBitmap)
+const bytesKey = (b: ArrayBuffer) => {
+  const u = new Uint8Array(b); let h = 0x811c9dc5;
+  for (let i = 0; i < u.length; i++) h = Math.imul(h ^ u[i], 0x01000193);
+  return `${u.length}:${(h >>> 0).toString(16)}`;
+};
+const loadTex = (THREE: typeof import('three'), url: string) => once(`tex ${url}`, async (): Promise<Tex | null> => {
+  try {
+    const r = await fetch(url); if (!r.ok) return null;
+    const b = await r.arrayBuffer();
+    return await once(`texbytes ${bytesKey(b)}`, async (): Promise<Tex | null> => {
+      const bmp = await createImageBitmap(new Blob([b]), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+      const t = new THREE.Texture(bmp); t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true; return t;
+    });
+  } catch { return null; }
+});
 // only the textures of the parts that are drawn and can come into the picture (want; default: all): e.g. the women's
 // body never downloads its men's hair (hidden by the look) or, for a top framed chin to hips, its shoes
 const loadTextures = async (THREE: typeof import('three'), L: { base: { parts: { texture: string | null }[] }; dir: string }, want: (i: number) => boolean = () => true) => {
@@ -206,7 +232,10 @@ function build(THREE: typeof import('three'), L: Loaded, sh: Shape, tex: Map<str
 // Kept while any view is on the page.
 type Three = typeof import('three');
 let gl: { r: import('three').WebGLRenderer; users: number; lost: boolean } | null = null;
-const drawSize = { x: 0, y: 0 };   // the shared renderer's size (it only grows)
+const drawSize = { x: 0, y: 0 };
+const TOUCH = typeof window !== 'undefined' && matchMedia('(pointer: coarse)').matches;
+const DEBUG = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('debug') === '1';
+let glLost = 0;   // the shared renderer's size (it only grows)
 const GL_RESTORED = 'fitah-gl-restored';
 function takeRenderer(THREE: Three) {
   if (!gl) {
@@ -220,15 +249,16 @@ function takeRenderer(THREE: Three) {
     // picture meanwhile (nothing is drawn), and when the browser gives it back (three.js re-uploads what it needs)
     // every view draws again
     const g = gl;
-    r.domElement.addEventListener('webglcontextlost', e => { e.preventDefault(); g.lost = true; });
+    r.domElement.addEventListener('webglcontextlost', e => { e.preventDefault(); g.lost = true; glLost++; note('webgl context lost'); });
     r.domElement.addEventListener('webglcontextrestored', () => { g.lost = false; r.setClearColor(0xf4efe7, 1); drawSize.x = drawSize.y = 0; window.dispatchEvent(new Event(GL_RESTORED)); });   // the clear colour does not survive (it came back black)
   }
   gl.users++; return gl.r;
 }
+// kept for the page's life once made, even while no card shows a picture (both sizes "Too small"): disposing it and
+// making a new one re-uploaded every texture, and three.js keeps each old renderer alive through the cached textures'
+// dispose listeners (21 Dec 2026 audit)
 function dropRenderer() {
-  if (!gl) return; gl.users--;
-  // a moment later, so a view that is only re-made (React's dev double effect) keeps the context
-  setTimeout(() => { if (gl && gl.users <= 0) { gl.r.dispose(); gl.r.forceContextLoss(); gl = null; } }, 0);
+  if (gl) gl.users--;
 }
 // draw one view: its picture rendered in the shared renderer's bottom-left corner (W x H device pixels), then copied
 // into the view's canvas in the same task (the drawing buffer is still there)
@@ -240,13 +270,29 @@ function drawView(r: import('three').WebGLRenderer, scene: import('three').Scene
   to.drawImage(r.domElement, 0, r.domElement.height - H, W, H, 0, 0, W, H);
 }
 
+// ?debug=1 (the founder's phone test): what the page holds in memory, once a second, and the last crash on this device
+function DebugBox() {
+  const [t, setT] = useState('');
+  useEffect(() => {
+    const crash = lastCrash();
+    const tick = () => {
+      const i = gl?.r.info, mem = (performance as unknown as { memory?: { usedJSHeapSize: number } }).memory;
+      setT([`gl ${gl ? (gl.lost ? 'LOST' : 'ok') : 'none'} lost×${glLost} draw ${drawSize.x}x${drawSize.y}`,
+        i ? `textures ${i.memory.textures} geometries ${i.memory.geometries} programs ${i.programs?.length ?? 0} calls ${i.render.calls}` : '',
+        `cache ${cache.size} body files ${bodyFiles.size} shapes ${shapes.size}${mem ? ` heap ${(mem.usedJSHeapSize / 1e6).toFixed(0)} MB` : ''}`,
+        `crashed before: ${crashedBefore()}${crash ? ` | last crash ${crash.at}: ${crash.trail.slice(-4).join(' / ')}` : ''}`].filter(Boolean).join('\n'));
+    };
+    tick(); const id = setInterval(tick, 1000); return () => clearInterval(id);
+  }, []);
+  return <pre className="whitespace-pre-wrap rounded p-2 text-[10px]" style={{ background: '#1c1917', color: '#fafaf9' }}>{t}</pre>;
+}
 // one scene / camera per view, kept while the view is on the page (a new size or body only swaps the meshes)
 type Stage = {
   THREE: typeof import('three'); scene: import('three').Scene; cam: import('three').PerspectiveCamera;
   ctl: import('three/addons/controls/OrbitControls.js').OrbitControls; content: import('three').Group | null; render: () => void;
   // the shown body, for the women's look: its positions (head frame), the product's (hair goes outside it), its skin
   // material (tint), its own eyebrows (hidden when the look's brows show) and the look's meshes (null = none yet)
-  ctx: { bodyP: Float32Array; bodyIdx: ArrayLike<number>; garmentP: Float32Array; skin: import('three').MeshStandardMaterial | null; faceOwn: import('three').Object3D[]; ownTex: (name: string) => Promise<Tex | null>; look: import('three').Group | null; lookKey: string; seq: number } | null;
+  ctx: { bodyP: Float32Array; bodyIdx: ArrayLike<number>; garmentP: Float32Array; skin: import('three').MeshStandardMaterial | null; faceOwn: import('three').Object3D[]; ownTex: (name: string) => Promise<Tex | null>; look: import('three').Group | null; lookKey: string; seq: number; reframe: () => void } | null;
 };
 type LookProp = { idx: LookIndex; hair: string; skin: string; hairColor: string };
 const disposeTree = (g: import('three').Object3D) => g.traverse(o => {
@@ -403,17 +449,17 @@ function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, frame, on
   // the page's shared frame (lowest point and widest reach over every shown card, metres, rounded to mm so a re-report
   // never loops); this card reports its own through onReach (a ref: not a picture dependency)
   const fb = frame?.bot != null ? Math.round(frame.bot * 1000) / 1000 : null, fr = Math.round((frame?.r ?? 0) * 1000) / 1000, fw = !!frame?.wide;
-  const reachRef = useRef(onReach);
-  useEffect(() => { lookRef.current = look ?? null; reachRef.current = onReach; });
+  const reachRef = useRef(onReach), frameRef = useRef({ fb, fr, fw });
+  useEffect(() => { lookRef.current = look ?? null; reachRef.current = onReach; frameRef.current = { fb, fr, fw }; });
   // the renderer: made once per view; drawn only when something changes (a drag, a resize, a new picture), not every frame
   useEffect(() => {
     let dead = false, raf = 0, s: Stage | null = null, ro: ResizeObserver | null = null;
-    let renderer: import('three').WebGLRenderer | null = null, onGone = () => {};
+    let renderer: import('three').WebGLRenderer | null = null, onGone = () => {}, cvGone: HTMLCanvasElement | null = null;
     stage.current = (async () => {
       const THREE = await import('three'); const { OrbitControls } = await import('three/addons/controls/OrbitControls.js');
       if (dead || !ref.current) return null;
       const el = ref.current, r = takeRenderer(THREE); renderer = r;
-      const cv = document.createElement('canvas'), to = cv.getContext('2d')!;
+      const cv = document.createElement('canvas'), to = cv.getContext('2d')!; cvGone = cv;
       cv.style.display = 'block';   // no gap under the canvas: the box keeps its 3:4 size when the canvas is resized
       el.replaceChildren(cv);
       // light (round 2, 16 Dec 2026): a soft sky + key / fill / rim that turn with the camera (the side being looked
@@ -430,10 +476,11 @@ function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, frame, on
       const render = () => { if (!raf && !dead) raf = requestAnimationFrame(frame); };
       ctl.addEventListener('change', render);
       addEventListener(GL_RESTORED, render); onGone = () => removeEventListener(GL_RESTORED, render);
-      // sharp enough without drawing 9x the pixels on a phone: pixel ratio at most 1.5 up to 768 px wide, else 2
+      // sharp enough without drawing 9x the pixels on a phone: pixel ratio at most 1.5 on a touch screen or up to 768 px
+      // wide (a big phone turned sideways is wider than 768 px and drew at 2: ~1.8x the pixels), else 2
       let lw = 0, lh = 0, lp = 0;
       const fit = () => {
-        const w = el.clientWidth, h = el.clientHeight, pr = Math.min(devicePixelRatio, innerWidth <= 768 ? 1.5 : 2);
+        const w = el.clientWidth, h = el.clientHeight, pr = crashedBefore() ? 1 : Math.min(devicePixelRatio, innerWidth <= 768 || TOUCH ? 1.5 : 2);   // lighter after a crash
         if (!w || !h || (w === lw && h === lh && pr === lp)) return;
         lw = w; lh = h; lp = pr;
         cv.width = Math.floor(w * pr); cv.height = Math.floor(h * pr); cv.style.width = `${w}px`; cv.style.height = `${h}px`;
@@ -446,6 +493,7 @@ function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, frame, on
     return () => {
       dead = true; cancelAnimationFrame(raf); ro?.disconnect(); onGone(); stage.current = null;
       if (s) { s.ctl.dispose(); setContent(s, null); }
+      if (cvGone) cvGone.width = cvGone.height = 0;   // its pixels go now, not whenever the garbage collector runs (iOS)
       if (renderer) dropRenderer();
     };
   }, []);
@@ -459,6 +507,7 @@ function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, frame, on
     bases.catch(() => {});
     (async () => {
       const s = await ready; if (!s || dead) return;
+      note(`picture ${garment.split('/').slice(-2).join('/')} on ${bodyKey}`);
       const THREE = s.THREE; prefetchLook(lookRef.current, THREE);
       const [bodyL, pantsL] = await bases;
       // the product's textures and the body's skin (always in the picture) start now; the body's other textures wait
@@ -490,34 +539,38 @@ function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, frame, on
       });
       // the look's brows / lashes / eyes replace the body's own: those wait (hidden, no texture) for the look
       const own = (p: Part) => !!L && (p.mesh === L.idx.face.replaces || p.material === L.idx.face.replaces_material);
-      let ty = top ? 0.6 * heightM : 0.6, dist = top ? 1.05 * heightM : 3.1;
+      // women's look: from just above the hair to just below the product's lowest point (the whole shirt shows), wide
+      // enough for the sleeves when turned. One frame for every card on the page (17 Dec 2026 QA: the zoom changed from
+      // size to size): each card reports its own lowest point and reach, and all use the page's lowest and widest;
+      // arms-out width when any shown size is drawn arms-out. The page's frame is read when placing the camera
+      // (view()), not as a picture dependency: a card reporting its reach used to rebuild every card ~3x (21 Dec 2026)
+      let ext: { yTop: number; yBot: number; rMax: number } | null = null;
       if (top && L) {
-        // women's look: from just above the hair to just below the product's lowest point (the whole shirt shows),
-        // wide enough for the sleeves when turned
         let yTop = -Infinity, yBot = Infinity, rMax = 0;
         const body = partOf(bodyL, bodyD.P, bodyL.base.parts[0].mesh)!;
         for (let i = 1; i < body.length; i += 3) yTop = Math.max(yTop, body[i]);
         for (let i = 0; i < gD.P.length; i += 3) { yBot = Math.min(yBot, gD.P[i + 1]); rMax = Math.max(rMax, Math.hypot(gD.P[i], gD.P[i + 2])); }
-        // one frame for every card on the page (17 Dec 2026 QA: the zoom changed from size to size; review: a relative
-        // hem drop and per-card width still let the wide plus sizes zoom out): each card reports its own lowest point
-        // and reach, and all use the page's lowest and widest; arms-out width when any shown size is drawn arms-out
+        ext = { yTop, yBot, rMax };
         reachRef.current?.(yBot, rMax);
-        if (fb != null) yBot = Math.min(yBot, fb);
-        rMax = Math.max(rMax, fr);
-        if (fw) rMax = Math.max(rMax, 0.27 * heightM);   // about an arms-out sleeve's reach
-        yTop += 0.06; yBot -= 0.03;
-        const tv = Math.tan((s.cam.fov * Math.PI) / 360);
-        ty = (yTop + yBot) / 2; dist = Math.max(((yTop - yBot) / 2) / tv, (rMax + 0.03) / (tv * 0.75)) * 1.06 + 0.1;
       }
+      const tvf = Math.tan((s.cam.fov * Math.PI) / 360);
+      const view = () => {
+        if (!ext) return { ty: top ? 0.6 * heightM : 0.6, dist: top ? 1.05 * heightM : 3.1 };
+        const { fb, fr, fw } = frameRef.current;
+        let yBot = ext.yBot, rMax = Math.max(ext.rMax, fr);
+        if (fb != null) yBot = Math.min(yBot, fb);
+        if (fw) rMax = Math.max(rMax, 0.27 * heightM);   // about an arms-out sleeve's reach
+        const yTop = ext.yTop + 0.06; yBot -= 0.03;
+        return { ty: (yTop + yBot) / 2, dist: Math.max(((yTop - yBot) / 2) / tvf, (rMax + 0.03) / (tvf * 0.75)) * 1.06 + 0.1 };
+      };
       // a body part that can come into the picture: some vertex inside the camera's height of view when that vertex is
       // turned toward the camera (the orbit only turns round the upright axis; no zoom, no pan)
-      const tvf = Math.tan((s.cam.fov * Math.PI) / 360);
-      const inPicture = (P: Float32Array) => {
-        for (let i = 0; i < P.length; i += 3) { const d = dist - Math.hypot(P[i], P[i + 2]); if (d <= 0 || Math.abs(P[i + 1] - ty) < tvf * d) return true; }
+      const inPicture = (P: Float32Array, v: { ty: number; dist: number }) => {
+        for (let i = 0; i < P.length; i += 3) { const d = v.dist - Math.hypot(P[i], P[i + 2]); if (d <= 0 || Math.abs(P[i + 1] - v.ty) < tvf * d) return true; }
         return false;
       };
-      const parts = bodyL.base.parts;
-      const [bodyT, pantsT] = await Promise.all([loadTextures(THREE, bodyL, i => i === 0 || (!hide(parts[i]) && !own(parts[i]) && inPicture(partAt(bodyL, bodyD.P, i)))), pantsTP]);
+      const v0 = view(), parts = bodyL.base.parts;
+      const [bodyT, pantsT] = await Promise.all([loadTextures(THREE, bodyL, i => i === 0 || (!hide(parts[i]) && !own(parts[i]) && inPicture(partAt(bodyL, bodyD.P, i), v0))), pantsTP]);
       if (dead) return;
       const g = new THREE.Group();
       const bodyG = build(THREE, bodyL, bodyD, bodyT);
@@ -525,13 +578,28 @@ function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, frame, on
       setContent(s, g);
       const skin = bodyG.children.find(o => o.userData.part === 0) as import('three').Mesh | undefined;
       const faceOwn = bodyG.children.filter(o => own(parts[o.userData.part])); for (const o of faceOwn) o.visible = false;
+      // the camera at the page's current frame, keeping the way the card is turned; a body part the new frame brings
+      // into the picture gets its texture then
+      const aim = (ang: number) => {
+        const v = view();
+        s.cam.position.set(Math.sin(ang) * v.dist, v.ty, Math.cos(ang) * v.dist); s.ctl.target.set(0, v.ty, 0); s.ctl.update();
+        for (const o of bodyG.children) {
+          const m = o as import('three').Mesh, mat = m.material as import('three').MeshStandardMaterial, tn = m.userData.texture as string | null;
+          if (!m.visible || !tn || mat.map || !inPicture(partAt(bodyL, bodyD.P, m.userData.part), v)) continue;
+          void loadTex(THREE, `${bodyL.dir}/${tn}`).then(t => { if (t && !dead && !mat.map) { mat.map = t; mat.needsUpdate = true; s.render(); } });
+        }
+        s.render();
+      };
       s.ctx = { bodyP: bodyD.P, bodyIdx: arraysOf(bodyL)[0].idx, garmentP: gD.P, skin: (skin?.material as import('three').MeshStandardMaterial) ?? null,
-        faceOwn, ownTex: n => loadTex(THREE, `${bodyL.dir}/${n}`), look: null, lookKey: '', seq: 0 };
-      s.cam.position.set(0, ty, backRef.current ? -dist : dist); s.ctl.target.set(0, ty, 0); s.ctl.update(); s.render();   // keeps a turn-around asked before the picture came
+        faceOwn, ownTex: n => loadTex(THREE, `${bodyL.dir}/${n}`), look: null, lookKey: '', seq: 0,
+        reframe: () => { if (dead) return; const o = s.cam.position.clone().sub(s.ctl.target); aim(Math.atan2(o.x, o.z)); } };
+      aim(backRef.current ? Math.PI : 0);   // keeps a turn-around asked before the picture came
       await applyLook(s, L, () => !dead);
     })().catch(e => { if (!dead) setErr(String(e)); });
     return () => { dead = true; bodyF.drop(); garmentF.drop(); };
-  }, [garment, top, bodyKey, centre, bodyDir, heightM, fb, fr, fw]);
+  }, [garment, top, bodyKey, centre, bodyDir, heightM]);
+  // the page's shared frame changed (another card reported its reach): only the camera moves
+  useEffect(() => { stage.current?.then(s => s?.ctx?.reframe()).catch(() => {}); }, [fb, fr, fw]);
   // a new look on the same picture: only the hair / skin change
   const lookOn = !!look, hair = look?.hair, skinId = look?.skin, hairColor = look?.hairColor;
   useEffect(() => {
@@ -816,6 +884,7 @@ export default function FitWidget() {
   const hr = meta ? [meta.heights[0], meta.heights[meta.heights.length - 1]] : [155, 195];
   return (
     <main className={`mx-auto ${showAll ? 'max-w-6xl' : 'max-w-2xl'} p-4 space-y-3`} style={{ color: '#1c1917' }}>
+      {DEBUG && <DebugBox />}
       <header>
         <div className="text-xs uppercase tracking-wide" style={{ opacity: 0.6 }}>{info.brand}</div>
         <h1 className="text-lg font-semibold">{info.name}: see your size</h1>
