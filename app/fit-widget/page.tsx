@@ -788,7 +788,10 @@ export default function FitWidget() {
   const wBust = bustOf(wi)?.bust ?? wi.bust;
   // the body + sizes follow her numbers once they settle (0.15 s after the last change): a slider drag crosses many
   // bodies and each one would be downloaded and built; the slider itself moves at once
-  const [hUse, cUse, waistUse, hipUse] = useSettled([wIn ? wi.h : height, wIn ? wBust : chest, waist, hip] as const, 150, `${!!info} ${wIn}`);
+  const rawIn = [wIn ? wi.h : height, wIn ? wBust : chest, waist, hip] as const;
+  const [hUse, cUse, waistUse, hipUse] = useSettled(rawIn, 150, `${!!info} ${wIn}`);
+  // a phone waits for the finger to rest (useSettled): a small note says the change was seen
+  const pendingIn = TOUCH && JSON.stringify(rawIn) !== JSON.stringify([hUse, cUse, waistUse, hipUse]);
   // women's look (hair, skin tone): the list loads with the product; the choice is remembered on this device. The
   // pictures wait for the list (else the body's men's hair would flash), but a list that fails is simply not used
   const [lookIdx, setLookIdx] = useState<LookIndex | null>(null), [lookDone, setLookDone] = useState(false);
@@ -989,6 +992,8 @@ export default function FitWidget() {
   return (
     <main className={`mx-auto ${showAll ? 'max-w-6xl' : 'max-w-2xl'} p-4 space-y-3`} style={{ color: '#1c1917' }}>
       {DEBUG && <DebugBox />}
+      {pendingIn && <div role="status" className="pointer-events-none fixed bottom-4 left-1/2 z-20 -translate-x-1/2 rounded-full px-3 py-1 text-xs"
+        style={{ background: 'rgba(28,25,23,.85)', color: '#fff' }}>Updating…</div>}
       <header>
         <div className="text-xs uppercase tracking-wide" style={{ opacity: 0.6 }}>{info.brand}</div>
         <h1 className="text-lg font-semibold">{info.name}: see your size</h1>
