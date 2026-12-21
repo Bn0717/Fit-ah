@@ -711,7 +711,9 @@ function useSettled<T>(v: T, ms: number, reset: string): T {
   useEffect(() => {
     if (first.current) { first.current = false; return; }
     const now = performance.now(), quiet = now - last.current > ms; last.current = now;
-    const t = setTimeout(() => setSettled(cur.current), quiet ? 0 : ms);
+    // a phone waits for the finger to rest (300 ms, no instant first step): a drag's first value is stale at once, and
+    // each new body on a phone is ~0.1-0.3 s of work that made the slider stutter
+    const t = setTimeout(() => setSettled(cur.current), TOUCH ? 2 * ms : quiet ? 0 : ms);
     return () => clearTimeout(t);
   }, [key, ms]);
   return seen !== reset ? v : settled;
