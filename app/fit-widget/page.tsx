@@ -47,7 +47,8 @@ async function gunzip(url: string, signal?: AbortSignal): Promise<ArrayBuffer> {
 const cache = new Map<string, Promise<unknown>>();
 const once = <T,>(k: string, f: () => Promise<T>) => { if (!cache.has(k)) cache.set(k, f()); return cache.get(k) as Promise<T>; };
 const loadBase = (dir: string) => once(`base ${dir}`, async (): Promise<Loaded> =>
-  ({ base: await (await fetch(`${dir}/base.json`)).json(), bin: await gunzip(`${dir}/base.bin.gz`), dir }));
+  // the list and the mesh at the same time (they waited on each other: one more round trip per size)
+  { const [base, bin] = await Promise.all([fetch(`${dir}/base.json`).then(r => r.json()), gunzip(`${dir}/base.bin.gz`)]); return { base, bin, dir }; });
 // one body / size file, downloaded once for every view that wants it; a download no view wants any more (the shopper
 // moved on to another body before it arrived) is stopped and forgotten, so it does not hold up the one she wants now
 const bodyFiles = new Map<string, { p: Promise<ArrayBuffer>; ac: AbortController; users: number; done: boolean }>();
@@ -480,7 +481,7 @@ function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, frame, on
     let dead = false, raf = 0, s: Stage | null = null, ro: ResizeObserver | null = null;
     let renderer: import('three').WebGLRenderer | null = null, onGone = () => {}, cvGone: HTMLCanvasElement | null = null;
     stage.current = (async () => {
-      const THREE = await import('three'); const { OrbitControls } = await import('three/addons/controls/OrbitControls.js');
+      const [THREE, { OrbitControls }] = await Promise.all([import('three'), import('three/addons/controls/OrbitControls.js')]);
       if (dead || !ref.current) return null;
       const el = ref.current, r = takeRenderer(THREE); renderer = r;
       const cv = document.createElement('canvas'), to = cv.getContext('2d')!; cvGone = cv;
@@ -599,6 +600,10 @@ function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, frame, on
       const g = new THREE.Group();
       const bodyG = build(THREE, bodyL, bodyD, bodyT);
       g.add(bodyG); g.add(build(THREE, pantsL, gD, pantsT, true));
+      // shaders compiled (in parallel where the GPU driver can) before the swap: the first draw of a new product used
+      // to stall the page while ~8 shader variants compiled on the main thread
+      if (gl && !gl.lost) await gl.r.compileAsync(g, s.cam, s.scene).catch(() => {});
+      if (dead) { disposeTree(g); return; }
       setContent(s, g);
       const skin = bodyG.children.find(o => o.userData.part === 0) as import('three').Mesh | undefined;
       const faceOwn = bodyG.children.filter(o => own(parts[o.userData.part])); for (const o of faceOwn) o.visible = false;
@@ -730,16 +735,17 @@ export default function FitWidget() {
     if (!product || !info) return;
     fetch(`${ROOT}/${product}/off.json`).then(r => setOff(r.ok)).catch(() => {});
     (async () => {
-      const m: GridMeta = await (await fetch(info.meta ?? MEN_META)).json();
+      // the body list and every size's numbers at the same time (they waited on each other: one round trip more)
+      const mP: Promise<GridMeta> = fetch(info.meta ?? MEN_META).then(r => r.json());
       if (info.kind === 'top') {
-        const t = Object.fromEntries(await Promise.all(info.sizes.map(async z => [z, await (await fetch(`${ROOT}/${product}/${z}/fit.json`)).json()])));
-        setMeta(m); setTops(t); return;
+        const [m, t] = await Promise.all([mP, Promise.all(info.sizes.map(async z => [z, await (await fetch(`${ROOT}/${product}/${z}/fit.json`)).json()]))]);
+        setMeta(m); setTops(Object.fromEntries(t)); return;
       }
       const ld = async (mode: string) => Object.fromEntries(await Promise.all(info.sizes.map(async z => {
         const r = await fetch(`${ROOT}/${product}/${mode}/${z}/fit.json`); return [z, r.ok ? await r.json() : null];
       })));
       // elastic-waist pants are simulated once (the elastic holds them up): no "without a belt" version
-      const b = await ld('belt'), d0 = await ld('drop'), noDrop = Object.values(d0).every(v => !v);
+      const [m, b, d0] = await Promise.all([mP, ld('belt'), ld('drop')]), noDrop = Object.values(d0).every(v => !v);
       setHasDrop(!noDrop);
       setMeta(m); setPants({ name: info.name, sizes: b, belt: b, drop: noDrop ? b : d0 } as PantsData);
     })().catch(() => {});
