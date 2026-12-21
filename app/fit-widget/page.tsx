@@ -134,8 +134,12 @@ const retryable = <T,>(k: string, f: () => Promise<T | null>) => {
 };
 // a picture's bytes: may start before three.js has loaded (texFile, below)
 const texFile = (url: string) => retryable<ArrayBuffer>(`texfile ${url}`, async () => { const r = await fetch(url); return r.ok ? r.arrayBuffer() : null; });
+// an early start for a picture not yet made (once made, the texture is cached and its bytes are not needed again)
+const prefetchTex = (url: string) => { if (!cache.has(`tex ${url}`)) { void texFile(url); return url; } return null; };
 const loadTex = (THREE: typeof import('three'), url: string) => retryable<Tex>(`tex ${url}`, async () => {
-  const b = await texFile(url); cache.delete(`texfile ${url}`); if (!b) return null;   // the bytes are not kept once read
+  const k = `texfile ${url}`, f = texFile(url), b = await f;
+  if (cache.get(k) === f) cache.delete(k);   // the bytes are not kept once read (only this download's entry)
+  if (!b) return null;
   return retryable<Tex>(`texbytes ${bytesKey(b)}`, async () => {
     const im = await decodeImage(b), flat = flatColour(im);
     // a one-colour picture keeps only its colour: the decoded picture (~3 MB) is let go (iOS counts it too)
@@ -571,9 +575,12 @@ function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, frame, on
     const bodyF = wantBody(`${ROOT}/${bodyDir}`, file(bodyKey)), garmentF = wantBody(garment, file(bodyKey));
     const bases = Promise.all([loadBase(`${ROOT}/${bodyDir}`), loadBase(garment)]);   // while three.js loads
     // the product's pictures and the body's skin start downloading as soon as their names are known (not after three.js)
+    const early: string[] = [];
     bases.then(([b, g]) => {
-      for (const n of new Set(g.base.parts.map(q => q.texture).filter(Boolean))) void texFile(`${g.dir}/${n}`);
-      if (b.base.parts[0].texture) void texFile(`${b.dir}/${b.base.parts[0].texture}`);
+      if (dead) return;
+      const urls = [...new Set(g.base.parts.map(q => q.texture).filter(Boolean))].map(n => `${g.dir}/${n}`);
+      if (b.base.parts[0].texture) urls.push(`${b.dir}/${b.base.parts[0].texture}`);
+      for (const u of urls) { const v = prefetchTex(u); if (v) early.push(v); }
     }).catch(() => {});
     (async () => {
       const s = await ready; if (!s || dead) return;
@@ -672,7 +679,11 @@ function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, frame, on
       aim(backRef.current ? Math.PI : 0);   // keeps a turn-around asked before the picture came
       await applyLook(s, L, () => !dead);
     })().catch(e => { if (!dead) setErr(String(e)); });
-    return () => { dead = true; bodyF.drop(); garmentF.drop(); };
+    return () => {
+      dead = true; bodyF.drop(); garmentF.drop();
+      // early pictures this picture never made: their bytes are let go (a later load downloads them again)
+      for (const u of early) if (!cache.has(`tex ${u}`)) cache.delete(`texfile ${u}`);
+    };
   }, [garment, top, bodyKey, centre, bodyDir, heightM]);
   // the page's shared frame changed (another card reported its reach): only the camera moves
   useEffect(() => { stage.current?.then(s => s?.ctx?.reframe()).catch(() => {}); }, [fb, fr, fw]);
