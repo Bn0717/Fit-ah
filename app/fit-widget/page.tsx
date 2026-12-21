@@ -389,9 +389,11 @@ function setContent(s: Stage, g: import('three').Group | null) {
 // garment: the size's widget folder; top = a shirt (framed chin to hips, the women's plain top hidden under it), else
 // pants (framed chest down, the body's basic leggings hidden under them); heightM = the body's height, for framing;
 // look (women): hair / brows / skin tone on the body, and the picture framed from the hair down to below the hem
-// phones only: stacks the size cards full width ("Bigger") or back side by side ("Smaller"); a 24 px+ tap target
-function BigToggle({ big, setBig }: { big: boolean; setBig: (f: (b: boolean) => boolean) => void }) {
-  return <button type="button" onClick={() => setBig(b => !b)} aria-pressed={big} className="ml-auto -my-1.5 px-2 py-1.5 text-xs underline sm:hidden" style={{ color: '#57534e' }}>{big ? 'Smaller' : 'Bigger'}</button>;
+// phones only, one above the cards: stacks them full width ("Bigger pictures") or back side by side; shown while any
+// card has a picture, and always while on (so it can be turned off when new numbers hide every picture)
+function BigToggle({ big, setBig, show }: { big: boolean; setBig: (f: (b: boolean) => boolean) => void; show: boolean }) {
+  if (!show && !big) return null;
+  return <div className="flex justify-end sm:hidden"><button type="button" onClick={() => setBig(b => !b)} className="-my-1.5 px-2 py-1.5 text-xs underline" style={{ color: '#57534e' }}>{big ? 'Side by side' : 'Bigger pictures'}</button></div>;
 }
 function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, frame, onReach }: { garment: string; top: boolean; bodyKey: string; centre: string; bodyDir: string; heightM: number; look?: LookProp | null; frame?: { bot?: number; r?: number; wide: boolean } | null; onReach?: (bot: number, r: number) => void }) {
   const ref = useRef<HTMLDivElement>(null); const [err, setErr] = useState('');
@@ -872,12 +874,13 @@ export default function FitWidget() {
             style={on ? { background: '#1c1917', color: '#fff', borderColor: '#1c1917' } : { borderColor: '#d6cfc4' }}>{z}</button>;
         })}
       </div>}
+      {isTop && (!women || lookDone) && !showAll && <BigToggle big={big} setBig={setBig} show={!!pick && topRows.some(r => r.n && !r.tooSmall)} />}
       {isTop && (!women || lookDone) && <div className={`grid ${showAll ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-2'} gap-3`}>
         {topRows.map(({ z, n, ease, label, tier, color, yours, tooSmall, onChart, closer }) => (
           <section key={z} className={`space-y-1 ${big && !showAll ? 'col-span-2 sm:col-span-1' : ''}`}>
             <div className="flex items-baseline gap-2"><span className="font-semibold">{z}</span>{yours && <span className="text-xs rounded-full px-2" style={{ background: '#1c1917', color: '#fff' }}>suggested</span>}
-              {!showAll && n && !tooSmall && <BigToggle big={big} setBig={setBig} />}</div>
-            {!n || !pick || tooSmall ? <div className="w-full flex items-center justify-center p-3 text-center text-sm" style={{ aspectRatio: '3 / 4', background: '#f4efe7', borderRadius: 16, color: '#b91c1c' }}>{n && tooSmall ? 'Too small to put on' : 'Not ready for this size yet'}</div>
+              </div>
+            {!n || !pick || tooSmall ? <div className={`w-full flex items-center justify-center p-3 text-center text-sm ${big ? 'aspect-[2/1]' : 'aspect-[3/4]'} sm:aspect-[3/4]`} style={{ background: '#f4efe7', borderRadius: 16, color: '#b91c1c' }}>{n && tooSmall ? 'Too small to put on' : 'Not ready for this size yet'}</div>
               : <View garment={`${ROOT}/${product}/${z}`} top frame={topFrame} onReach={(bot, r) => { const k = `${product}|${pick.key}|${z}`; setReach(m => m[k] && Math.abs(m[k].bot - bot) < 1e-3 && Math.abs(m[k].r - r) < 1e-3 ? m : { ...m, [k]: { bot, r } }); }} bodyKey={pick.key} centre={meta!.centre} bodyDir={n.pose === 'apose' ? `${bodyDir}_apose` : bodyDir} heightM={pick.body.height / 100} look={lookProp} />}
             {n && <div className="text-xs space-y-0.5">
               <div className="font-semibold" style={{ color }}>{label}</div>
@@ -894,6 +897,7 @@ export default function FitWidget() {
           </section>
         ))}
       </div>}
+      {!isTop && <BigToggle big={big} setBig={setBig} show={!!pick && rows.some(r => r.st && !r.st.hide)} />}
       {!isTop && <div className="grid grid-cols-2 gap-3">
         {rows.map(({ z, st, yours }) => {
           const n = st?.now, hidden = !st || st.hide;
@@ -902,8 +906,8 @@ export default function FitWidget() {
           return (
             <section key={z} className={`space-y-1 ${big ? 'col-span-2 sm:col-span-1' : ''}`}>
               <div className="flex items-baseline gap-2"><span className="font-semibold">{z}</span>{yours && <span className="text-xs rounded-full px-2" style={{ background: '#1c1917', color: '#fff' }}>suggested</span>}
-                {!hidden && pick && <BigToggle big={big} setBig={setBig} />}</div>
-              {hidden || !pick ? <div className="w-full flex items-center justify-center p-3 text-center text-sm" style={{ aspectRatio: '3 / 4', background: '#f4efe7', borderRadius: 16, color: herFuller ? '#57534e' : '#b91c1c' }}>{st?.reason ?? 'Not available for this body'}</div>
+</div>
+              {hidden || !pick ? <div className={`w-full flex items-center justify-center p-3 text-center text-sm ${big ? 'aspect-[2/1]' : 'aspect-[3/4]'} sm:aspect-[3/4]`} style={{ background: '#f4efe7', borderRadius: 16, color: herFuller ? '#57534e' : '#b91c1c' }}>{st?.reason ?? 'Not available for this body'}</div>
                 : <View garment={`${ROOT}/${product}/${mode}/${z}`} top={false} bodyKey={pick.key} centre={meta!.centre} bodyDir={bodyDir} heightM={pick.body.height / 100} />}
               {n && (!hidden || herFuller) && <div className="text-xs space-y-0.5">
                 <div className="font-semibold" style={{ color: TONE[n.tone] }}>{n.label}</div>
