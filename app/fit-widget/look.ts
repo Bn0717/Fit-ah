@@ -111,10 +111,16 @@ export function relaxHands(P: Float32Array, idx: ArrayLike<number>, heightM: num
     const a = idx[f], b = idx[f + 1], c = idx[f + 2];
     if (low(a) && low(b)) join(a, b); if (low(b) && low(c)) join(b, c); if (low(a) && low(c)) join(a, c);
   }
-  const at = new Map<string, number>();   // seam twins: same position = same piece
+  // seam twins: same position = same piece. Positions come from the same 16-bit numbers, so twins are bit-identical:
+  // a number hash of the bits + an exact check (text keys took ~9 ms on a Mac, ~30 ms on a phone, per body)
+  const bits = new Uint32Array(P.buffer, P.byteOffset, P.length), at = new Map<number, number[]>();
   for (let i = 0; i < n; i++) if (low(i)) {
-    const k = `${P[i * 3].toFixed(5)},${P[i * 3 + 1].toFixed(5)},${P[i * 3 + 2].toFixed(5)}`;
-    const j = at.get(k); if (j === undefined) at.set(k, i); else join(i, j);
+    const x = bits[i * 3], y = bits[i * 3 + 1], z = bits[i * 3 + 2];
+    const k = (Math.imul(x, 73856093) ^ Math.imul(y, 19349663) ^ Math.imul(z, 83492791)) >>> 0;
+    const l = at.get(k);
+    if (!l) { at.set(k, [i]); continue; }
+    const j = l.find(o => bits[o * 3] === x && bits[o * 3 + 1] === y && bits[o * 3 + 2] === z);
+    if (j === undefined) l.push(i); else join(i, j);
   }
   const pieces = new Map<number, number[]>();
   for (let i = 0; i < n; i++) if (low(i)) { const r = find(i); let l = pieces.get(r); if (!l) pieces.set(r, l = []); l.push(i); }
