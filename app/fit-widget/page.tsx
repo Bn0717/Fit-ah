@@ -132,9 +132,10 @@ const retryable = <T,>(k: string, f: () => Promise<T | null>) => {
   });
   return p;
 };
+// a picture's bytes: may start before three.js has loaded (texFile, below)
+const texFile = (url: string) => retryable<ArrayBuffer>(`texfile ${url}`, async () => { const r = await fetch(url); return r.ok ? r.arrayBuffer() : null; });
 const loadTex = (THREE: typeof import('three'), url: string) => retryable<Tex>(`tex ${url}`, async () => {
-  const r = await fetch(url); if (!r.ok) return null;
-  const b = await r.arrayBuffer();
+  const b = await texFile(url); cache.delete(`texfile ${url}`); if (!b) return null;   // the bytes are not kept once read
   return retryable<Tex>(`texbytes ${bytesKey(b)}`, async () => {
     const im = await decodeImage(b), flat = flatColour(im);
     // a one-colour picture keeps only its colour: the decoded picture (~3 MB) is let go (iOS counts it too)
@@ -372,6 +373,7 @@ async function packGroup(s: Stage, id: string, fr: { o: number[]; s: number[] },
       geo.setAttribute('hairDist', new THREE.BufferAttribute(a.dist, 1)); geo.setAttribute('hairFlow', new THREE.BufferAttribute(a.flow, 3));
       geo.setAttribute('hairVol', new THREE.BufferAttribute(a.vol, 3));
       const sh = hairShade(id, pk.scalpColor, hair.toneT, p.alphaTest ?? 0.45, hair.colour);
+      if (t.userData.flat) console.warn(`hair ${id}: a one-colour picture (its cut-out needs the picture)`);
       const edge = new THREE.Mesh(geo, hairMaterial(THREE, t, sh, true)); edge.renderOrder = 1;
       const body = new THREE.Mesh(geo, hairMaterial(THREE, t, sh, false));
       body.userData.cut = edge.userData.cut = p.alphaTest ?? 0.45;   // for a new colour in place (tintHair)
@@ -382,13 +384,14 @@ async function packGroup(s: Stage, id: string, fr: { o: number[]; s: number[] },
       : new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, alphaTest: p.alphaTest ?? 0.45, transparent: !!p.transparent, opacity: p.opacity ?? 1, depthWrite: !p.transparent });
     if (p.color) mat.color.setRGB(p.color[0], p.color[1], p.color[2]);
     if (t) applyTex(mat, t);
-    if (p.name === 'eyelashes' && t) {
+    const real = !!t && !t.userData.flat;   // the shaders below read the picture itself
+    if (p.name === 'eyelashes' && real) {
       // round 6: thinner, softer lashes: the texture's alpha only (its colour is black), the colour set by the skin tone
       mat.alphaTest = 0.4;
       mat.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', 'diffuseColor.a *= texture2D( map, vMapUv ).a;'); };
       mat.customProgramCacheKey = () => 'fitah-lash';
     }
-    if (p.name === 'eyes' && t && mat instanceof THREE.MeshStandardMaterial) {
+    if (p.name === 'eyes' && real && mat instanceof THREE.MeshStandardMaterial) {
       // round 6: brighter whites (a glow from their own texture was tried: it lit the brown irises red)
       // and the texture's red-brown irises (they read as red on a phone) turned to a warm brown
       mat.color.setRGB(0.88, 0.85, 0.81);
@@ -567,7 +570,11 @@ function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, frame, on
     // the two files of this body start at once (with the shared files); dropped if the body changes before they arrive
     const bodyF = wantBody(`${ROOT}/${bodyDir}`, file(bodyKey)), garmentF = wantBody(garment, file(bodyKey));
     const bases = Promise.all([loadBase(`${ROOT}/${bodyDir}`), loadBase(garment)]);   // while three.js loads
-    bases.catch(() => {});
+    // the product's pictures and the body's skin start downloading as soon as their names are known (not after three.js)
+    bases.then(([b, g]) => {
+      for (const n of new Set(g.base.parts.map(q => q.texture).filter(Boolean))) void texFile(`${g.dir}/${n}`);
+      if (b.base.parts[0].texture) void texFile(`${b.dir}/${b.base.parts[0].texture}`);
+    }).catch(() => {});
     (async () => {
       const s = await ready; if (!s || dead) return;
       note(`picture ${garment.split('/').slice(-2).join('/')} on ${bodyKey}`);
@@ -640,7 +647,8 @@ function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, frame, on
       g.add(bodyG); g.add(build(THREE, pantsL, gD, pantsT, true));
       // shaders compiled (in parallel where the GPU driver can) before the swap: the first draw of a new product used
       // to stall the page while ~8 shader variants compiled on the main thread
-      // bounded: on a context lost meanwhile, three's readiness poll never settles (the card would stay blank)
+      // bounded: on a context lost meanwhile, three's readiness poll never settles (the card would stay blank). That
+      // poll keeps running in three until reload (a small leak, accepted: a lost context ends in the paused card's reload)
       if (gl && !gl.lost) await Promise.race([gl.r.compileAsync(g, s.cam, s.scene).catch(() => {}), new Promise(r => setTimeout(r, 2000))]);
       if (dead) { disposeTree(g); return; }
       setContent(s, g);

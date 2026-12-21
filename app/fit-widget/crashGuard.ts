@@ -16,10 +16,11 @@ function init() {
   read = true;
   const prev = safe(() => sessionStorage.getItem(ALIVE), null);
   // a reload asked by a "paused" card counts too: that load draws lighter as well
-  const lite = safe(() => sessionStorage.getItem(LITE), null) !== null; safe(() => sessionStorage.removeItem(LITE), undefined);
-  crashed = prev !== null || lite;
+  const lite = safe(() => sessionStorage.getItem(LITE), null); safe(() => sessionStorage.removeItem(LITE), undefined);
+  crashed = prev !== null || lite !== null;
+  const was = prev ?? lite;   // the actions before the kill, or before the paused card's reload
   if (crashed) safe(() => localStorage.setItem(LAST, JSON.stringify({ at: new Date().toISOString(),
-    trail: prev !== null ? safe(() => JSON.parse(prev), []) : ['reload asked by a paused card'] })), undefined);
+    trail: was !== null ? safe(() => JSON.parse(was), []) : [] })), undefined);
 }
 
 /** true when the previous load in this tab was closed while the widget was on screen (an out-of-memory kill) */
@@ -40,7 +41,7 @@ export function startGuard(): () => void {
 
 /** reload this page drawing lighter (the phone took the 3D drawing away: do not go back to the same load) */
 export function reloadLighter() {
-  safe(() => sessionStorage.setItem(LITE, '1'), undefined); note('reload asked (paused card)');
+  note('reload asked (paused card)'); safe(() => sessionStorage.setItem(LITE, JSON.stringify(trail.slice(-30))), undefined);
   dispatchEvent(new Event('fitah-before-reload'));   // the page saves what the shopper typed
   location.reload();
 }
