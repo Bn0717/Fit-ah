@@ -15,7 +15,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { jeansState, type PantsData } from '../fit-lab/jeansFit';
 import { bustFromBra, lengthWords, pushOutside, pushOutsideLegs, suggestTop, type GridMeta } from '../fit-lab/engine';
-import { crashedBefore, lastCrash, note } from './crashGuard';
+import { crashedBefore, lastCrash, note, startGuard } from './crashGuard';
 import WomenInputs, { INPUT, bustOf, rangesOf, readIn, saveIn, waistHipOf, type WomenIn } from './WomenInputs';
 import { browColour, HAIR_COLOURS, hairAttributes, hairMaterial, hairShade, headFrame, lashColour, pushHairOut, readLook, readPart, relaxHands, saveLook, scalpColour, setHairShade, type LookChoice, type LookIndex, type PackPart } from './look';
 
@@ -79,21 +79,34 @@ type Tex = import('three').Texture;
 // The same picture is kept once on the GPU, whatever its address: every size / belt folder ships its own copy of the
 // product's textures (a women's tee session uploaded the same 768x1024 image ~10 times, ~4 MB of GPU each: phones
 // ran out of memory and the tab was closed, 21 Dec 2026). Keyed by the file's bytes (FNV-1a + length: works on a phone
-// over plain http, where crypto.subtle is missing); decoded off the main thread (createImageBitmap)
+// over plain http, where crypto.subtle is missing; ~10-30 ms per MB on a phone); decoded off the main thread (createImageBitmap)
 const bytesKey = (b: ArrayBuffer) => {
   const u = new Uint8Array(b); let h = 0x811c9dc5;
   for (let i = 0; i < u.length; i++) h = Math.imul(h ^ u[i], 0x01000193);
   return `${u.length}:${(h >>> 0).toString(16)}`;
 };
-const loadTex = (THREE: typeof import('three'), url: string) => once(`tex ${url}`, async (): Promise<Tex | null> => {
-  try {
-    const r = await fetch(url); if (!r.ok) return null;
-    const b = await r.arrayBuffer();
-    return await once(`texbytes ${bytesKey(b)}`, async (): Promise<Tex | null> => {
-      const bmp = await createImageBitmap(new Blob([b]), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
-      const t = new THREE.Texture(bmp); t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true; return t;
-    });
-  } catch { return null; }
+// Safari before 17 ignores createImageBitmap's options (premultiplied alpha: dark fringes on the hair cards); three.js's
+// own loaders avoid it there too: those decode through an <img>
+const OLD_SAFARI = (() => {
+  if (typeof navigator === 'undefined') return false;
+  const m = /Version\/(\d+)[\d.]* (Mobile\/\S+ )?Safari/.exec(navigator.userAgent);
+  return !!m && +m[1] < 17;
+})();
+async function decodeImage(b: ArrayBuffer): Promise<ImageBitmap | HTMLImageElement> {
+  const blob = new Blob([b]);
+  if (!OLD_SAFARI && typeof createImageBitmap === 'function') return createImageBitmap(blob, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+  const u = URL.createObjectURL(blob), img = new Image();
+  try { img.src = u; await img.decode(); return img; } finally { URL.revokeObjectURL(u); }
+}
+// a failed download or decode (a network blip, memory pressure) is not remembered: the next view asks again
+const retryable = <T,>(k: string, f: () => Promise<T | null>) =>
+  once(k, async (): Promise<T | null> => { let v: T | null = null; try { v = await f(); } catch { v = null; } if (v === null) cache.delete(k); return v; });
+const loadTex = (THREE: typeof import('three'), url: string) => retryable<Tex>(`tex ${url}`, async () => {
+  const r = await fetch(url); if (!r.ok) return null;
+  const b = await r.arrayBuffer();
+  return retryable<Tex>(`texbytes ${bytesKey(b)}`, async () => {
+    const t = new THREE.Texture(await decodeImage(b)); t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true; return t;
+  });
 });
 // only the textures of the parts that are drawn and can come into the picture (want; default: all): e.g. the women's
 // body never downloads its men's hair (hidden by the look) or, for a top framed chin to hips, its shoes
@@ -232,11 +245,11 @@ function build(THREE: typeof import('three'), L: Loaded, sh: Shape, tex: Map<str
 // Kept while any view is on the page.
 type Three = typeof import('three');
 let gl: { r: import('three').WebGLRenderer; users: number; lost: boolean } | null = null;
-const drawSize = { x: 0, y: 0 };
+const drawSize = { x: 0, y: 0 };   // the shared renderer's size (it only grows)
 const TOUCH = typeof window !== 'undefined' && matchMedia('(pointer: coarse)').matches;
 const DEBUG = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('debug') === '1';
-let glLost = 0;   // the shared renderer's size (it only grows)
-const GL_RESTORED = 'fitah-gl-restored';
+let glLost = 0;   // contexts lost this page (?debug=1)
+const GL_RESTORED = 'fitah-gl-restored', GL_DEAD = 'fitah-gl-dead';
 function takeRenderer(THREE: Three) {
   if (!gl) {
     // opaque, painted the card colour (nothing can show through a model's edges)
@@ -249,7 +262,11 @@ function takeRenderer(THREE: Three) {
     // picture meanwhile (nothing is drawn), and when the browser gives it back (three.js re-uploads what it needs)
     // every view draws again
     const g = gl;
-    r.domElement.addEventListener('webglcontextlost', e => { e.preventDefault(); g.lost = true; glLost++; note('webgl context lost'); });
+    r.domElement.addEventListener('webglcontextlost', e => {
+      e.preventDefault(); g.lost = true; glLost++; note('webgl context lost');
+      // not given back (iOS under memory pressure often never restores it): the cards say so instead of freezing
+      setTimeout(() => { if (g.lost) { note('webgl not restored'); window.dispatchEvent(new Event(GL_DEAD)); } }, 3000);
+    });
     r.domElement.addEventListener('webglcontextrestored', () => { g.lost = false; r.setClearColor(0xf4efe7, 1); drawSize.x = drawSize.y = 0; window.dispatchEvent(new Event(GL_RESTORED)); });   // the clear colour does not survive (it came back black)
   }
   gl.users++; return gl.r;
@@ -450,6 +467,13 @@ function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, frame, on
   // never loops); this card reports its own through onReach (a ref: not a picture dependency)
   const fb = frame?.bot != null ? Math.round(frame.bot * 1000) / 1000 : null, fr = Math.round((frame?.r ?? 0) * 1000) / 1000, fw = !!frame?.wide;
   const reachRef = useRef(onReach), frameRef = useRef({ fb, fr, fw });
+  // the phone took the 3D drawing away and did not give it back: a plain message with a way back, not a frozen card
+  const [paused, setPaused] = useState(false);
+  useEffect(() => {
+    const off = () => setPaused(true), on = () => setPaused(false);
+    addEventListener(GL_DEAD, off); addEventListener(GL_RESTORED, on);
+    return () => { removeEventListener(GL_DEAD, off); removeEventListener(GL_RESTORED, on); };
+  }, []);
   useEffect(() => { lookRef.current = look ?? null; reachRef.current = onReach; frameRef.current = { fb, fr, fw }; });
   // the renderer: made once per view; drawn only when something changes (a drag, a resize, a new picture), not every frame
   useEffect(() => {
@@ -476,11 +500,11 @@ function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, frame, on
       const render = () => { if (!raf && !dead) raf = requestAnimationFrame(frame); };
       ctl.addEventListener('change', render);
       addEventListener(GL_RESTORED, render); onGone = () => removeEventListener(GL_RESTORED, render);
-      // sharp enough without drawing 9x the pixels on a phone: pixel ratio at most 1.5 on a touch screen or up to 768 px
-      // wide (a big phone turned sideways is wider than 768 px and drew at 2: ~1.8x the pixels), else 2
+      // sharp enough without drawing 9x the pixels on a phone: pixel ratio at most 1.5 up to 768 px wide or on a touch
+      // screen under 1024 px (a big phone turned sideways is wider than 768 px and drew at 2: ~1.8x the pixels), else 2
       let lw = 0, lh = 0, lp = 0;
       const fit = () => {
-        const w = el.clientWidth, h = el.clientHeight, pr = crashedBefore() ? 1 : Math.min(devicePixelRatio, innerWidth <= 768 || TOUCH ? 1.5 : 2);   // lighter after a crash
+        const w = el.clientWidth, h = el.clientHeight, pr = crashedBefore() ? 1 : Math.min(devicePixelRatio, innerWidth <= 768 || (TOUCH && innerWidth < 1024) ? 1.5 : 2);   // lighter after a crash
         if (!w || !h || (w === lw && h === lh && pr === lp)) return;
         lw = w; lh = h; lp = pr;
         cv.width = Math.floor(w * pr); cv.height = Math.floor(h * pr); cv.style.width = `${w}px`; cv.style.height = `${h}px`;
@@ -619,6 +643,8 @@ function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, frame, on
     <div ref={ref} className="w-full" style={{ aspectRatio: '3 / 4', background: '#f4efe7', borderRadius: 16, overflow: 'hidden' }}>{err && <p className="p-3 text-xs" style={{ color: '#b91c1c' }}>{err}</p>}</div>
     {!err && <button type="button" onClick={turn} aria-label={`Turn size ${garment.split('/').pop()} around`} className="absolute bottom-2 right-2 rounded-full px-2.5 py-1 text-xs"
       style={{ background: 'rgba(255,255,255,.85)', boxShadow: '0 1px 3px rgba(0,0,0,.15)' }}>↻ Turn around</button>}
+    {paused && <button type="button" onClick={() => location.reload()} className="absolute inset-0 flex items-center justify-center p-4 text-center text-sm"
+      style={{ background: 'rgba(244,239,231,.92)', borderRadius: 16, color: '#1c1917' }}>Your phone paused the 3D picture to save memory. Tap to show it again.</button>}
   </div>;
 }
 
@@ -640,6 +666,7 @@ function useSettled<T>(v: T, ms: number, reset: string): T {
 }
 
 export default function FitWidget() {
+  useEffect(() => startGuard(), []);   // notices an out-of-memory kill on the next load (crashGuard.ts)
   // the product folder from ?p= (letters, digits, - and _ only: it becomes part of a file path)
   // (read once on the client; the server renders nothing until the product's info has loaded, so no mismatch)
   const [product] = useState<string | null>(() => {
