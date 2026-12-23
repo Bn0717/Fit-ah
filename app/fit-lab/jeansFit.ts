@@ -223,7 +223,7 @@ type Judged = Pick<JeansState, 'hide' | 'cantPullOn' | 'looseElastic' | 'now'> |
  *  size passes (20 Dec 2026: tape waist 108 got "M, very tight" while the 3XL elastic stretches 9 cm round her): of the
  *  sizes not too tight, with or without a picture, the one with the least room, else the one nearest to having room.
  *  Never one whose elastic would slip down (22 Dec 2026: 145 cm / bust 106 got that when the XXL picture had failed).
- *  Every judged size too small: the largest. Else the first drawn size. */
+ *  Every judged size too small: the largest. Else the first drawn size, else the first that closes by the numbers. */
 export function suggestPants(all: Judged[]): number {
   const first = all.findIndex(s => s && !s.hide && s.now && s.now.waistEase >= 0 && s.now.tone !== 'red');
   if (first >= 0) return first;
@@ -234,5 +234,8 @@ export function suggestPants(all: Judged[]): number {
   if (ok.length) return ok.reduce((a, b) => (b.ease > a.ease ? b : a)).k;
   const judged = all.map((s, k) => ({ k, s })).filter(x => x.s?.now);
   if (judged.length && judged.every(x => x.s!.now!.waistEase < 0)) return judged[judged.length - 1].k;
-  return all.findIndex(s => s && !s.hide);
+  const drawn = all.findIndex(s => s && !s.hide);
+  if (drawn >= 0) return drawn;
+  // no picture at all: the size that fits by the numbers (145 cm / bust 106 barrel jeans showed 22inch, the 32inch closes)
+  return judged.find(x => x.s!.now!.waistEase >= 0 && !x.s!.looseElastic)?.k ?? -1;
 }

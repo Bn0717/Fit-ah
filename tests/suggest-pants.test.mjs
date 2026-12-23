@@ -18,3 +18,6 @@ test('no size has room: the nearest one; every size too small: the largest', () 
   assert.equal(suggestPants([s(-20, 'red'), s(-12, 'red')]), 1);
 });
 test('sizes that were never judged are skipped', () => assert.equal(suggestPants([null, s(2), null]), 1));
+test('no picture at all: the size that closes by the numbers, not the smallest', () => {
+  assert.equal(suggestPants([failed(-23), failed(-3), failed(1.4)]), 2);
+});
