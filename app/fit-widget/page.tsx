@@ -256,7 +256,10 @@ function shapeCached<T>(k: string, make: () => T): T {
 }
 // inside = a garment: its inside (the back faces; the triangles face outward) gets a little of its own colour as light,
 // so the inside of the back neck reads as the same fabric, not a grey band (no vertex is moved)
-function build(THREE: typeof import('three'), L: Loaded, sh: Shape, tex: Map<string, Tex | null>, inside = false) {
+// overM: drawn as if this many metres nearer the camera when compared with what is behind it (its place in the picture
+// does not change), so leggings a hair outside a shirt's hem do not show through as a dark notch (22 Dec 2026)
+const OVER = 0.005;   // 5 mm: the leggings were up to 4 mm outside (XS on 145 cm / bust 80); 3 mm left specks
+function build(THREE: typeof import('three'), L: Loaded, sh: Shape, tex: Map<string, Tex | null>, inside = false, overM = 0) {
   const { P, N } = sh, arrays = arraysOf(L);
   const group = new THREE.Group(); let vo = 0;
   L.base.parts.forEach((p, pi) => {
@@ -269,8 +272,12 @@ function build(THREE: typeof import('three'), L: Loaded, sh: Shape, tex: Map<str
       const mat = new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0, side: THREE.DoubleSide, color: p.color ? new THREE.Color(p.color[0], p.color[1], p.color[2]) : 0xffffff });
       const t = p.texture ? tex.get(p.texture) : null; if (t) applyTex(mat, t);
       if (inside) {
-        mat.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n\tif (!gl_FrontFacing) totalEmissiveRadiance += diffuseColor.rgb * 0.55;'); };
-        mat.customProgramCacheKey = () => 'fitah-inside';
+        mat.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n\tif (!gl_FrontFacing) totalEmissiveRadiance += diffuseColor.rgb * 0.55;');
+          if (overM) sh.vertexShader = sh.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
+\tvec4 nearer = projectionMatrix * (mvPosition + vec4(0.0, 0.0, ${overM.toFixed(4)}, 0.0));
+\tgl_Position.z = nearer.z / nearer.w * gl_Position.w;`);
+        };
+        mat.customProgramCacheKey = () => `fitah-inside ${overM}`;
       }
       const m = new THREE.Mesh(g, mat); m.name = p.mesh; m.userData.part = pi; m.userData.material = p.material; m.userData.texture = p.texture;
       group.add(m);
@@ -651,7 +658,7 @@ function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, frame, on
       if (dead) return;
       const g = new THREE.Group();
       const bodyG = build(THREE, bodyL, bodyD, bodyT);
-      g.add(bodyG); g.add(build(THREE, pantsL, gD, pantsT, true));
+      g.add(bodyG); g.add(build(THREE, pantsL, gD, pantsT, true, top ? OVER : 0));
       // shaders compiled (in parallel where the GPU driver can) before the swap: the first draw of a new product used
       // to stall the page while ~8 shader variants compiled on the main thread
       // bounded: on a context lost meanwhile, three's readiness poll never settles (the card would stay blank). That
@@ -968,6 +975,16 @@ export default function FitWidget() {
   if (off || !product || !info) return null;
   // one shown size drawn arms-out (snug: blender/armsdown_apose_pairs.py) beside an arms-down one: the arms-out one looks
   // wider than it is, so it says why (scripts/fitlab/widget_pose_check.mjs lists the bodies where this happens)
+  // rides up: ends 5 cm+ shorter than the brand's length. Real life: a hem narrower than the hips or tummy sits above
+  // them. In both arm poses (22 Dec 2026: all 65 such women's pairs are narrower than her hips; loose arms-out shirts are
+  // not shorter). The size to try is the first bigger one simulated within 3 cm of its length: the next one up often
+  // rides up as much
+  const shorter = (z: string) => { const L = tops?.[z]?.chart?.length, n = pick && tops?.[z]?.bodies[pick.key]; return L && n ? L - n.length_cm : null; };
+  const rideUp = (z: string) => {
+    const d = shorter(z), L = tops?.[z]?.chart?.length; if (d == null || d < 5 || !L || !info) return null;
+    const to = info.sizes.slice(info.sizes.indexOf(z) + 1).find(y => { const e = shorter(y); return e != null && e < 3; });
+    return `Rides up about ${lenTxt(Math.round(d))}: the hem is snug around you, so it sits higher than its ${lenTxt(L)} length.${to ? ` ${to} hangs straight.` : ''}`;
+  };
   const shownPoses = topRows.filter(r => r.n && !r.tooSmall).map(r => r.n!.pose === 'apose');
   // one frame for all the shown cards: down to the lowest hem shown (m), arms-out width if any is drawn arms-out
   const shownN = topRows.filter(r => r.n && !r.tooSmall).map(r => r.n!);
@@ -1067,10 +1084,7 @@ export default function FitWidget() {
               {!(wIn && yours && !tooSmall) && <div>{bustWord}: {ease >= 0 ? `${ease.toFixed(0)} cm of room` : `${(-ease).toFixed(0)} cm too small`}</div>}
               {wIn && shapeLines(z, n).map(t => <div key={t} style={{ color: '#92400e' }}>{t}</div>)}
               <div>Length: {n.hem_front_cm != null && n.crotch_cm != null && pick ? `${lengthWords(n.hem_front_cm, n.crotch_cm, pick.body.height)} (${lenTxt(n.length_cm)})` : lenTxt(n.length_cm)}</div>
-              {/* rides up: ends 6 cm+ shorter than the brand's length because the hem is snug around her (real life: a hem
-                  narrower than the hips or tummy sits above them; 32 of 672 pairs, snug sizes on full figures; 17 Dec 2026) */}
-              {!tooSmall && n.pose !== 'apose' && (() => { const L = tops?.[z]?.chart?.length; return L && L - n.length_cm >= 6
-                ? <div style={{ opacity: 0.8 }}>Rides up about {lenTxt(Math.round(L - n.length_cm))}: the hem is snug around you, so it sits higher than its {lenTxt(L)} length.{z !== info.sizes[info.sizes.length - 1] ? ' A size up hangs straighter.' : ''}</div> : null; })()}
+              {!tooSmall && rideUp(z) && <div style={{ opacity: 0.8 }}>{rideUp(z)}</div>}
             </div>}
           </section>
         ))}
