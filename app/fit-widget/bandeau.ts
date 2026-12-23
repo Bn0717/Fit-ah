@@ -12,12 +12,13 @@ export function torsoMask(b64: string = TORSO, n = SKIN_VERTS) {
   for (let i = 0; i < n; i++) out[i] = (s.charCodeAt(i >> 3) >> (i & 7)) & 1;
   return out;
 }
-// the lines: just inside the lowest / highest points of the patch on this body (metres above the floor)
+// the lines: just inside the lowest / highest points of the patch on this body (metres above the floor). Low by 0.5 %, not 2 %: on
+// four full bodies the bottom row holds under 2 % of the points, and the line jumped to the next row, 4 cm up
 export function bandOf(top: ArrayLike<number>) {
   const y: number[] = [];
   for (let i = 1; i < top.length; i += 3) y.push(top[i]);
   y.sort((a, b) => a - b);
-  return { lo: y[Math.floor(y.length * 0.02)], hi: y[Math.floor(y.length * 0.98)] };
+  return { lo: y[Math.max(1, Math.floor(y.length * 0.005))], hi: y[Math.floor(y.length * 0.98)] };
 }
 
 type Band = { lo: number; hi: number };

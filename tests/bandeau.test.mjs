@@ -21,3 +21,9 @@ test('bandOf: a stray point does not move the lines', () => {
   const b = bandOf(P);
   assert.ok(b.lo > 0.99 && b.lo < 1.01 && b.hi > 1.19 && b.hi <= 1.2);
 });
+
+test('bandOf: a bottom row of about 1 % of the points still sets the line', () => {
+  const P = []; for (let i = 0; i < 990; i++) P.push(0, 1.04 + i / 5000, 0);
+  for (let i = 0; i < 10; i++) P.push(0, 1, 0);
+  assert.equal(bandOf(P).lo, 1);
+});

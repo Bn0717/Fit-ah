@@ -504,7 +504,7 @@ function setContent(s: Stage, g: import('three').Group | null) {
 }
 
 // garment: the size's widget folder; top = a shirt (framed chin to hips, the women's plain top hidden under it), else
-// pants (framed chest down, the body's basic leggings hidden under them); heightM = the body's height, for framing;
+// pants (framed neck to floor, the body's basic leggings hidden under them); heightM = the body's height, for framing;
 // look (women): hair / brows / skin tone on the body, and the picture framed from the hair down to below the hem
 // phones only, one above the cards: stacks them full width ("Bigger pictures") or back side by side; shown while any
 // card has a picture, and always while on (so it can be turned off when new numbers hide every picture)
