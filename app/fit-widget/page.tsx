@@ -14,7 +14,7 @@
 //    no code change (16 Nov 2026, women's bodies).
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { jeansState, type PantsData } from '../fit-lab/jeansFit';
-import { bustFromBra, lengthWords, pushOutside, pushOutsideLegs, suggestTop, type GridMeta } from '../fit-lab/engine';
+import { bustFromBra, lengthWords, pushOutside, pushOutsideLegs, ridesUp, suggestTop, type GridMeta } from '../fit-lab/engine';
 import { crashedBefore, lastCrash, note, reloadLighter, startGuard } from './crashGuard';
 import WomenInputs, { INPUT, bustOf, rangesOf, readIn, saveIn, waistHipOf, type WomenIn } from './WomenInputs';
 import { browColour, HAIR_COLOURS, hairAttributes, hairMaterial, hairShade, headFrame, lashColour, pushHairOut, readLook, readPart, relaxHands, saveLook, scalpColour, setHairShade, type LookChoice, type LookIndex, type PackPart } from './look';
@@ -973,18 +973,15 @@ export default function FitWidget() {
     return `${onChart ? `${info?.brand ?? 'The brand'}'s size for your bust. ` : ''}${Math.round(ease)} cm of room at the bust: ${look}.${alsoFits}`;
   };
   if (off || !product || !info) return null;
+  const rideUp = (z: string) => {
+    const r = ridesUp(z, info.sizes, y => { const L = tops?.[y]?.chart?.length, n = pick && tops?.[y]?.bodies[pick.key]; return L && n ? L - n.length_cm : null; });
+    if (!r) return null;
+    // her hips differ from the drawn body's: what is seen is the model's, and the line about her own hips says the rest
+    if (Math.abs(dH) > 3) return `On this model it rides up about ${lenTxt(Math.round(r.cm))}.`;
+    return `Rides up about ${lenTxt(Math.round(r.cm))}: the hem is snug around the hips.${r.straight ? ` ${r.straight} hangs to its full length.` : ''}`;
+  };
   // one shown size drawn arms-out (snug: blender/armsdown_apose_pairs.py) beside an arms-down one: the arms-out one looks
   // wider than it is, so it says why (scripts/fitlab/widget_pose_check.mjs lists the bodies where this happens)
-  // rides up: ends 5 cm+ shorter than the brand's length. Real life: a hem narrower than the hips or tummy sits above
-  // them. In both arm poses (22 Dec 2026: all 65 such women's pairs are narrower than her hips; loose arms-out shirts are
-  // not shorter). The size to try is the first bigger one simulated within 3 cm of its length: the next one up often
-  // rides up as much
-  const shorter = (z: string) => { const L = tops?.[z]?.chart?.length, n = pick && tops?.[z]?.bodies[pick.key]; return L && n ? L - n.length_cm : null; };
-  const rideUp = (z: string) => {
-    const d = shorter(z), L = tops?.[z]?.chart?.length; if (d == null || d < 5 || !L || !info) return null;
-    const to = info.sizes.slice(info.sizes.indexOf(z) + 1).find(y => { const e = shorter(y); return e != null && e < 3; });
-    return `Rides up about ${lenTxt(Math.round(d))}: the hem is snug around you, so it sits higher than its ${lenTxt(L)} length.${to ? ` ${to} hangs straight.` : ''}`;
-  };
   const shownPoses = topRows.filter(r => r.n && !r.tooSmall).map(r => r.n!.pose === 'apose');
   // one frame for all the shown cards: down to the lowest hem shown (m), arms-out width if any is drawn arms-out
   const shownN = topRows.filter(r => r.n && !r.tooSmall).map(r => r.n!);
@@ -1080,11 +1077,11 @@ export default function FitWidget() {
             {n && <div className="text-xs space-y-0.5">
               <div className="font-semibold" style={{ color }}>{label}</div>
               {wIn && yours && !tooSmall && <div style={{ opacity: 0.8 }}>{why(z, ease, tier, onChart, label, closer)}</div>}
-              {n.pose === 'apose' && mixedPose && <div style={{ opacity: 0.7 }}>Arms out in this view: it fits a little slimmer than it looks.</div>}
+              {n.pose === 'apose' && mixedPose && !tooSmall && <div style={{ opacity: 0.7 }}>Arms out in this view: it fits a little slimmer than it looks.</div>}
               {!(wIn && yours && !tooSmall) && <div>{bustWord}: {ease >= 0 ? `${ease.toFixed(0)} cm of room` : `${(-ease).toFixed(0)} cm too small`}</div>}
               {wIn && shapeLines(z, n).map(t => <div key={t} style={{ color: '#92400e' }}>{t}</div>)}
               <div>Length: {n.hem_front_cm != null && n.crotch_cm != null && pick ? `${lengthWords(n.hem_front_cm, n.crotch_cm, pick.body.height)} (${lenTxt(n.length_cm)})` : lenTxt(n.length_cm)}</div>
-              {!tooSmall && rideUp(z) && <div style={{ opacity: 0.8 }}>{rideUp(z)}</div>}
+              {!tooSmall && (t => t && <div style={{ opacity: 0.8 }}>{t}</div>)(rideUp(z))}
             </div>}
           </section>
         ))}
@@ -1108,6 +1105,7 @@ export default function FitWidget() {
                   : n.elasticExtension != null && n.tone !== 'red' ? `the elastic stretches ${(-n.waistEase).toFixed(1)} cm to fit`
                   : `${(-n.waistEase).toFixed(1)} cm too small`}</div>
                 <div>Hem: {n.hem <= 0.5 ? 'rests on the shoes' : `${n.hem.toFixed(0)} cm above the floor`}</div>
+                {yours && n.tone === 'amber' && n.waistEase >= 0 && (o => o && <div style={{ opacity: 0.8 }}>The smallest size that closes on you. {o.z} gives {(o.st!.now!.waistEase - n.waistEase).toFixed(1)} cm more room.</div>)(rows.find(r => !r.yours && r.st?.now?.tone === 'green' && r.st.now.waistEase > n.waistEase))}
                 {n.drop > 1 && <div>Slips {n.drop.toFixed(0)} cm without a belt</div>}
               </div>}
             </section>

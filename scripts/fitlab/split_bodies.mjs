@@ -9,6 +9,7 @@
 import { readFileSync, writeFileSync, mkdirSync, statSync } from 'node:fs';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { spawnSync } from 'node:child_process';
+import { coherentWinding } from './coherent_winding.mjs';
 // options: --skip hair,eyebrow  leaves those parts out (matched in the mesh or material name; a pants widget is framed
 //          from the chest down); --tex 1024  shrinks textures to that many pixels on the long side (macOS sips)
 const argv = process.argv.slice(2);
@@ -49,6 +50,7 @@ for (const m of j.meshes) {
     const idx = p.indices !== undefined ? acc(p.indices) : Float32Array.from({ length: n }, (_, i) => i);
     const uv = p.attributes.TEXCOORD_0 !== undefined ? acc(p.attributes.TEXCOORD_0) : new Float32Array(n * 2);
     const big = n > 65535, I = big ? Uint32Array.from(idx) : Uint16Array.from(idx);
+    if (/^jeans/i.test(m.name)) { const t = coherentWinding(I, base, uv); if (t) console.log(`  ${mname}: ${t} triangles were facing the wrong way`); }
     const U = new Uint16Array(n * 2); for (let i = 0; i < U.length; i++) U[i] = Math.round(Math.min(1, Math.max(0, uv[i])) * 65535);
     baseChunks.push(Buffer.from(I.buffer, I.byteOffset, I.byteLength), Buffer.from(U.buffer, U.byteOffset, U.byteLength));
     const mi = p.material, ti = mi === undefined ? null : texOf(mi);

@@ -216,7 +216,7 @@ test('catwalk cloth and elastic contact use their own baked collider envelope',(
 
 test('an elastic band larger than the body cannot use an artificially pinned held preview',()=>{
  const state=jeansState(meta,shorts,'2XL',false,160,92,null,null,0);
- assert.equal(state.hide,true);assert.equal(state.noSim,true);assert.match(state.reason,/slipping preview/);assert.doesNotMatch(state.now.label,/Comfortable|holds them up/);
+ assert.equal(state.hide,true);assert.equal(state.noSim,true);assert.match(state.reason,/Too loose: the elastic is \d+ cm bigger/);assert.doesNotMatch(state.now.label,/Comfortable|holds them up/);
 });
 test('a tape waist that fills a band loose on the drawn body gets the elastic grade, not "loose" (no picture still)',()=>{
  const rel=2*shorts.sizes['2XL'].chart.elastic_waist, state=jeansState(meta,shorts,'2XL',false,160,92,null,null,0,{waist:rel+5});

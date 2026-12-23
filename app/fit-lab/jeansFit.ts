@@ -211,7 +211,7 @@ export function jeansState(meta: GridMeta, pants: PantsData | null, size: string
     : cantPullOn ? `Simulation unavailable for this size and body. Try another size.`
     : elastic && tooSmall ? `Outside the simulated elastic range. Try a larger size.`
     : herFills && simulated ? 'No picture yet: the model shown is slimmer than you at the waist.'
-    : looseElastic ? `The relaxed elastic waist is larger than your waist. A slipping preview is not available.`
+    : looseElastic ? `Too loose: the elastic is ${Math.round(2 * ew! - bodyW)} cm bigger than your waist, so it would slip down. No picture of that.`
     : noSim ? (simulated ? 'Not available for your exact shape yet: we have tried these on bodies with your height, but not yet with your waist / belly. Tap below to see them with a natural waist and belly.' : 'Not available for your body size yet.')
     : null;
   return { variant, tooSmall, cantPullOn, noSim, hide, lock, now, reason, elastic, qualityIssues, herFills: herFills && simulated && !cantPullOn && !tooSmall };

@@ -1186,3 +1186,13 @@ export function lengthWords(hemFrontCm: number, crotchCm: number, heightCm: numb
   if (d >= -7) return 'Long: reaches the top of the thighs';
   return 'Very long: reaches mid-thigh, like a short dress';
 }
+
+// A top that rides up: it ends 3 cm or more above the brand's own length. Real life: a hem narrower than the hips or
+// tummy sits above them. In both arm poses (22 Dec 2026: all 100 such women's pairs have a hem at most 4 cm wider than
+// her hips; loose shirts, arms out or down, are never this short). `straight` = the first bigger size simulated within
+// 1.5 cm of its length: the next one up often rides up as much. shorter(size) = brand length - simulated length, cm.
+export function ridesUp(size: string, sizes: readonly string[], shorter: (size: string) => number | null) {
+  const cm = shorter(size), at = sizes.indexOf(size);
+  if (cm == null || cm < 3 || at < 0) return null;
+  return { cm, straight: sizes.slice(at + 1).find(z => { const e = shorter(z); return e != null && e < 1.5; }) ?? null };
+}
