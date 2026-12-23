@@ -1,0 +1,293 @@
+{
+ "heights": [
+  160,
+  165,
+  175,
+  185,
+  190
+ ],
+ "chests": [
+  80,
+  84,
+  92,
+  101,
+  110,
+  116,
+  124,
+  132
+ ],
+ "centre": "h175_c101",
+ "body": {
+  "h160_c80": {
+   "height": 160.0,
+   "chest": 80.0,
+   "waist": 61.8,
+   "hip": 77.4,
+   "shoulder": 38.5
+  },
+  "h160_c84": {
+   "height": 160.0,
+   "chest": 84.0,
+   "waist": 57.2,
+   "hip": 77.4,
+   "shoulder": 41.6
+  },
+  "h160_c92": {
+   "height": 160.0,
+   "chest": 92.0,
+   "waist": 70.5,
+   "hip": 89.8,
+   "shoulder": 42.7
+  },
+  "h160_c101": {
+   "height": 160.0,
+   "chest": 101.0,
+   "waist": 74.3,
+   "hip": 92.9,
+   "shoulder": 44.0
+  },
+  "h160_c110": {
+   "height": 160.0,
+   "chest": 110.0,
+   "waist": 80.7,
+   "hip": 95.8,
+   "shoulder": 45.6
+  },
+  "h160_c116": {
+   "height": 160.0,
+   "chest": 116.0,
+   "waist": 81.2,
+   "hip": 96.3,
+   "shoulder": 49.4
+  },
+  "h160_c124": {
+   "height": 160.0,
+   "chest": 124.0,
+   "waist": 112.0,
+   "hip": 115.9,
+   "shoulder": 48.7
+  },
+  "h160_c132": {
+   "height": 160.0,
+   "chest": 132.0,
+   "waist": 120.0,
+   "hip": 124.8,
+   "shoulder": 48.6
+  },
+  "h165_c80": {
+   "height": 165.0,
+   "chest": 80.0,
+   "waist": 62.9,
+   "hip": 79.0,
+   "shoulder": 38.9
+  },
+  "h165_c84": {
+   "height": 165.0,
+   "chest": 84.0,
+   "waist": 58.3,
+   "hip": 79.0,
+   "shoulder": 42.1
+  },
+  "h165_c92": {
+   "height": 165.0,
+   "chest": 92.0,
+   "waist": 71.6,
+   "hip": 91.1
+  },
+  "h165_c101": {
+   "height": 165.0,
+   "chest": 101.0,
+   "waist": 75.4,
+   "hip": 94.2
+  },
+  "h165_c110": {
+   "height": 165.0,
+   "chest": 110.0,
+   "waist": 81.9,
+   "hip": 97.3
+  },
+  "h165_c116": {
+   "height": 165.0,
+   "chest": 116.0,
+   "waist": 82.4,
+   "hip": 97.6,
+   "shoulder": 49.8
+  },
+  "h165_c124": {
+   "height": 165.0,
+   "chest": 124.0,
+   "waist": 112.0,
+   "hip": 115.5,
+   "shoulder": 49.6
+  },
+  "h165_c132": {
+   "height": 165.0,
+   "chest": 132.0,
+   "waist": 120.0,
+   "hip": 124.7,
+   "shoulder": 49.4
+  },
+  "h175_c80": {
+   "height": 175.0,
+   "chest": 80.0,
+   "waist": 65.2,
+   "hip": 82.1,
+   "shoulder": 39.7
+  },
+  "h175_c84": {
+   "height": 175.0,
+   "chest": 84.0,
+   "waist": 60.6,
+   "hip": 82.1,
+   "shoulder": 43.0
+  },
+  "h175_c92": {
+   "height": 175.0,
+   "chest": 92.0,
+   "waist": 73.8,
+   "hip": 94.1
+  },
+  "h175_c101": {
+   "height": 175.0,
+   "chest": 101.0,
+   "waist": 77.7,
+   "hip": 97.1
+  },
+  "h175_c110": {
+   "height": 175.0,
+   "chest": 110.0,
+   "waist": 84.4,
+   "hip": 100.2
+  },
+  "h175_c116": {
+   "height": 175.0,
+   "chest": 116.0,
+   "waist": 84.9,
+   "hip": 100.6,
+   "shoulder": 50.5
+  },
+  "h175_c124": {
+   "height": 175.0,
+   "chest": 124.0,
+   "waist": 112.0,
+   "hip": 114.1,
+   "shoulder": 50.0
+  },
+  "h175_c132": {
+   "height": 175.0,
+   "chest": 132.0,
+   "waist": 120.0,
+   "hip": 123.1,
+   "shoulder": 51.0
+  },
+  "h185_c80": {
+   "height": 185.0,
+   "chest": 80.0,
+   "waist": 67.3,
+   "hip": 84.9,
+   "shoulder": 40.3
+  },
+  "h185_c84": {
+   "height": 185.0,
+   "chest": 84.0,
+   "waist": 62.9,
+   "hip": 84.9,
+   "shoulder": 43.6
+  },
+  "h185_c92": {
+   "height": 185.0,
+   "chest": 92.0,
+   "waist": 75.5,
+   "hip": 96.3
+  },
+  "h185_c101": {
+   "height": 185.0,
+   "chest": 101.0,
+   "waist": 79.1,
+   "hip": 99.2
+  },
+  "h185_c110": {
+   "height": 185.0,
+   "chest": 110.0,
+   "waist": 85.7,
+   "hip": 102.1
+  },
+  "h185_c116": {
+   "height": 185.0,
+   "chest": 116.0,
+   "waist": 86.2,
+   "hip": 102.6,
+   "shoulder": 50.8
+  },
+  "h185_c124": {
+   "height": 185.0,
+   "chest": 124.0,
+   "waist": 112.0,
+   "hip": 115.1,
+   "shoulder": 50.0
+  },
+  "h185_c132": {
+   "height": 185.0,
+   "chest": 132.0,
+   "waist": 120.0,
+   "hip": 121.5,
+   "shoulder": 51.0
+  },
+  "h190_c80": {
+   "height": 190.0,
+   "chest": 80.0,
+   "waist": 68.0,
+   "hip": 86.4,
+   "shoulder": 40.8
+  },
+  "h190_c84": {
+   "height": 190.0,
+   "chest": 84.0,
+   "waist": 64.1,
+   "hip": 86.4,
+   "shoulder": 43.8
+  },
+  "h190_c92": {
+   "height": 190.0,
+   "chest": 92.0,
+   "waist": 76.4,
+   "hip": 97.6,
+   "shoulder": 45.0
+  },
+  "h190_c101": {
+   "height": 190.0,
+   "chest": 101.0,
+   "waist": 79.9,
+   "hip": 100.4,
+   "shoulder": 46.4
+  },
+  "h190_c110": {
+   "height": 190.0,
+   "chest": 110.0,
+   "waist": 86.3,
+   "hip": 103.2,
+   "shoulder": 47.5
+  },
+  "h190_c116": {
+   "height": 190.0,
+   "chest": 116.0,
+   "waist": 86.9,
+   "hip": 103.8,
+   "shoulder": 51.9
+  },
+  "h190_c124": {
+   "height": 190.0,
+   "chest": 124.0,
+   "waist": 112.0,
+   "hip": 115.5,
+   "shoulder": 50.0
+  },
+  "h190_c132": {
+   "height": 190.0,
+   "chest": 132.0,
+   "waist": 120.0,
+   "hip": 121.8,
+   "shoulder": 51.0
+  }
+ }
+}
