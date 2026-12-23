@@ -776,11 +776,16 @@ export default function FitWidget() {
     if (!product) return;
     const use = (j: Info | null) => {
       setInfo(j);
-      if (j?.women) { setHeight(160); setChest(84); }   // a women's product starts on the women's centre body (160 cm, bust 84)
+      // women's pants start from the numbers she gave on a shirt page (none saved: 160 cm, 70B); after a reload of a
+      // paused card, from what was typed here
+      if (j?.women && j.kind !== 'top' && !kept) {
+        const v = readIn();
+        setHeight(v.h); setChest(Math.round(bustOf(v)?.bust ?? v.bust)); setWaist(v.waist ? `${v.waist}` : ''); setHip(v.hip ? `${v.hip}` : '');
+      }
     };
     fetch(`${ROOT}/${product}/info.json`).then(r => (r.ok ? r.json() : null)).then((j: Info | null) => use(j ?? PRODUCTS[product] ?? null))
       .catch(() => use(PRODUCTS[product] ?? null));
-  }, [product]);
+  }, [product, kept]);
   const women = !!info?.women, isTop = info?.kind === 'top';
   // women's tops: height + bra size (or bust) pick the body; shape / waist / hips only feed the honest notes (WomenInputs.tsx)
   const wIn = women && isTop;
