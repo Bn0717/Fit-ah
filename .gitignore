@@ -77,3 +77,9 @@ next-env.d.ts
 # Product catwalks load packed files, with raw exports retained locally.
 /public/models/fitlab/brands/*/*/walk/*.bin
 /public/models/fitlab/brands/tnt_co/ns_matrix_white/walk/*.glb
+
+# Brand data and test output: never public until the brand and the founder approve.
+# To publish a product later: remove its line here (or `git add -f <folder>`), or serve it from private storage.
+/output/
+/public/models/fitlab/brands/uniqlo/
+/public/models/fitlab/widget/uq_*/
