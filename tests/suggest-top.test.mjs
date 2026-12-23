@@ -101,8 +101,10 @@ test('lengthWords: where the hem ends, scaled to the height', async () => {
   const { lengthWords } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`);
   assert.equal(lengthWords(84.8, 83.2, 175), 'Covers the seat');                  // men's M on 175 / 101
   assert.equal(lengthWords(90.3, 83.2, 175), 'Ends at the hips');                 // XS on the same body
-  assert.equal(lengthWords(55, 70.5, 150), 'Very long: reaches mid-thigh, like a short dress');  // XL, 150 cm, bust 106
-  assert.equal(lengthWords(65.6, 75.6, 160), 'Long: reaches the top of the thighs');
+  assert.equal(lengthWords(55, 70.5, 150), 'Very long: reaches mid-thigh');  // XL, 150 cm, bust 106
+  assert.equal(lengthWords(65.6, 75.6, 160), 'Long: reaches the upper thighs');
+  assert.equal(lengthWords(56.4, 66.7, 145), 'Long: reaches the upper thighs');   // a 72 cm M on 145 cm: not a dress (merchant review)
+  assert.equal(lengthWords(50, 67, 145), 'Very long: ends below mid-thigh, like a short dress');
   assert.equal(lengthWords(95, 70, 150), 'Cropped: ends above the hips');
 });
 

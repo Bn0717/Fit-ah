@@ -1183,8 +1183,10 @@ export function lengthWords(hemFrontCm: number, crotchCm: number, heightCm: numb
   if (d >= 9) return 'Cropped: ends above the hips';
   if (d >= 2) return 'Ends at the hips';                       // 'covers the seat' only once it covers most of it
   if (d >= -2) return 'Covers the seat';
-  if (d >= -7) return 'Long: reaches the top of the thighs';
-  return 'Very long: reaches mid-thigh, like a short dress';
+  // crotch to knee is about 18 % of the height (checked on all 917 women's sims, 23 Dec 2026): to 0.4 of the way, to 0.6, past it
+  if (d >= -7.5) return 'Long: reaches the upper thighs';
+  if (d >= -11) return 'Very long: reaches mid-thigh';
+  return 'Very long: ends below mid-thigh, like a short dress';
 }
 
 // A top that rides up: it ends 3 cm or more above the brand's own length. Real life: a hem narrower than the hips or
