@@ -31,6 +31,7 @@ export interface JeansNow {
   bodyWaist: number; bodyHip: number; elasticExtension: number | null; elasticLimit: number | null; relaxedWaist: number; lengthFit: 'pooling' | 'short' | 'neutral'; label: string; tone: 'red' | 'amber' | 'green' | 'blue';
 }
 export interface JeansState {
+  /** the elastic is over 4 cm bigger than her waist: it would slip down */ looseElastic: boolean;
   variant: JeansVariant; tooSmall: boolean; cantPullOn: boolean; noSim: boolean; hide: boolean;
   lock: boolean;           // waist / belly sliders cannot be used with these pants (not simulated on those versions)
   now: JeansNow | null;
@@ -214,5 +215,24 @@ export function jeansState(meta: GridMeta, pants: PantsData | null, size: string
     : looseElastic ? `Too loose: the elastic is ${Math.round(2 * ew! - bodyW)} cm bigger than your waist, so it would slip down. No picture of that.`
     : noSim ? (simulated ? 'Not available for your exact shape yet: we have tried these on bodies with your height, but not yet with your waist / belly. Tap below to see them with a natural waist and belly.' : 'Not available for your body size yet.')
     : null;
-  return { variant, tooSmall, cantPullOn, noSim, hide, lock, now, reason, elastic, qualityIssues, herFills: herFills && simulated && !cantPullOn && !tooSmall };
+  return { variant, tooSmall, looseElastic: looseElastic && !(herFills && simulated), cantPullOn, noSim, hide, lock, now, reason, elastic, qualityIssues, herFills: herFills && simulated && !cantPullOn && !tooSmall };
+}
+
+type Judged = Pick<JeansState, 'hide' | 'cantPullOn' | 'looseElastic' | 'now'> | null;
+/** Index of the size to show as hers, smallest size first; -1 = none. Smallest size that is drawn and not tight. If no
+ *  size passes (20 Dec 2026: tape waist 108 got "M, very tight" while the 3XL elastic stretches 9 cm round her): of the
+ *  sizes not too tight, with or without a picture, the one with the least room, else the one nearest to having room.
+ *  Never one whose elastic would slip down (22 Dec 2026: 145 cm / bust 106 got that when the XXL picture had failed).
+ *  Every judged size too small: the largest. Else the first drawn size. */
+export function suggestPants(all: Judged[]): number {
+  const first = all.findIndex(s => s && !s.hide && s.now && s.now.waistEase >= 0 && s.now.tone !== 'red');
+  if (first >= 0) return first;
+  const ok = all.map((s, k) => ({ k, s })).filter(x => x.s?.now && x.s.now.tone !== 'red' && !x.s.cantPullOn && !x.s.looseElastic)
+    .map(x => ({ k: x.k, ease: x.s!.now!.waistEase }));
+  const room = ok.filter(x => x.ease >= 0);
+  if (room.length) return room.reduce((a, b) => (b.ease < a.ease ? b : a)).k;
+  if (ok.length) return ok.reduce((a, b) => (b.ease > a.ease ? b : a)).k;
+  const judged = all.map((s, k) => ({ k, s })).filter(x => x.s?.now);
+  if (judged.length && judged.every(x => x.s!.now!.waistEase < 0)) return judged[judged.length - 1].k;
+  return all.findIndex(s => s && !s.hide);
 }

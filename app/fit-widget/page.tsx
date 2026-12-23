@@ -13,7 +13,7 @@
 //    body set: men's grid by default, or the women's grid: body "body_women" + its meta), so a brand's product needs
 //    no code change (16 Nov 2026, women's bodies).
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { jeansState, type PantsData } from '../fit-lab/jeansFit';
+import { jeansState, suggestPants, type PantsData } from '../fit-lab/jeansFit';
 import { bustFromBra, lengthWords, pushOutside, pushOutsideLegs, ridesUp, suggestTop, type GridMeta } from '../fit-lab/engine';
 import { crashedBefore, lastCrash, note, reloadLighter, startGuard } from './crashGuard';
 import WomenInputs, { INPUT, bustOf, rangesOf, readIn, saveIn, waistHipOf, type WomenIn } from './WomenInputs';
@@ -857,26 +857,14 @@ export default function FitWidget() {
     if (!meta || !pants || !pick || !info) return [];
     const st = (z: string) => jeansState(meta, pants, z, belt, pick.body.height, pick.body.chest, null, null, 0, { waist: +waistUse > 0 ? +waistUse : null, hip: +hipUse > 0 ? +hipUse : null });
     const all = info.sizes.map(z => ({ z, st: st(z) }));
-    // "your size": the smallest size that is drawn and not tight; shown with the next size up (or down at the top)
-    let i = all.findIndex(r => r.st && !r.st.hide && r.st.now && r.st.now.waistEase >= 0 && r.st.now.tone !== 'red');
-    // no size passes (20 Dec 2026: tape waist 108 got "M, very tight" while the 3XL elastic stretches 9 cm round her):
-    // among the sizes not too tight, with or without a picture, the one with the least room that still has room; if
-    // none has room, the one nearest to it (most room). Every judged size red AND short of room = all too small: the
-    // largest. Red for another reason (too big, falls down) keeps the first drawn size, as before
-    if (i < 0) {
-      const ok = all.map((r, k) => ({ k, n: r.st?.now, cant: !!r.st?.cantPullOn })).filter(x => x.n && x.n.tone !== 'red' && !x.cant);
-      const room = ok.filter(x => x.n!.waistEase >= 0);
-      if (room.length) i = room.reduce((a, b) => (b.n!.waistEase < a.n!.waistEase ? b : a)).k;
-      else if (ok.length) i = ok.reduce((a, b) => (b.n!.waistEase > a.n!.waistEase ? b : a)).k;
-    }
-    const judged = all.map((r, k) => ({ k, n: r.st?.now })).filter(x => x.n);
-    if (i < 0 && judged.length && judged.every(x => x.n!.waistEase < 0)) i = judged[judged.length - 1].k;
-    if (i < 0) i = all.findIndex(r => r.st && !r.st.hide);
+    // "your size" (jeansFit.ts suggestPants), shown with the next size up (or down at the top)
+    const i = suggestPants(all.map(r => r.st));
     if (i < 0) return all.slice(0, 2).map(r => ({ ...r, yours: false }));
+    const judged = all.map((r, k) => ({ k, n: r.st?.now })).filter(x => x.n);
     // beside it: the next size up, unless that one was never judged (no numbers) and i is the largest judged size
     const j = i + 1 < all.length && (all[i + 1].st?.now || !judged.length || i !== judged[judged.length - 1].k) ? i + 1 : i - 1;
     // no "suggested" on a size that does not fit her (every size too small: the largest is shown, said in a note)
-    const ok = !!all[i].st?.now && all[i].st!.now!.tone !== 'red';
+    const ok = !!all[i].st?.now && all[i].st!.now!.tone !== 'red' && !all[i].st!.looseElastic;
     return [{ ...all[i], yours: ok }, ...(j >= 0 ? [{ ...all[j], yours: false }] : [])].sort((a, b) => info.sizes.indexOf(a.z) - info.sizes.indexOf(b.z));
   }, [meta, pants, pick, belt, waistUse, hipUse, info]);
 
