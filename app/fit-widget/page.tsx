@@ -16,6 +16,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { jeansState, suggestPants, type PantsData } from '../fit-lab/jeansFit';
 import { bustFromBra, lengthWords, pushOutside, pushOutsideLegs, ridesUp, suggestTop, type GridMeta } from '../fit-lab/engine';
 import { crashedBefore, lastCrash, note, reloadLighter, startGuard } from './crashGuard';
+import { SKIN_VERTS, bandOf, cutToBand, paintBand, torsoMask } from './bandeau';
 import WomenInputs, { INPUT, bustOf, rangesOf, readIn, saveIn, waistHipOf, type WomenIn } from './WomenInputs';
 import { browColour, HAIR_COLOURS, hairAttributes, hairMaterial, hairShade, headFrame, lashColour, pushHairOut, readLook, readPart, relaxHands, saveLook, scalpColour, setHairShade, type LookChoice, type LookIndex, type PackPart } from './look';
 
@@ -639,7 +640,10 @@ function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, frame, on
       }
       const tvf = Math.tan((s.cam.fov * Math.PI) / 360);
       const view = () => {
-        if (!ext) return { ty: top ? 0.6 * heightM : 0.6, dist: top ? 1.05 * heightM : 3.1 };
+        // pants: from the floor to just under the chin at every height (a head is about as tall on a
+        // short body as on a tall one), with room under the shoes for the turn button
+        if (!ext && !top) { const yTop = heightM - 0.235, yBot = -0.16; return { ty: (yTop + yBot) / 2, dist: (yTop - yBot) / 2 / tvf + 0.05 }; }
+        if (!ext) return { ty: 0.6 * heightM, dist: 1.05 * heightM };
         const { fb, fr, fw } = frameRef.current;
         let yBot = ext.yBot, rMax = Math.max(ext.rMax, fr);
         if (fb != null) yBot = Math.min(yBot, fb);
@@ -658,6 +662,13 @@ function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, frame, on
       if (dead) return;
       const g = new THREE.Group();
       const bodyG = build(THREE, bodyL, bodyD, bodyT);
+      const topAt = top ? -1 : parts.findIndex(p => p.mesh === 'Top');
+      if (topAt >= 0 && parts[0].verts === SKIN_VERTS) {   // pants pages, women: her basic top with straight edges
+        const band = bandOf(partAt(bodyL, bodyD.P, topAt)), of = (i: number) => bodyG.children.find(o => o.userData.part === i) as import('three').Mesh;
+        const skin = of(0), topM = of(topAt).material as import('three').MeshStandardMaterial;
+        paintBand(skin.material as import('three').MeshStandardMaterial, skin.geometry, new THREE.BufferAttribute(torsoMask(), 1), band, topM.color);
+        cutToBand(topM, band);
+      }
       g.add(bodyG); g.add(build(THREE, pantsL, gD, pantsT, true, top ? OVER : 0));
       // shaders compiled (in parallel where the GPU driver can) before the swap: the first draw of a new product used
       // to stall the page while ~8 shader variants compiled on the main thread
