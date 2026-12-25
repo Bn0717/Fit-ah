@@ -224,7 +224,12 @@ type Judged = Pick<JeansState, 'hide' | 'cantPullOn' | 'looseElastic' | 'now'> |
  *  sizes not too tight, with or without a picture, the one with the least room, else the one nearest to having room.
  *  Never one whose elastic would slip down (22 Dec 2026: 145 cm / bust 106 got that when the XXL picture had failed).
  *  Every judged size too small: the largest. Else the first drawn size, else the first that closes by the numbers. */
-export function suggestPants(all: Judged[]): number {
+export function suggestPants(all: Judged[], comfortable = false): number {
+  // women (25 Dec 2026 reviews): "suggested: Snug" stood beside a "Comfortable" size. A size that says comfortable wins
+  if (comfortable) {
+    const c = all.findIndex(s => s && !s.hide && !s.looseElastic && s.now?.tone === 'green' && /^Comfortable/.test(s.now.label));
+    if (c >= 0) return c;
+  }
   const first = all.findIndex(s => s && !s.hide && s.now && s.now.waistEase >= 0 && s.now.tone !== 'red');
   if (first >= 0) return first;
   const ok = all.map((s, k) => ({ k, s })).filter(x => x.s?.now && x.s.now.tone !== 'red' && !x.s.cantPullOn && !x.s.looseElastic)
@@ -254,6 +259,8 @@ export function typicalWaist(meta: Pick<GridMeta, 'body'>, height: number, bust:
 }
 
 /** The largest size has no larger one to try: say so instead. */
+/** No size is big enough: "try a larger size" would send her to one that is too small as well. */
+export const noLarger = (text: string) => text.replace(/[:.] ?(try a larger size|a larger size is safer)\.?/i, '.');
 export const atLargest = (text: string) => text.replace(/[:.] ?(try a larger size|a larger size is safer)\.?/i, '. This is the largest size.');
 
 /** How far above the floor the hem ends on her when the model is another height (cm): the inside leg grows about 0.46 cm

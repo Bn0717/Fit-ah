@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import ts from 'typescript';
 const src = readFileSync(new URL('../app/fit-lab/jeansFit.ts', import.meta.url), 'utf8');
 const js = ts.transpileModule(src.slice(src.indexOf('type Judged')), { compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.ES2020 } }).outputText;
-const { suggestPants, typicalWaist, atLargest, hemForHeight } = await import(`data:text/javascript;base64,${Buffer.from(js).toString('base64')}`);
+const { suggestPants, typicalWaist, atLargest, noLarger, hemForHeight } = await import(`data:text/javascript;base64,${Buffer.from(js).toString('base64')}`);
 const s = (ease, tone = 'green', o = {}) => ({ hide: false, cantPullOn: false, looseElastic: false, now: { waistEase: ease, tone }, ...o });
 const failed = e => s(e, 'red', { hide: true, cantPullOn: true }), loose = e => s(e, 'blue', { hide: true, looseElastic: true });
 
@@ -42,3 +42,13 @@ test('the hem is worked out for her height', () => {
   assert.equal(hemForHeight(0.2, 160, 155), 0.2);
   assert.equal(hemForHeight(1, 160, 150), 0);
 });
+
+test('women: a comfortable size wins over a snug or roomy one, men unchanged', () => {
+  const say = (e, tone, label) => ({ ...s(e, tone), now: { waistEase: e, tone, label } });
+  const jeans = [say(-2, 'red', 'Tight at the waist'), say(1, 'amber', 'Snug at the waist'), say(3.5, 'green', 'Comfortable at the waist')];
+  const sweat = [say(-4, 'green', 'Comfortable at the elastic waist'), say(2, 'blue', 'Roomy at the elastic waist')];
+  assert.equal(suggestPants(jeans, true), 2); assert.equal(suggestPants(jeans), 1);
+  assert.equal(suggestPants(sweat, true), 0); assert.equal(suggestPants(sweat), 1);
+  assert.equal(suggestPants([say(1, 'amber', 'Snug at the waist'), say(9, 'green', 'Held up by the belt (9 cm of waistband gathered)')], true), 0);
+});
+test('no size fits: never "try a larger size"', () => assert.equal(noLarger('Tight at the waist: try a larger size'), 'Tight at the waist.'));
