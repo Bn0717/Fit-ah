@@ -18,7 +18,7 @@ import { backHigher, bustFromBra, frontBackWords, chartTooSmall, lengthWords, pu
 import { crashedBefore, lastCrash, note, reloadLighter, startGuard } from './crashGuard';
 import { SKIN_VERTS, bandOf, drapeTop, paintBand, torsoMask, tuckFeet } from './bandeau';
 import WomenInputs, { INPUT, bustOf, rangesOf, readIn, saveIn, waistHipOf, type WomenIn } from './WomenInputs';
-import { browColour, HAIR_COLOURS, hairAttributes, hairMaterial, hairShade, headFrame, lashColour, pushHairOut, readLook, readPart, relaxHands, saveLook, scalpColour, setHairShade, type LookChoice, type LookIndex, type PackPart } from './look';
+import { browColour, HAIR_COLOURS, hairAttributes, hairMaterial, hairShade, nearHair, paintHairline, headFrame, lashColour, pushHairOut, readLook, readPart, relaxHands, saveLook, scalpColour, setHairShade, type LookChoice, type LookIndex, type PackPart } from './look';
 
 const ROOT = '/models/fitlab/widget';
 type Info = { name: string; brand: string; sizes: string[]; body?: string; meta?: string; women?: boolean; kind?: 'top' | 'pants'; intended_fit?: string | null;
@@ -358,7 +358,7 @@ type Stage = {
   ctl: import('three/addons/controls/OrbitControls.js').OrbitControls; content: import('three').Group | null; render: () => void;
   // the shown body, for the women's look: its positions (head frame), the product's (hair goes outside it), its skin
   // material (tint), its own eyebrows (hidden when the look's brows show) and the look's meshes (null = none yet)
-  ctx: { bodyP: Float32Array; bodyIdx: ArrayLike<number>; garmentP: Float32Array; skin: import('three').MeshStandardMaterial | null; faceOwn: import('three').Object3D[]; ownTex: (name: string) => Promise<Tex | null>; look: import('three').Group | null; lookKey: string; seq: number; reframe: () => void } | null;
+  ctx: { bodyP: Float32Array; bodyIdx: ArrayLike<number>; garmentP: Float32Array; skin: import('three').MeshStandardMaterial | null; skinGeo: import('three').BufferGeometry | null; faceOwn: import('three').Object3D[]; ownTex: (name: string) => Promise<Tex | null>; look: import('three').Group | null; lookKey: string; seq: number; reframe: () => void } | null;
 };
 type LookProp = { idx: LookIndex; hair: string; skin: string; hairColor: string };
 const disposeTree = (g: import('three').Object3D) => g.traverse(o => {
@@ -473,10 +473,15 @@ async function applyLook(s: Stage, L: LookProp | null, alive: () => boolean) {
   const fr = headFrame(c.bodyP, L.idx.head_frame.indices);
   const toneIx = L.idx.skins.indexOf(tone), toneT = Math.max(0, toneIx) / Math.max(1, L.idx.skins.length - 1);
   const key = `${style.pack} ${tone?.id}`, colour = hairColourOf(L);
-  if (c.look && c.lookKey === key) { tintHair(c.look, L, await loadPack(style.pack), style.pack, toneT, toneIx); s.render(); return; }
+  if (c.look && c.lookKey === key) { tintHair(c.look, L, await loadPack(style.pack), style.pack, toneT, toneIx); if (c.skin?.userData.hairRoot) paintHairline(c.skin, scalpColour(hairShade(style.pack, (await loadPack(style.pack)).scalpColor, toneT, 0, colour), !!colour)); s.render(); return; }
   const [hair, face] = await Promise.all([packGroup(s, style.pack, fr, style.push === false ? null : P => pushHairOut(P, c.garmentP), { bodyP: c.bodyP, toneT, colour }), packGroup(s, L.idx.face.pack, fr, null).catch(() => null)]);
   hair.add(await scalpMesh(s, style.pack, c, fr, toneT, colour));
+  const pk = await loadPack(style.pack);
   if (!alive() || s.ctx !== c || c.seq !== seq) { disposeTree(hair); if (face) disposeTree(face); return; }
+  if (c.skin && c.skinGeo && pk.scalp) {   // pants pages end below the chin: no hairline there
+    c.skinGeo.setAttribute('nearHair', new s.THREE.BufferAttribute(nearHair(c.bodyP, c.bodyIdx, pk.scalp), 1));
+    paintHairline(c.skin, scalpColour(hairShade(style.pack, pk.scalpColor, toneT, 0, colour), !!colour));
+  }
   const g = new s.THREE.Group(); g.add(hair);
   if (!face) {
     // no face pack: the body's own brows / eyes show after all (their texture only now downloaded)
@@ -490,7 +495,8 @@ async function applyLook(s: Stage, L: LookProp | null, alive: () => boolean) {
   if (face) {
     g.add(face); for (const o of c.faceOwn) o.visible = false;   // the look's brows / lashes / eyes replace the body's
     const brow = face.children[0] as import('three').Mesh | undefined, col = browFor(L, toneIx, await loadPack(style.pack));
-    if (brow) { brow.userData.brow = true; (brow.material as import('three').MeshLambertMaterial).color.setRGB(col[0], col[1], col[2]); }
+    if (brow) { brow.userData.brow = true; (brow.material as import('three').MeshLambertMaterial).alphaTest = 0.04;   // the fine outer hairs (cut at 0.3 they broke into dashes)
+      (brow.material as import('three').MeshLambertMaterial).color.setRGB(col[0], col[1], col[2]); }
     const lash = face.getObjectByName('eyelashes') as import('three').Mesh | undefined, lc = lashColour(toneT);
     if (lash) (lash.material as import('three').MeshLambertMaterial).color.setRGB(lc[0], lc[1], lc[2]);
   }
@@ -700,7 +706,7 @@ function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, frame, on
         }
         s.render();
       };
-      s.ctx = { bodyP: bodyD.P, bodyIdx: arraysOf(bodyL)[0].idx, garmentP: gD.P, skin: (skin?.material as import('three').MeshStandardMaterial) ?? null,
+      s.ctx = { bodyP: bodyD.P, bodyIdx: arraysOf(bodyL)[0].idx, garmentP: gD.P, skin: (skin?.material as import('three').MeshStandardMaterial) ?? null, skinGeo: top ? skin?.geometry ?? null : null,
         faceOwn, ownTex: n => loadTex(THREE, `${bodyL.dir}/${n}`), look: null, lookKey: '', seq: 0,
         reframe: () => { if (dead) return; const o = s.cam.position.clone().sub(s.ctl.target); aim(Math.atan2(o.x, o.z)); } };
       aim(backRef.current ? Math.PI : 0);   // keeps a turn-around asked before the picture came

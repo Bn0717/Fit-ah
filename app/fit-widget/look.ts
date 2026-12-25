@@ -286,3 +286,40 @@ export function lashColour(toneT: number): [number, number, number] {
   const fair = [0.09, 0.06, 0.045], deep = [0.03, 0.022, 0.018];
   return fair.map((f, k) => f + (deep[k] - f) * toneT) as [number, number, number];
 }
+
+// a soft hairline (25 Dec 2026: the hair met the skin in one hard line, like a cap): how close each skin point is to the
+// hair's roots, walked along the skin (so the ears stay clean): 1 at the roots, 0 from `reach` metres on
+export function nearHair(P: Float32Array, idx: ArrayLike<number>, scalp: number[], reach = 0.03): Float32Array {
+  const n = P.length / 3, id = new Int32Array(n), at = new Map<string, number>(), lo = Math.min(...scalp.map(v => P[v * 3 + 1])) - 0.06; let m = 0;
+  for (let i = 0; i < n; i++) {                                   // split points (texture seams) count as one
+    if (P[i * 3 + 1] < lo) { id[i] = -1; continue; }
+    const k = `${Math.round(P[i * 3] * 2e4)} ${Math.round(P[i * 3 + 1] * 2e4)} ${Math.round(P[i * 3 + 2] * 2e4)}`;
+    let j = at.get(k); if (j === undefined) at.set(k, j = m++); id[i] = j;
+  }
+  const E: [number, number, number][] = [];
+  for (let f = 0; f < idx.length; f += 3) for (let e = 0; e < 3; e++) {
+    const a = idx[f + e], b = idx[f + (e + 1) % 3]; if (id[a] < 0 || id[b] < 0) continue;
+    E.push([id[a], id[b], Math.hypot(P[a * 3] - P[b * 3], P[a * 3 + 1] - P[b * 3 + 1], P[a * 3 + 2] - P[b * 3 + 2])]);
+  }
+  const d = new Float32Array(m).fill(1); for (const v of scalp) if (id[v] >= 0) d[id[v]] = 0;
+  for (let step = 0; step < 8; step++) for (const [a, b, l] of E) { if (d[a] + l < d[b]) d[b] = d[a] + l; if (d[b] + l < d[a]) d[a] = d[b] + l; }
+  return Float32Array.from({ length: n }, (_, i) => id[i] < 0 ? 0 : Math.max(0, 1 - d[id[i]] / reach));
+}
+// the skin takes the hair's colour towards the roots, broken up into fine strands. The colour is a uniform (a new hair colour needs no new shader)
+export function paintHairline(mat: import('three').MeshStandardMaterial, root: readonly number[]) {
+  const u = mat.userData.hairRoot as { value: number[] } | undefined;
+  if (u) { u.value = [...root]; return; }
+  const uniform = mat.userData.hairRoot = { value: [...root] };
+  mat.onBeforeCompile = sh => {
+    sh.uniforms.hairRoot = uniform;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float nearHair;\nvarying float vNear;\nvarying vec3 vHead;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvNear = nearHair; vHead = position;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vNear;\nvarying vec3 vHead;\nuniform vec3 hairRoot;\nfloat strand( float x ) { float i = floor( x ), f = fract( x ); f = f * f * ( 3.0 - 2.0 * f ); return mix( fract( sin( i * 12.9898 ) * 43758.5453 ), fract( sin( ( i + 1.0 ) * 12.9898 ) * 43758.5453 ), f ); }')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+\tif (vNear > 0.0) {
+\t\tfloat hs = strand( vHead.x * 700.0 + vHead.y * 90.0 ) * 0.6 + strand( vHead.z * 700.0 + vHead.y * 90.0 + 40.0 ) * 0.4;
+\t\tdiffuseColor.rgb = mix( diffuseColor.rgb, hairRoot, 0.85 * smoothstep( 0.15, 1.0, vNear + ( hs - 0.5 ) * 0.5 * vNear ) );
+\t}`);
+  };
+  mat.customProgramCacheKey = () => 'fitah-hairline'; mat.needsUpdate = true;
+}
