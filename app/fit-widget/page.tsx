@@ -1131,7 +1131,7 @@ export default function FitWidget() {
               {n.pose === 'apose' && mixedPose && !tooSmall && <div style={{ opacity: 0.7 }}>Arms out in this view: it fits a little slimmer than it looks.</div>}
               {!(wIn && yours && !tooSmall) && <div>{bustWord}: {ease >= 0 ? `${ease.toFixed(0)} cm of room` : `${(-ease).toFixed(0)} cm too small`}</div>}
               {wIn && shapeLines(z, n).map(t => <div key={t} style={{ color: '#92400e' }}>{t}</div>)}
-              <div>Length: {n.hem_front_cm != null && n.crotch_cm != null && pick ? `${frontBackWords(n.hem_front_cm, n.hem_back_cm, n.crotch_cm, pick.body.height) ?? lengthWords(n.hem_front_cm, n.crotch_cm, pick.body.height)} (${lenTxt(n.length_cm)})` : lenTxt(n.length_cm)}</div>
+              <div>Length: {n.hem_front_cm != null && n.crotch_cm != null && pick ? `${frontBackWords(n.hem_front_cm, n.hem_back_cm, n.crotch_cm, pick.body.height) ?? lengthWords(n.hem_front_cm, n.crotch_cm, pick.body.height)} (${lenTxt(n.length_cm)}${women ? ' from the shoulder' : ''})` : `${lenTxt(n.length_cm)}${women ? ' from the shoulder' : ''}`}</div>
               {!tooSmall && (t => t && <div style={{ opacity: 0.8 }}>{t}</div>)(rideUp(z))}
               {/* not when the length line already names both ends */}{!tooSmall && !(n.crotch_cm != null && pick && n.hem_front_cm != null && frontBackWords(n.hem_front_cm, n.hem_back_cm, n.crotch_cm, pick.body.height)) && (cm => cm && <div style={{ opacity: 0.8 }}>{Math.abs(dH) > 3 ? 'On this model the' : 'The'} back sits about {lenTxt(cm)} higher than the front.</div>)(backHigher(n.hem_front_cm, n.hem_back_cm))}
             </div>}
