@@ -6,7 +6,7 @@ import ts from 'typescript';
 
 const code = ts.transpileModule(readFileSync(new URL('../app/fit-widget/bandeau.ts', import.meta.url), 'utf8'),
   { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
-const { torsoMask, bandOf, drapeTop, SKIN_VERTS } = await import(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`);
+const { torsoMask, bandOf, drapeTop, tuckFeet, SKIN_VERTS } = await import(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`);
 
 test('torsoMask: one 0 / 1 per skin vertex, bits read lowest first', () => {
   assert.deepEqual([...torsoMask(btoa(String.fromCharCode(0b101, 1)), 9)], [1, 0, 1, 0, 0, 0, 0, 0, 1]);
@@ -46,4 +46,10 @@ test('drapeTop: small detail goes, her size stays, nothing outside the band move
   for (let i = 0; i < n; i++) if (P[i * 3 + 1] < 0.1 || P[i * 3 + 1] > 0.55) assert.equal(pos[i * 3], P[i * 3]);
   assert.deepEqual(P, before);                                             // the shared body is not touched
   assert.ok(Math.abs(Math.hypot(nor[at * 3], nor[at * 3 + 1], nor[at * 3 + 2]) - 1) < 1e-3);
+});
+
+test('tuckFeet: only the skin below the sock edge goes in', () => {
+  const pos = new Float32Array([1, 0.05, 0, 1, 0.5, 0]), nor = new Float32Array([1, 0, 0, 1, 0, 0]);
+  tuckFeet(pos, nor, 0.2);
+  assert.ok(Math.abs(pos[0] - 0.99) < 1e-6); assert.equal(pos[3], 1);
 });

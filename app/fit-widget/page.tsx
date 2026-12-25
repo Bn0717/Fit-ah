@@ -16,7 +16,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { atLargest, hemForHeight, typicalWaist, jeansState, suggestPants, type PantsData } from '../fit-lab/jeansFit';
 import { backHigher, bustFromBra, frontBackWords, chartTooSmall, lengthWords, pushOutside, pushOutsideLegs, ridesUp, suggestTop, type GridMeta } from '../fit-lab/engine';
 import { crashedBefore, lastCrash, note, reloadLighter, startGuard } from './crashGuard';
-import { SKIN_VERTS, bandOf, drapeTop, paintBand, torsoMask } from './bandeau';
+import { SKIN_VERTS, bandOf, drapeTop, paintBand, torsoMask, tuckFeet } from './bandeau';
 import WomenInputs, { INPUT, bustOf, rangesOf, readIn, saveIn, waistHipOf, type WomenIn } from './WomenInputs';
 import { browColour, HAIR_COLOURS, hairAttributes, hairMaterial, hairShade, headFrame, lashColour, pushHairOut, readLook, readPart, relaxHands, saveLook, scalpColour, setHairShade, type LookChoice, type LookIndex, type PackPart } from './look';
 
@@ -673,6 +673,8 @@ function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, frame, on
         paintBand(skin.material as import('three').MeshStandardMaterial, skin.geometry, new THREE.BufferAttribute(torso, 1), band, (topM.material as import('three').MeshStandardMaterial).color);
         // the skin itself becomes the fabric, evened out as a knit top is; the top's own layer copied every detail of the chest and hid parts of a close waistband
         const d = drapeTop(partAt(bodyL, bodyD.P, 0), arraysOf(bodyL)[0].idx, bodyD.N[0]!, torso, band, Math.max(band.lo, waist));
+        const shoes = parts.findIndex(p => p.mesh.startsWith('shoes'));
+        if (shoes >= 0) { const S = partAt(bodyL, bodyD.P, shoes); let hi = 0; for (let i = 1; i < S.length; i += 3) hi = Math.max(hi, S[i]); tuckFeet(d.pos, d.nor, hi); }
         skin.geometry.setAttribute('position', new THREE.BufferAttribute(d.pos, 3)); skin.geometry.setAttribute('normal', new THREE.BufferAttribute(d.nor, 3));
         topM.visible = false;
       }

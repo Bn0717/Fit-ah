@@ -102,6 +102,13 @@ export function drapeTop(P: Float32Array, idx: ArrayLike<number>, N0: Float32Arr
   }
   return { pos, nor };
 }
+// her feet inside her shoes: the skin below the sock's top edge goes 1 cm in (heels and ankles stood up to 8 mm out of the shoe). Changes pos.
+export function tuckFeet(pos: Float32Array, nor: Float32Array, shoeTop: number) {
+  for (let i = 0; i < pos.length; i += 3) {
+    const t = Math.min(1, Math.max(0, (shoeTop - pos[i + 1]) / 0.02)); if (!t) continue;
+    for (let q = 0; q < 3; q++) pos[i + q] -= nor[i + q] * 0.01 * t;
+  }
+}
 const EVEN = 25, SPAN = 0.85;
 function hull(p: number[][]) {
   p.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
