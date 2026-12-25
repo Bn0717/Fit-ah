@@ -81,6 +81,19 @@
  },
  "styles": [
   {
+   "id": "bob02",
+   "pack": "hair_bob02",
+   "label": "Bob",
+   "thumb": "hair_bob02/thumb.webp"
+  },
+  {
+   "id": "lob01",
+   "pack": "hair_lob01",
+   "label": "Straight",
+   "thumb": "hair_lob01/thumb.webp",
+   "push": false
+  },
+  {
    "id": "braid01",
    "pack": "hair_braid01",
    "label": "Braid",
@@ -106,73 +119,73 @@
   }
  ],
  "default": {
-  "hair": "braid01",
+  "hair": "bob02",
   "skin": "tone3"
  },
  "skins": [
   {
    "id": "tone1",
    "label": "Fair",
-   "swatch": "#d6ac8e",
+   "swatch": "#e0bd9e",
    "tint": [
-    1.0,
-    1.0,
-    1.0
+    1.109,
+    1.2,
+    1.23
    ],
    "roughness": 0.82
   },
   {
    "id": "tone2",
    "label": "Light",
-   "swatch": "#ce9f83",
+   "swatch": "#d0a683",
    "tint": [
-    0.918,
-    0.84,
-    0.839
+    0.938,
+    0.9,
+    0.89
    ],
    "roughness": 0.82
   },
   {
    "id": "tone3",
    "label": "Light-medium",
-   "swatch": "#b9866b",
+   "swatch": "#bb8e6a",
    "tint": [
-    0.722,
-    0.581,
-    0.545
+    0.739,
+    0.655,
+    0.625
    ],
    "roughness": 0.77
   },
   {
    "id": "tone4",
    "label": "Medium",
-   "swatch": "#a36e54",
+   "swatch": "#9f7450",
    "tint": [
-    0.543,
-    0.375,
-    0.327
+    0.516,
+    0.415,
+    0.37
    ],
    "roughness": 0.72
   },
   {
    "id": "tone5",
    "label": "Tan",
-   "swatch": "#8b553d",
+   "swatch": "#7f5a41",
    "tint": [
-    0.385,
-    0.218,
-    0.175
+    0.316,
+    0.246,
+    0.218
    ],
    "roughness": 0.67
   },
   {
    "id": "tone6",
    "label": "Deep",
-   "swatch": "#723c27",
+   "swatch": "#604335",
    "tint": [
-    0.252,
-    0.108,
-    0.077
+    0.174,
+    0.136,
+    0.132
    ],
    "roughness": 0.62
   }
