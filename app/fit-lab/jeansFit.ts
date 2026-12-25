@@ -239,3 +239,23 @@ export function suggestPants(all: Judged[]): number {
   // no picture at all: the size that fits by the numbers (145 cm / bust 106 barrel jeans showed 22inch, the 32inch closes)
   return judged.find(x => x.s!.now!.waistEase >= 0 && !x.s!.looseElastic)?.k ?? -1;
 }
+
+/** A typical waist (cm) for this height and bust, read from the whole body list (nearest height, straight line between
+ *  busts, the last body past either end); null = no body has one. For pants simulated on fewer bodies than the list holds:
+ *  bust 114 was sized on the bust 106 model's 90 cm waist, so jeans that cannot close were "suggested" (25 Dec 2026). */
+export function typicalWaist(meta: Pick<GridMeta, 'body'>, height: number, bust: number): number | null {
+  const bs = Object.values(meta.body).filter(b => (b.waist ?? 0) > 0);
+  if (!bs.length || !(height > 0) || !(bust > 0)) return null;
+  const near = Math.min(...bs.map(b => Math.abs(b.height - height)));
+  const row = bs.filter(b => Math.abs(Math.abs(b.height - height) - near) < 1e-6).sort((a, b) => a.chest - b.chest);
+  const hi = row.find(b => b.chest >= bust) ?? row[row.length - 1], lo = [...row].reverse().find(b => b.chest <= bust) ?? row[0];
+  const t = hi.chest > lo.chest ? (bust - lo.chest) / (hi.chest - lo.chest) : 0;
+  return lo.waist! + t * (hi.waist! - lo.waist!);
+}
+
+/** The largest size has no larger one to try: say so instead. */
+export const atLargest = (text: string) => text.replace(/[:.] ?(try a larger size|a larger size is safer)\.?/i, '. This is the largest size.');
+
+/** How far above the floor the hem ends on her when the model is another height (cm): the inside leg grows about 0.46 cm
+ *  per cm of height (women's bodies 145-180 cm). A hem resting on the shoes stays "on the shoes" for anyone shorter. */
+export const hemForHeight = (hem: number, modelCm: number, herCm: number) => (hem <= 0.5 && herCm < modelCm ? hem : Math.max(0, hem + 0.46 * (herCm - modelCm)));

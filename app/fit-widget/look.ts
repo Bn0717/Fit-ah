@@ -4,7 +4,8 @@
 // mesh's skull vertices (look/index.json), asset vertex = origin + spread * local.
 // Rules: the shirt is never moved for the hair; hair that would sit inside the shirt is pushed out over it.
 
-export type LookStyle = { id: string; pack: string; label: string; thumb: string };
+// push false = hair that ends at the collar: pushing it off the shirt would pull single tips into spikes
+export type LookStyle = { id: string; pack: string; label: string; thumb: string; push?: boolean };
 export type LookSkin = { id: string; label: string; swatch: string; tint: [number, number, number]; roughness?: number };
 export type LookIndex = {
   head_frame: { indices: number[] }; hide_parts: string[]; face: { pack: string; replaces: string; replaces_material?: string };
@@ -172,7 +173,7 @@ export function browColour(toneIndex: number, toneCount: number, hair: number[] 
 export type HairShade = { base: [number, number, number]; recolour: number; meanLum: number; sheen: number; cut: number; volume: number; root: number };
 const lum = (c: ArrayLike<number>) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
 // per pack: how much strand sheen (coily hair scatters light: little sheen)
-const SHEEN: Record<string, number> = { hair_afro01: 0.25, hair_braid01: 0.8, hair_ponytail01: 0.6, hair_short02: 0.45 };
+const SHEEN: Record<string, number> = { hair_afro01: 0.25, hair_bob02: 0.6, hair_braid01: 0.8, hair_lob01: 0.7, hair_ponytail01: 0.6, hair_short02: 0.45 };
 // toneT: 0 = fairest skin, 1 = deepest; mean = the pack's average hair colour (linear; pack.json scalp_color);
 // colour = a chosen hair colour (linear, HAIR_COLOURS), null = the style's own
 export function hairShade(pack: string, mean: number[] | null, toneT: number, cut: number, colour: readonly number[] | null = null): HairShade {

@@ -597,6 +597,14 @@ export function brandSize(bodyRanges: ([number, number] | null)[], chest: number
   });
   return best;
 }
+// A size with no simulation on this body (never made: it is far too small there) still has the brand's chart: how many cm
+// its chest is under her bust, and whether that is past what knit can stretch (the chart rule of suggestTop's tooSmall).
+// null = no chart, or the chest is not smaller than her bust: nothing to say.
+export function chartTooSmall(chartCm: number | null | undefined, bust: number): { cm: number; cannotWear: boolean } | null {
+  if (chartCm == null || !(bust > 0)) return null;
+  const cm = Math.round(bust - chartCm);
+  return cm >= 1 ? { cm, cannotWear: bust - chartCm > 0.1 * bust } : null;
+}
 // (17 Dec 2026, accuracy review) chart_cm = the size's chart chest girth: a sim girth more than SIM_CHART_TOL_CM off it
 // (an arms-out sim counting the arms, a failed drape) is not trusted, the chart's girth gives the room instead (it said
 // "50 cm of room" next to "Tight" on XS h150_c100 where the chart is 6 cm smaller than the bust). Tight = the chest is
@@ -1197,4 +1205,25 @@ export function ridesUp(size: string, sizes: readonly string[], shorter: (size: 
   const cm = shorter(size), at = sizes.indexOf(size);
   if (cm == null || cm < 3 || at < 0) return null;
   return { cm, straight: sizes.slice(at + 1).find(z => { const e = shorter(z); return e != null && e < 1.5; }) ?? null };
+}
+
+// The back hem sits higher than the front one: a small tee is held up by a full seat (24 Dec 2026). Under 4 cm says
+// nothing: many tees that fit differ by a few cm. Whole cm, or null.
+export function backHigher(hemFrontCm?: number, hemBackCm?: number) {
+  if (hemFrontCm == null || hemBackCm == null) return null;
+  const cm = hemBackCm - hemFrontCm;
+  return cm >= 4 ? Math.round(cm) : null;
+}
+
+// Where a top ends when its back rides up (25 Dec 2026 review: "Covers the seat" was read off the front hem while the
+// back sat 7 cm higher). Names both ends when they differ; null = the front's lengthWords say it all.
+export function frontBackWords(hemFrontCm: number, hemBackCm: number | undefined, crotchCm: number, heightCm: number) {
+  if (hemBackCm == null || backHigher(hemFrontCm, hemBackCm) == null) return null;
+  const at = (hem: number) => {
+    const w = lengthWords(hem, crotchCm, heightCm);
+    return w.startsWith('Cropped') ? 'above the hips' : w === 'Ends at the hips' ? 'at the hips' : w === 'Covers the seat' ? 'over the seat'
+      : w.startsWith('Long') ? 'at the upper thighs' : w.includes('below') ? 'below mid-thigh' : 'at mid-thigh';
+  };
+  const f = at(hemFrontCm), b = at(hemBackCm);
+  return f === b ? null : `Ends ${f} in front, ${b} at the back`;
 }
