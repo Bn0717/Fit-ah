@@ -1,6 +1,6 @@
 // The women's basic top on the pants pages. Its mesh is one fixed patch of the body, so on a full bust its edges followed
 // the skin's triangles and hung in points (23 Dec 2026). Here the skin is coloured as the same fabric between two level
-// lines, and the mesh is cut at those lines: straight edges on every body. No body or garment is changed.
+// lines: straight edges on every body; drapeTop shapes it like a knit top. Picture only: no garment or fit number is changed.
 import type { BufferGeometry, MeshStandardMaterial, WebGLProgramParametersWithUniforms } from 'three';
 
 // which skin vertices are torso, not arm (bone weight under 0.5), one bit each, in the women's body file's order
@@ -40,13 +40,75 @@ export function paintBand(mat: MeshStandardMaterial, geo: BufferGeometry, torso:
   };
   mat.customProgramCacheKey = () => 'fitah-band-skin';
 }
-// the top's own mesh, cut at the same lines
-export function cutToBand(mat: MeshStandardMaterial, band: Band) {
-  mat.onBeforeCompile = sh => {
-    sh.uniforms.band = { value: [band.lo, band.hi] };
-    vertex(sh, '', '');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float bandY;\nuniform float band[2];')
-      .replace('#include <color_fragment>', '#include <color_fragment>\n\tif (bandY < band[0] || bandY > band[1]) discard;');
+// The skin inside the band shaped like a knit top (25 Dec 2026): fabric does not follow every detail of the chest, it evens
+// it out and spans the hollows between the high points. Picture only, on a copy; it fades out at the top edge and above the
+// waistband, so the bare skin and the pants keep their places. P = the skin's positions (metres), from = where the fabric starts (its
+// low line or the waistband, whichever is higher). Returns new positions and normals.
+export function drapeTop(P: Float32Array, idx: ArrayLike<number>, N0: Float32Array, torso: ArrayLike<number>, band: Band, from: number) {
+  const n = P.length / 3, id = new Int32Array(n), at = new Map<string, number>(), first: number[] = [];
+  for (let i = 0; i < n; i++) {   // the skin is split along its texture seams: the split points move as one
+    const k = `${Math.round(P[i * 3] * 2e4)} ${Math.round(P[i * 3 + 1] * 2e4)} ${Math.round(P[i * 3 + 2] * 2e4)}`;
+    let j = at.get(k); if (j === undefined) { j = first.length; at.set(k, j); first.push(i); } id[i] = j;
+  }
+  const m = first.length, X = new Float32Array(m * 3), w = new Float32Array(m), ease = (t: number) => { const c = Math.min(1, Math.max(0, t)); return c * c * (3 - 2 * c); };
+  for (let j = 0; j < m; j++) {
+    const i = first[j], y = P[i * 3 + 1]; X.set(P.subarray(i * 3, i * 3 + 3), j * 3);
+    w[j] = torso[i] * ease((band.hi - y) / 0.025) * ease((y - from) / 0.03);
+  }
+  const E: number[] = [];
+  for (let f = 0; f < idx.length; f += 3) for (let e = 0; e < 3; e++) { const a = id[idx[f + e]], b = id[idx[f + (e + 1) % 3]]; if (a !== b && (w[a] || w[b])) E.push(a, b); }
+  // evens out small detail without shrinking her: each step in is followed by a slightly larger step out (Taubin 1995)
+  const even = (times: number) => {
+    const S = new Float32Array(m * 3), c = new Float32Array(m);
+    for (let step = 0; step < times * 2; step++) {
+      const by = step % 2 ? -0.62 : 0.6; S.fill(0); c.fill(0);
+      for (let e = 0; e < E.length; e += 2) { const a = E[e], b = E[e + 1]; for (let q = 0; q < 3; q++) { S[a * 3 + q] += X[b * 3 + q]; S[b * 3 + q] += X[a * 3 + q]; } c[a]++; c[b]++; }
+      for (let j = 0; j < m; j++) if (w[j] && c[j]) for (let q = 0; q < 3; q++) X[j * 3 + q] += by * w[j] * (S[j * 3 + q] / c[j] - X[j * 3 + q]);
+    }
   };
-  mat.customProgramCacheKey = () => 'fitah-band-top';
+  even(EVEN);
+  // spans the hollows: every centimetre of height, points inside the outline's straight spans go most of the way out to them
+  const rows = new Map<number, number[]>();
+  for (let j = 0; j < m; j++) if (w[j]) { const k = Math.round(X[j * 3 + 1] * 100); for (const r of [k - 1, k, k + 1]) { if (!rows.has(r)) rows.set(r, []); rows.get(r)!.push(j); } }
+  const out = new Float32Array(m);   // how far each point goes along its ray from the row's middle (a factor)
+  for (const [k, js] of rows) {
+    const H = hull(js.map(j => [X[j * 3], X[j * 3 + 2]])); if (H.length < 3) continue;
+    let cx = 0, cz = 0; for (const h of H) { cx += h[0] / H.length; cz += h[1] / H.length; }
+    for (const j of js) {
+      if (Math.round(X[j * 3 + 1] * 100) !== k) continue;
+      const dx = X[j * 3] - cx, dz = X[j * 3 + 2] - cz; let t = Infinity;
+      for (let a = 0; a < H.length; a++) {
+        const p = H[a], q = H[(a + 1) % H.length], ex = q[0] - p[0], ez = q[1] - p[1], d = dx * ez - dz * ex;
+        if (Math.abs(d) < 1e-12) continue;
+        const s = ((p[0] - cx) * ez - (p[1] - cz) * ex) / d, u = ((p[0] - cx) * dz - (p[1] - cz) * dx) / d;
+        if (s > 0 && u >= -1e-6 && u <= 1 + 1e-6) t = Math.min(t, s);
+      }
+      if (t > 1 && t < 2) out[j] = t - 1;
+      if (out[j]) { X[j * 3] += dx * out[j] * SPAN * w[j]; X[j * 3 + 2] += dz * out[j] * SPAN * w[j]; }
+    }
+  }
+  even(3);
+  const A = new Float32Array(m * 3);
+  for (let f = 0; f < idx.length; f += 3) {
+    const a = id[idx[f]] * 3, b = id[idx[f + 1]] * 3, c = id[idx[f + 2]] * 3;
+    const ux = X[b] - X[a], uy = X[b + 1] - X[a + 1], uz = X[b + 2] - X[a + 2], vx = X[c] - X[a], vy = X[c + 1] - X[a + 1], vz = X[c + 2] - X[a + 2];
+    const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    for (const v of [a, b, c]) { A[v] += nx; A[v + 1] += ny; A[v + 2] += nz; }
+  }
+  const pos = new Float32Array(P), nor = new Float32Array(N0);
+  for (let i = 0; i < n; i++) if (w[id[i]]) {
+    const j = id[i] * 3, l = Math.hypot(A[j], A[j + 1], A[j + 2]) || 1;
+    for (let q = 0; q < 3; q++) { pos[i * 3 + q] = X[j + q]; nor[i * 3 + q] = A[j + q] / l; }
+  }
+  return { pos, nor };
+}
+const EVEN = 25, SPAN = 0.85;
+function hull(p: number[][]) {
+  p.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const half = (q: number[][]) => {
+    const h: number[][] = [];
+    for (const c of q) { while (h.length > 1 && (h[h.length - 1][0] - h[h.length - 2][0]) * (c[1] - h[h.length - 2][1]) - (h[h.length - 1][1] - h[h.length - 2][1]) * (c[0] - h[h.length - 2][0]) <= 0) h.pop(); h.push(c); }
+    return h.slice(0, -1);
+  };
+  return [...half(p), ...half([...p].reverse())];
 }

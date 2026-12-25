@@ -6,7 +6,7 @@ import ts from 'typescript';
 
 const code = ts.transpileModule(readFileSync(new URL('../app/fit-widget/bandeau.ts', import.meta.url), 'utf8'),
   { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
-const { torsoMask, bandOf, SKIN_VERTS } = await import(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`);
+const { torsoMask, bandOf, drapeTop, SKIN_VERTS } = await import(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`);
 
 test('torsoMask: one 0 / 1 per skin vertex, bits read lowest first', () => {
   assert.deepEqual([...torsoMask(btoa(String.fromCharCode(0b101, 1)), 9)], [1, 0, 1, 0, 0, 0, 0, 0, 1]);
@@ -26,4 +26,24 @@ test('bandOf: a bottom row of about 1 % of the points still sets the line', () =
   const P = []; for (let i = 0; i < 990; i++) P.push(0, 1.04 + i / 5000, 0);
   for (let i = 0; i < 10; i++) P.push(0, 1, 0);
   assert.equal(bandOf(P).lo, 1);
+});
+
+// a 12 cm wide round column, 60 cm tall, rows every 1 cm, 48 points round
+const column = bump => {
+  const P = [], I = [];
+  for (let r = 0; r <= 60; r++) for (let k = 0; k < 48; k++) {
+    const a = k / 48 * 2 * Math.PI, R = 0.12 + (r === 40 && k === 12 ? bump : 0); P.push(R * Math.cos(a), r / 100, R * Math.sin(a));
+  }
+  for (let r = 0; r < 60; r++) for (let k = 0; k < 48; k++) { const a = r * 48 + k, b = r * 48 + (k + 1) % 48; I.push(a, a + 48, b, b, a + 48, b + 48); }
+  return { P: new Float32Array(P), I };
+};
+test('drapeTop: small detail goes, her size stays, nothing outside the band moves', () => {
+  const { P, I } = column(0.008), n = P.length / 3, before = P.slice();
+  const { pos, nor } = drapeTop(P, I, new Float32Array(n * 3), new Float32Array(n).fill(1), { lo: 0.1, hi: 0.55 }, 0.1);
+  const R = i => Math.hypot(pos[i * 3], pos[i * 3 + 2]), at = 40 * 48 + 12;
+  assert.ok(R(at) < 0.1225, `bump left ${R(at)}`);
+  assert.ok(Math.abs(R(30 * 48) - 0.12) < 0.0015, `size ${R(30 * 48)}`);
+  for (let i = 0; i < n; i++) if (P[i * 3 + 1] < 0.1 || P[i * 3 + 1] > 0.55) assert.equal(pos[i * 3], P[i * 3]);
+  assert.deepEqual(P, before);                                             // the shared body is not touched
+  assert.ok(Math.abs(Math.hypot(nor[at * 3], nor[at * 3 + 1], nor[at * 3 + 2]) - 1) < 1e-3);
 });

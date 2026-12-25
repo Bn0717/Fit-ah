@@ -16,7 +16,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { atLargest, hemForHeight, typicalWaist, jeansState, suggestPants, type PantsData } from '../fit-lab/jeansFit';
 import { backHigher, bustFromBra, frontBackWords, chartTooSmall, lengthWords, pushOutside, pushOutsideLegs, ridesUp, suggestTop, type GridMeta } from '../fit-lab/engine';
 import { crashedBefore, lastCrash, note, reloadLighter, startGuard } from './crashGuard';
-import { SKIN_VERTS, bandOf, cutToBand, paintBand, torsoMask } from './bandeau';
+import { SKIN_VERTS, bandOf, drapeTop, paintBand, torsoMask } from './bandeau';
 import WomenInputs, { INPUT, bustOf, rangesOf, readIn, saveIn, waistHipOf, type WomenIn } from './WomenInputs';
 import { browColour, HAIR_COLOURS, hairAttributes, hairMaterial, hairShade, headFrame, lashColour, pushHairOut, readLook, readPart, relaxHands, saveLook, scalpColour, setHairShade, type LookChoice, type LookIndex, type PackPart } from './look';
 
@@ -666,9 +666,15 @@ function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, frame, on
       const topAt = top ? -1 : parts.findIndex(p => p.mesh === 'Top');
       if (topAt >= 0 && parts[0].verts === SKIN_VERTS) {   // pants pages, women: her basic top with straight edges
         const band = bandOf(partAt(bodyL, bodyD.P, topAt)), of = (i: number) => bodyG.children.find(o => o.userData.part === i) as import('three').Mesh;
-        const skin = of(0), topM = of(topAt).material as import('three').MeshStandardMaterial;
-        paintBand(skin.material as import('three').MeshStandardMaterial, skin.geometry, new THREE.BufferAttribute(torsoMask(), 1), band, topM.color);
-        cutToBand(topM, band);
+        // long enough to tuck into the pants (a sliver of skin showed above some waistbands), up to 6 cm lower than the patch
+        let waist = 0; for (let i = 1; i < gD.P.length; i += 3) waist = Math.max(waist, gD.P[i]);
+        band.lo = Math.min(band.lo, Math.max(waist - 0.04, band.lo - 0.06));
+        const skin = of(0), topM = of(topAt), torso = torsoMask();
+        paintBand(skin.material as import('three').MeshStandardMaterial, skin.geometry, new THREE.BufferAttribute(torso, 1), band, (topM.material as import('three').MeshStandardMaterial).color);
+        // the skin itself becomes the fabric, evened out as a knit top is; the top's own layer copied every detail of the chest and hid parts of a close waistband
+        const d = drapeTop(partAt(bodyL, bodyD.P, 0), arraysOf(bodyL)[0].idx, bodyD.N[0]!, torso, band, Math.max(band.lo, waist));
+        skin.geometry.setAttribute('position', new THREE.BufferAttribute(d.pos, 3)); skin.geometry.setAttribute('normal', new THREE.BufferAttribute(d.nor, 3));
+        topM.visible = false;
       }
       g.add(bodyG); g.add(build(THREE, pantsL, gD, pantsT, true, top ? OVER : 0));
       // shaders compiled (in parallel where the GPU driver can) before the swap: the first draw of a new product used
