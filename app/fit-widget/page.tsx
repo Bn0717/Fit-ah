@@ -542,10 +542,10 @@ function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, frame, on
       cv.style.display = 'block';   // no gap under the canvas: the box keeps its 3:4 size when the canvas is resized
       el.replaceChildren(cv);
       // light (round 2, 16 Dec 2026): a soft sky + key / fill / rim that turn with the camera (the side being looked
-      // at is always lit the same way)
-      const scene = new THREE.Scene(); scene.add(new THREE.HemisphereLight(0xffffff, 0xb8afa2, soft ? 1.25 : 1.1));
+      // at is always lit the same way). Women (25 Dec 2026): lower and less in all, white cloth facing up was clipped and hid the collar and the folds
+      const scene = new THREE.Scene(); scene.add(new THREE.HemisphereLight(0xffffff, 0xb8afa2, 1.1));
       const cam = new THREE.PerspectiveCamera(28, 3 / 4, 0.1, 20); scene.add(cam);
-      for (const [c, i, x, y, z] of [[soft ? 0xfffaf5 : 0xfff4e8, soft ? 1.6 : 2.1, 1.6, 2.2, 2.6], [soft ? 0xf4f3f2 : 0xe6eeff, soft ? 1.1 : 0.7, -2.4, 0.6, 1.8], [0xffffff, 1.5, -0.8, 2.4, -3]] as const) {
+      for (const [c, i, x, y, z] of [[soft ? 0xfffaf5 : 0xfff4e8, soft ? 1.4 : 2.1, 1.6, soft ? 1.4 : 2.2, 2.6], [soft ? 0xf4f3f2 : 0xe6eeff, soft ? 0.9 : 0.7, -2.4, 0.6, 1.8], [0xffffff, soft ? 1.2 : 1.5, -0.8, 2.4, -3]] as const) {
         const l = new THREE.DirectionalLight(c, i); l.position.set(x, y, z); l.target.position.set(0, 0, -3); cam.add(l, l.target);
       }
       const ctl = new OrbitControls(cam, cv); ctl.enablePan = false; ctl.enableZoom = false;
