@@ -1,6 +1,7 @@
 // app/profile-classic/page.tsx (the previous profile; /profile now shows My fitting room, app/fit-lab-profile)
 'use client';
 
+import { preload } from 'react-dom';
 import { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/contexts/AuthContext';
@@ -129,6 +130,8 @@ function ProfileUserGuideModal({ onClose }: { onClose: () => void }) {
 }
 
 export default function ProfilePage() {
+  // the 3D avatar this page shows (12 MB): fetched early here only, not on every page (was in app/layout.tsx)
+  preload('/models/humanlatestwithshirt2.glb?v=1.0', { as: 'fetch', crossOrigin: 'anonymous' });
   const { user, loading: authLoading } = useAuth();
   const router = useRouter();
 

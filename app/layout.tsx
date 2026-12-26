@@ -22,9 +22,6 @@ export default function RootLayout({
 }>) {
    return (
     <html lang="en">
-      <head>
-        <link rel="preload" href="/models/humanlatestwithshirt2.glb?v=1.0" as="fetch" crossOrigin="anonymous" />
-      </head>
       <body className={inter.className}>
         <AuthProvider>
           <Navbar/>

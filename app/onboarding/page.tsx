@@ -2,6 +2,7 @@
 // First-time user setup: 3 steps - info, photo+scan (height first), 3D preview+confirm
 'use client';
 
+import { preload } from 'react-dom';
 import { useState, useRef, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/contexts/AuthContext';
@@ -24,6 +25,8 @@ const HEIGHT_SCALE_MAX = BODY_MAX.height / BODY_BASE.height; // 198/150 = 1.32
 const STEPS = ['Your Info', 'Body Scan', '3D Preview'];
 
 export default function OnboardingPage() {
+  // the 3D avatar this page shows (12 MB): fetched early here only, not on every page (was in app/layout.tsx)
+  preload('/models/humanlatestwithshirt2.glb?v=1.0', { as: 'fetch', crossOrigin: 'anonymous' });
   const { user, loading: authLoading } = useAuth();
   const router = useRouter();
   const [step, setStep] = useState<0 | 1 | 2>(0);
