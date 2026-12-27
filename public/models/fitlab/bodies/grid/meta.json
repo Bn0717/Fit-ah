@@ -34618,42 +34618,42 @@
   "body": "h175_c101",
   "sizes": {
    "S": {
-    "stretch_p95_mean": 2.77,
-    "stretch_p95_max": 4.39
+    "stretch_p95_mean": 2.98,
+    "stretch_p95_max": 3.79
    },
    "M": {
-    "stretch_p95_mean": 1.07,
-    "stretch_p95_max": 1.42
+    "stretch_p95_mean": 0.96,
+    "stretch_p95_max": 1.2
    },
    "L": {
-    "stretch_p95_mean": 0.63,
-    "stretch_p95_max": 0.93
+    "stretch_p95_mean": 0.56,
+    "stretch_p95_max": 0.78
    },
    "XL": {
-    "stretch_p95_mean": 0.54,
-    "stretch_p95_max": 0.82
+    "stretch_p95_mean": 0.32,
+    "stretch_p95_max": 0.48
    }
   },
   "jeans": {
    "M": {
-    "stretch_p50_mean": 0.77,
-    "stretch_p95_mean": 4.07
+    "stretch_p50_mean": -0.09,
+    "stretch_p95_mean": 4.34
    },
    "L": {
-    "stretch_p50_mean": 0.76,
-    "stretch_p95_mean": 3.23
+    "stretch_p50_mean": -0.13,
+    "stretch_p95_mean": 2.86
    },
    "XL": {
-    "stretch_p50_mean": 0.75,
-    "stretch_p95_mean": 3.25
+    "stretch_p50_mean": -0.14,
+    "stretch_p95_mean": 2.38
    },
    "2XL": {
-    "stretch_p50_mean": -0.14,
-    "stretch_p95_mean": 2.58
+    "stretch_p50_mean": -0.16,
+    "stretch_p95_mean": 2.34
    },
    "2XLbelt": {
-    "stretch_p50_mean": 0.76,
-    "stretch_p95_mean": 3.31
+    "stretch_p50_mean": -0.15,
+    "stretch_p95_mean": 2.3
    }
   },
   "layered": {

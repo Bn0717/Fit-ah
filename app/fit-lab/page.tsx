@@ -23,7 +23,7 @@ import type { StoredItem, StoredUvMap } from './wardrobeStorage';
 import { useAuth } from '@/lib/contexts/AuthContext';
 import { loadImage, loadRef, makeTexture, type Ref, type Result } from './colourway';
 import { makePantsTexture, loadPantsRef, type PantsResult, type PantsOutline } from './pantsSwap';
-import { applyStaticLayers, elasticBandColor, blendFitAttribute, selectWalk, loadPacked, fetchBin, cpuMorphed, pushOutside, layerShirtOverPants, joinParts, shirtShapeOk, fitColor, fitTier, FIT_LEGEND, applyColourway, applyPantsSkin, SIZES, VARIANTS, gridWeights, blend, clamp, makeTrack, applyFrame, refreshWalkNormals, rootPath, solveBody,
+import { applyStaticLayers, elasticBandColor, blendFitAttribute, selectWalk, loadPacked, fetchBin, cpuMorphed, shirtShapeOk, fitColor, fitTier, FIT_LEGEND, applyColourway, applyPantsSkin, SIZES, VARIANTS, gridWeights, blend, clamp, makeTrack, solveBody,
   type Size, type ViewMode, type GridMeta, withShirt, type ShirtProduct, type Tape, type ShirtNums, type Variant, type ProductWalk, type WalkTrack, type JeansSim, type JeansBody, jeansVarWeights } from './engine';
 import { WardrobeGrid, AddItemModal, ItemModal, PantsModal, type PantsChart, type PantsSizeFit, loadStored, storeItem, unstoreItem, type LabItem, type SizeFit } from './Wardrobe';
 import { XIN_GRID_DIR, xinWalkAssets } from './xinAssets';
@@ -31,6 +31,7 @@ import { BODY_GRID_DIR, BODY_WALK_DIR, GRID_META_URL, PRODUCTS_INDEX_URL, TOPS_I
 import { applySkinTone, isSkinTone, realisticSkin } from './skinTone';
 import { useTopColours, currentHex, applyTopColour, ColourSwatches, pantsSwatches, pantsColourFiles, loadPantsColour, pantsTint, type PantsColour } from './ColourSwatches';
 import { hideCoveredFeet } from './bodyCover';
+import { makeRunway, playWalk } from './walkMotion';
 import { jeansState, wornBody, type PantsData } from './jeansFit';
 import { useStored, matchChart, notSimText, OutfitCard, UserGuideModal, type Outfit, type SizeChartData, type SizeMatch } from './WardrobeExtras';
 // a pants product made by blender/new_pants.sh (public/models/fitlab/brands/<brand>/<id>/product.json, listed in brands/index.json)
@@ -286,6 +287,7 @@ function FitLab() {
       scene.add(key); scene.add(new THREE.HemisphereLight(0xffffff, 0xd8cfc0, 0.5));
       const floor = new THREE.Mesh(new THREE.CircleGeometry(1.4, 64), new THREE.MeshStandardMaterial({ color: 0xece4d6, roughness: 1 }));
       floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
+      sceneRef.current.floor = floor;
 
       const loader = new GLTFLoader();
       const draco = new DRACOLoader(); draco.setDecoderPath('/draco/'); loader.setDRACOLoader(draco);   // exact-fit models are Draco-compressed
@@ -324,31 +326,7 @@ function FitLab() {
         if (S.paused) return;
         const W = S.walk;
         if (W?.active && W.body && W.shirts[W.size]) {
-          if (W.t0 === undefined) W.t0 = clock.getElapsedTime();
-          const f = Math.floor((clock.getElapsedTime() - W.t0) * W.fps) % W.frames;
-          if (f !== W.last) {
-            W.last = f;
-            const [rx, ry] = W.root.path[f];
-            const hd = W.root.heading[f];
-            const off = new THREE.Vector3(rx, 0, -ry).applyAxisAngle(new THREE.Vector3(0, 1, 0), hd);
-            W.group.position.set(-off.x, 0, -off.z); W.group.rotation.y = hd;
-            for (const t of W.body) applyFrame(t, f, false);
-            // jeans first: the shirt (walked over thin leggings) is then pushed out over them, frame by frame
-            const J = W.jeansSize && W.jeans?.[W.jeansSize];
-            if (J) for (const t of J.tracks) applyFrame(t, f, W.mode === 'fit', 'denim');
-            const jp = J ? joinParts(J.tracks.map((t: WalkTrack) => t.mesh.geometry.attributes.position.array as Float32Array)) : null;   // all panels: one garment
-            // a shirt walked over these jeans in the simulation already rests on them; others are pushed out
-            const layered = W.size.includes('_j');
-            for (const t of W.shirts[W.size].tracks) applyFrame(t, f, W.mode === 'fit', 'jersey', jp && !layered && !W.productPants ? (a => { pushOutside(a, jp); }) : undefined);
-            // Unpaired product walks need both steps: move the shirt out, then press residual
-            // shorts folds underneath it. pushOutside alone deliberately caps its correction.
-            if (J && W.productPants && !layered && W.shirts[W.size].root.visible) {
-              const shirts: WalkTrack[] = W.shirts[W.size].tracks, pants: WalkTrack[] = J.tracks;
-              layerShirtOverPants(shirts.map(t => t.mesh.geometry.attributes.position.array as Float32Array),
-                pants.map(t => t.mesh.geometry.attributes.position.array as Float32Array));
-              for (const t of [...shirts, ...pants]) refreshWalkNormals(t);
-            }
-          }
+          playWalk(W, clock.getElapsedTime());
         }
         controls.update(); renderer.render(scene, camera);
       };
@@ -413,10 +391,11 @@ function FitLab() {
     const originalWalk = selectWalk(meta, size, jz, pantsId === 'xin', product?.id === pantsId ? product.walk : undefined, { shirt: GON_FILES.walk, pants: XIN.walk });
     const selected = xinWalkAssets(originalWalk, xinOn);
     const { js, sk } = selected;
-    W.size = sk; W.mode = mode; W.last = -1; W.jeansSize = js; W.productPants = originalWalk.packedPants;
     const has = !topProduct && !!meta.walk?.sizes[size];          // shirt products: no catwalk simulated yet
     const show = (on: boolean) => {
       W.active = on; W.group.visible = on;
+      if (on && !W.runway) W.runway = makeRunway(S.THREE, 2.8);
+      if (S.floor) { S.floor.material.map = on ? W.runway : null; S.floor.material.needsUpdate = true; }
       if (S.bodyRoot) S.bodyRoot.visible = !on;
       for (const [sz, grp] of Object.entries(S.shirts)) if (typeof grp !== 'string') (grp as { visible: boolean }).visible = !on && shirtOn && sz === shirtKey;
       if (on) for (const g of Object.values(S.jeans || {})) if (g && typeof g !== 'string') (g as { visible: boolean }).visible = false;
@@ -424,6 +403,8 @@ function FitLab() {
       for (const [sz, jj] of Object.entries(W.jeans)) (jj as { root: { visible: boolean } }).root.visible = on && sz === js;
       // the basic pants of the walking body are swapped for the jeans
       for (const t of W.body || []) if (/pants/i.test(t.mesh.name) || /pants/i.test(t.mesh.parent?.name || '')) t.mesh.visible = !js;
+      // trousers win where the shoe or sock sits within about 1 cm of them (bits of sock showed through the back of a lifted leg); not for shorts: bare ankles
+      for (const t of W.body || []) if (/shoe/i.test(t.mesh.name) || /shoe/i.test(t.mesh.parent?.name || '')) { const m = t.mesh.material; m.polygonOffset = !!js && !W.productPants; m.polygonOffsetFactor = 0; m.polygonOffsetUnits = 350; }
     };
     if (!walking) { show(false); W.t0 = undefined; setReady(r => r + 1); return; }
     if (!has) { setWalking(false); setWalkStatus(topProduct ? `The catwalk for ${topProduct.name} has not been simulated yet.` : `The ${size} catwalk is still being simulated.`); return; }
@@ -451,7 +432,7 @@ function FitLab() {
           });
           realisticSkin(g.scene, S.THREE); applySkinTone(g.scene, S.skinTone); hideCoveredFeet(g.scene);
           W.group.add(g.scene); W.fps = info.fps; W.frames = info.frames;
-          W.root = rootPath(tracks.find(t => /Body/.test(t.mesh.name) || /Body/.test(t.mesh.parent?.name)) || tracks[0]);
+          W.loop = info.loop;
           W.body = tracks;
         });
     }
@@ -473,7 +454,7 @@ function FitLab() {
             o.material = fabric;
             tracks.push(makeTrack(o, buf, 0, info, info.strain_offset, info.gap_offset));
           });
-          W.group.add(g.scene); W.shirts[sk] = { root: g.scene, tracks }; applyColourway(S);
+          g.scene.visible = false; W.group.add(g.scene); W.shirts[sk] = { root: g.scene, tracks }; applyColourway(S);
         });
     }
     if (W.loading[sk]) jobs.push(W.loading[sk]);
@@ -494,7 +475,7 @@ function FitLab() {
             o.material = fabric;
             tracks.push(makeTrack(o, buf, 0, info, info.strain_offset, info.gap_offset));
           });
-          W.group.add(g.scene); W.jeans[js] = { root: g.scene, tracks }; applyPantsSkin(S);
+          g.scene.visible = false; W.group.add(g.scene); W.jeans[js] = { root: g.scene, tracks }; applyPantsSkin(S);
         });
     }
     if (js && W.loading['jeans_' + js]) jobs.push(W.loading['jeans_' + js]);
@@ -503,7 +484,8 @@ function FitLab() {
     Promise.all(jobs).then(() => {
       if (stale) return;
       for (const t of [...W.shirts[sk].tracks, ...(js ? W.jeans[js].tracks : [])]) t.mesh.material = mode === 'fit' ? t.mesh.userData.fit : t.mesh.userData.fabric;
-      W.last = -1; show(true); setWalkStatus(null);
+      // only now switch over: until everything is here he keeps walking in the outfit he has on
+      W.size = sk; W.mode = mode; W.last = -1; W.jeansSize = js; W.productPants = originalWalk.packedPants; show(true); setWalkStatus(null);
     }).catch(() => { if (!stale) { setWalking(false); setWalkStatus('Could not load the catwalk.'); } });
     return () => { stale = true; };
   }, [walking, size, mode, meta, loading, jeansSize, shirtOn, belt, pantsId, xinOn, product?.walk, product?.id, topProduct]);
@@ -1436,7 +1418,7 @@ function FitLab() {
                   : pantsId !== 'xin'
                   ? `The catwalk shows the basic pants: ${pants?.name ?? 'these pants'} have not been walked yet (each walk is a full one-hour cloth simulation).`
                   : meta?.walk?.jeans?.[jeansSize]
-                  ? `Walking in jeans ${jeansSize}: the denim was cloth-simulated through the whole walk (waistband held at the waist as if belted, legs swing freely).${shirtOn && meta.walk.layered?.[size] === jeansSize ? ` The ${size} shirt was simulated walking over these jeans, so its hem really rests on and swings over the denim.` : ''}`
+                  ? `Walking in jeans ${jeansSize}: the denim was cloth-simulated through the whole walk. ${!meta.walk.jeans[jeansSize + 'belt'] ? 'In this size the waistband stays up while walking, so a belt changes nothing.' : belt ? 'The belt holds the waistband at the waist.' : 'Without a belt this size sits low on the hips.'}${shirtOn && meta.walk.layered?.[size] === jeansSize ? ` The ${size} shirt was simulated walking over these jeans, so its hem really rests on and swings over the denim.` : ''}`
                   : `The catwalk shows the basic pants: jeans ${jeansSize} is still being walked.`}</p>}
               </section>
 

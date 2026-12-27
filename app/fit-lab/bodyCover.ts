@@ -7,7 +7,8 @@
 // the same mesh layout, so the mask found on the standing body (shoes at rest) is reused for the walking body.
 // No imports here: tests load this file on its own.
 
-const MARGIN = 0.004;   // m: a little inside the shoe wall still counts as covered
+const MARGIN = 0.004;   // m: skin this close under the sock's top edge stays (no gap at the edge)
+const ASIDE = 0.015;    // m: below that edge, skin this far outside the shoe is still foot (heels stood up to 8 mm out of the shoe)
 let cachedHidden: { n: number; hidden: Uint8Array } | null = null;
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -36,7 +37,7 @@ export function coveredByShoes(body: Float32Array, shoes: Float32Array): Uint8Ar
   const hidden = new Uint8Array(body.length / 3);
   for (let v = 0; v < hidden.length; v++) {
     const x = body[3 * v], y = body[3 * v + 1], z = body[3 * v + 2];
-    hidden[v] = boxes.some(b => x > b[0] + MARGIN && x < b[3] - MARGIN && y > b[1] - MARGIN && y < b[4] - MARGIN && z > b[2] + MARGIN && z < b[5] - MARGIN) ? 1 : 0;
+    hidden[v] = boxes.some(b => x > b[0] - ASIDE && x < b[3] + ASIDE && y > b[1] - ASIDE && y < b[4] - MARGIN && z > b[2] - ASIDE && z < b[5] + ASIDE) ? 1 : 0;
   }
   return hidden;
 }
