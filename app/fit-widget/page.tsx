@@ -12,7 +12,7 @@
 //  - Any product: /fit-widget?p=<folder> reads /models/fitlab/widget/<folder>/info.json (name, brand, sizes, and which
 //    body set: men's grid by default, or the women's grid: body "body_women" + its meta), so a brand's product needs
 //    no code change (16 Nov 2026, women's bodies).
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { atLargest, noLarger, hemForHeight, typicalWaist, jeansState, suggestPants, type PantsData, brandPantsSize, nearTape } from '../fit-lab/jeansFit';
 import { backHigher, bustFromBra, frontBackWords, chartTooSmall, lengthWords, pushOutside, pushOutsideLegs, ridesUp, suggestTop, type GridMeta } from '../fit-lab/engine';
 import { crashedBefore, lastCrash, note, reloadLighter, startGuard } from './crashGuard';
@@ -521,11 +521,11 @@ function BigToggle({ big, setBig, show }: { big: boolean; setBig: (f: (b: boolea
   if (!show && !big) return null;
   return <div className="flex justify-end sm:hidden"><button type="button" onClick={() => setBig(b => !b)} className="-my-1.5 px-2 py-1.5 text-xs underline" style={{ color: '#57534e' }}>{big ? 'Side by side' : 'Bigger pictures'}</button></div>;
 }
-function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, frame, onReach }: { garment: string; top: boolean; bodyKey: string; centre: string; bodyDir: string; heightM: number; look?: LookProp | null; frame?: { bot?: number; r?: number; wide: boolean } | null; onReach?: (bot: number, r: number) => void }) {
+function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, frame, side, onReach }: { side?: { back: boolean; turn: () => void }; garment: string; top: boolean; bodyKey: string; centre: string; bodyDir: string; heightM: number; look?: LookProp | null; frame?: { bot?: number; r?: number; wide: boolean } | null; onReach?: (bot: number, r: number) => void }) {
   const ref = useRef<HTMLDivElement>(null); const [err, setErr] = useState('');
   const stage = useRef<Promise<Stage | null> | null>(null);
   const lookRef = useRef<LookProp | null>(null);
-  const backRef = useRef(false);
+  const backRef = useRef(!!side?.back);
   const soft = bodyDir.includes('women');   // women: a gentler key light and more fill, so the face has no hard shadows round the nose and mouth
   // the page's shared frame (lowest point and widest reach over every shown card, metres, rounded to mm so a re-report
   // never loops); this card reports its own through onReach (a ref: not a picture dependency)
@@ -732,15 +732,20 @@ function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, frame, on
     return () => { dead = true; };
   }, [lookOn, hair, skinId, hairColor]);
   // turn the model half way round (front <-> back), for shoppers who do not find drag-to-turn
-  const turn = async () => {
+  const turnMe = useCallback(async () => {
     backRef.current = !backRef.current;
     const s = await stage.current; if (!s) return;
     const o = s.cam.position.clone().sub(s.ctl.target); o.set(-o.x, o.y, -o.z);
     s.cam.position.copy(s.ctl.target).add(o); s.ctl.update(); s.render();
-  };
+  }, []);
+  // women's pages: one button turns every card, so two sizes are always compared from the same side (26 Dec 2026 review: a
+  // new body left one card at the back and the other at the front)
+  const sideBack = side?.back;
+  useEffect(() => { if (sideBack !== undefined && sideBack !== backRef.current) void turnMe(); }, [sideBack, turnMe]);
+  const turn = side ? side.turn : turnMe;
   return <div className="relative">
     <div ref={ref} className="w-full" style={{ aspectRatio: '3 / 4', background: '#f4efe7', borderRadius: 16, overflow: 'hidden' }}>{err && <p className="p-3 text-xs" style={{ color: '#b91c1c' }}>{err}</p>}</div>
-    {!err && <button type="button" onClick={turn} aria-label={`Turn size ${garment.split('/').pop()} around`} className="absolute bottom-2 right-2 rounded-full px-2.5 py-1 text-xs before:absolute before:-inset-2.5 before:content-['']"
+    {!err && <button type="button" onClick={turn} aria-label={side ? 'Turn every size around' : `Turn size ${garment.split('/').pop()} around`} className="absolute bottom-2 right-2 rounded-full px-2.5 py-1 text-xs before:absolute before:-inset-2.5 before:content-['']"
       style={{ background: 'rgba(255,255,255,.85)', boxShadow: '0 1px 3px rgba(0,0,0,.15)' }}>↻{/* phone, women's page: the words covered the hem and a shoe */}<span className={bodyDir.includes('women') ? 'hidden sm:inline' : ''}> Turn around</span></button>}
     {paused && <button type="button" onClick={reloadLighter} className="absolute inset-0 flex items-center justify-center p-4 text-center text-sm"
       style={{ background: 'rgba(244,239,231,.92)', borderRadius: 16, color: '#1c1917' }}>Your phone paused the 3D picture to save memory. Tap to show it again.</button>}
@@ -783,6 +788,7 @@ export default function FitWidget() {
   // phones: one picture full width on request (two side by side are about 165 px wide at 375)
   // phones: two cards side by side are ~165 px wide; 'Bigger' stacks them full width (one mode for every card)
   const [big, setBig] = useState(false);
+  const [back, setBack] = useState(false), side = useMemo(() => ({ back, turn: () => setBack(b => !b) }), [back]);   // front / back of every card (women)
   // each shown card's own lowest point and reach (metres), keyed product|body|size: the shared frame (View)
   const [reach, setReach] = useState<Record<string, { bot: number; r: number }>>({});
   const [info, setInfo] = useState<Info | null>(null);
@@ -1128,7 +1134,7 @@ export default function FitWidget() {
             <div className="flex items-baseline gap-2"><span className="font-semibold">{z}</span>{yours && <span className="text-xs rounded-full px-2" style={{ background: '#1c1917', color: '#fff' }}>suggested</span>}
               </div>
             {!n || !pick || tooSmall ? <div className={`w-full flex items-center justify-center p-3 text-center text-sm ${big ? 'aspect-[2/1]' : 'aspect-[3/4]'} sm:aspect-[3/4]`} style={{ background: '#f4efe7', borderRadius: 16, color: '#b91c1c' }}>{(n && tooSmall) || noSim?.cannotWear ? 'Too small to put on' : noSim ? 'Too tight: no picture for this size' : 'Not ready for this size yet'}</div>
-              : <View garment={`${ROOT}/${product}/${z}`} top frame={topFrame} onReach={(bot, r) => { const k = `${product}|${pick.key}|${z}`; setReach(m => m[k] && Math.abs(m[k].bot - bot) < 1e-3 && Math.abs(m[k].r - r) < 1e-3 ? m : { ...m, [k]: { bot, r } }); }} bodyKey={pick.key} centre={meta!.centre} bodyDir={n.pose === 'apose' ? `${bodyDir}_apose` : bodyDir} heightM={pick.body.height / 100} look={lookProp} />}
+              : <View garment={`${ROOT}/${product}/${z}`} side={women ? side : undefined} top frame={topFrame} onReach={(bot, r) => { const k = `${product}|${pick.key}|${z}`; setReach(m => m[k] && Math.abs(m[k].bot - bot) < 1e-3 && Math.abs(m[k].r - r) < 1e-3 ? m : { ...m, [k]: { bot, r } }); }} bodyKey={pick.key} centre={meta!.centre} bodyDir={n.pose === 'apose' ? `${bodyDir}_apose` : bodyDir} heightM={pick.body.height / 100} look={lookProp} />}
             {!n && noSim && <div className="text-xs space-y-0.5">
               <div className="font-semibold" style={{ color: '#b91c1c' }}>{noSim.cannotWear ? 'Too small to put on: try a bigger size' : 'Tight: try a bigger size'}</div>
               <div>{bustWord}: {noSim.cm} cm too small</div>
@@ -1157,7 +1163,7 @@ export default function FitWidget() {
               <div className="flex items-baseline gap-2"><span className="font-semibold">{z}</span>{yours && <span className="text-xs rounded-full px-2" style={{ background: '#1c1917', color: '#fff' }}>suggested</span>}
 </div>
               {hidden || !pick ? <div className={`w-full flex items-center justify-center p-3 text-center text-sm ${big ? 'aspect-[2/1]' : 'aspect-[3/4]'} sm:aspect-[3/4]`} style={{ background: '#f4efe7', borderRadius: 16, color: herFuller ? '#57534e' : '#b91c1c' }}>{last(z)(st?.reason ?? 'Not available for this body')}</div>
-                : <View garment={`${ROOT}/${product}/${mode}/${z}`} top={false} look={lookProp} bodyKey={pick.key} centre={meta!.centre} bodyDir={bodyDir} heightM={pick.body.height / 100} />}
+                : <View garment={`${ROOT}/${product}/${mode}/${z}`} side={women ? side : undefined} top={false} look={lookProp} bodyKey={pick.key} centre={meta!.centre} bodyDir={bodyDir} heightM={pick.body.height / 100} />}
               {n && (!hidden || herFuller) && <div className="text-xs space-y-0.5">
                 <div className="font-semibold" style={{ color: TONE[n.tone] }}>{last(z)(n.label)}</div>
                 <div>Waist: {n.waistEase >= 0 ? `${n.waistEase.toFixed(1)} cm of room`
