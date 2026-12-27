@@ -23,7 +23,7 @@ import type { StoredItem, StoredUvMap } from './wardrobeStorage';
 import { useAuth } from '@/lib/contexts/AuthContext';
 import { loadImage, loadRef, makeTexture, type Ref, type Result } from './colourway';
 import { makePantsTexture, loadPantsRef, type PantsResult, type PantsOutline } from './pantsSwap';
-import { applyStaticLayers, refreshStaticNormals, elasticBandColor, blendFitAttribute, selectWalk, loadPacked, fetchBin, cpuMorphed, pushOutside, shirtShapeOk, fitColor, fitTier, FIT_LEGEND, applyColourway, applyPantsSkin, SIZES, VARIANTS, gridWeights, blend, clamp, makeTrack, solveBody,
+import { applyStaticLayers, refreshStaticNormals, elasticBandColor, blendFitAttribute, selectWalk, loadPacked, fetchBin, cpuMorphed, pushOutside, pushOutsideLegs, shirtShapeOk, fitColor, fitTier, FIT_LEGEND, applyColourway, applyPantsSkin, SIZES, VARIANTS, gridWeights, blend, clamp, makeTrack, solveBody,
   type Size, type ViewMode, type GridMeta, withShirt, type ShirtProduct, type Tape, type ShirtNums, type Variant, type ProductWalk, type WalkTrack, type JeansSim, type JeansBody, jeansVarWeights, shirtPose, shirtGrid } from './engine';
 import { WardrobeGrid, AddItemModal, ItemModal, PantsModal, type PantsChart, type PantsSizeFit, loadStored, storeItem, unstoreItem, type LabItem, type SizeFit } from './Wardrobe';
 import { XIN_GRID_DIR, xinWalkAssets } from './xinAssets';
@@ -470,7 +470,7 @@ function FitLab({ women, startOpen, onBody }: { women: boolean; startOpen: boole
       for (const t of W.body || []) if (/walktop/i.test(t.mesh.name + (t.mesh.parent?.name || ''))) t.mesh.visible = !shirtOn;   // her under-top
     };
     if (!walking) { show(false); W.t0 = undefined; setReady(r => r + 1); return; }
-    if (!has) { setWalking(false); setWalkStatus(topWalk ? `The ${size} catwalk is still being simulated.` : topProduct ? `The catwalk for ${topProduct.name} has not been simulated yet.` : `The ${size} catwalk is still being simulated.`); return; }
+    if (!has) { setWalking(false); setWalkStatus(topWalk ? `There is no catwalk for ${size} yet.` : topProduct ? `The catwalk for ${topProduct.name} has not been simulated yet.` : `The ${size} catwalk is still being simulated.`); return; }
     const dir = women ? WOMEN_WALK_DIR : BODY_WALK_DIR;   // the shared walking body (garment walks come from selectWalk)
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const loadGlb = (u: string, packed = false) => new Promise<any>((res, rej) => {
@@ -779,6 +779,7 @@ function FitLab({ women, startOpen, onBody }: { women: boolean; startOpen: boole
       for (const p of shirtParts) {
         const a = cpuMorphed(p.mesh, p.basePos);
         pushOutside(a, legPos);
+        pushOutsideLegs(a, legPos);   // the biggest sizes hang below the crotch: the thighs, each leg on its own
         const pos = p.mesh.geometry.attributes.position; pos.array.set(a); pos.needsUpdate = true;
         p.mesh.morphTargetInfluences?.fill(0); p.layered = true;   // applyStaticLayers puts the simulated shape back
       }
