@@ -42,6 +42,7 @@ export interface JeansState {
   qualityIssues: string[]; // internal audit reasons, never physical wearability claims
   herFills?: boolean; // elastic: no picture only because the drawn body is slimmer than her tape waist
   elastic: boolean;        // elastic waist: no belt
+  tightThigh?: boolean;    // women: her thigh is wider than the leg of the pants
 }
 
 // a value of the jeans on this body: grid blend, plus the waist / belly versions' change on the centre body
@@ -241,16 +242,19 @@ export function jeansState(meta: GridMeta, pants: PantsData | null, size: string
     : looseElastic ? `Too loose: the elastic is ${Math.round(2 * ew! - bodyW)} cm bigger than your waist, so it would slip down. No picture of that.`
     : noSim ? (simulated ? 'Not available for your exact shape yet: we have tried these on bodies with your height, but not yet with your waist / belly. Tap below to see them with a natural waist and belly.' : 'Not available for your body size yet.')
     : null;
-  return { variant, tooSmall, looseElastic: looseElastic && !(herFills && simulated), cantPullOn, noSim, hide, lock, now, reason, elastic, qualityIssues, herFills: herFills && simulated && !cantPullOn && !tooSmall };
+  return { variant, tooSmall, tightThigh, looseElastic: looseElastic && !(herFills && simulated), cantPullOn, noSim, hide, lock, now, reason, elastic, qualityIssues, herFills: herFills && simulated && !cantPullOn && !tooSmall };
 }
 
-type Judged = Pick<JeansState, 'hide' | 'cantPullOn' | 'looseElastic' | 'now'> | null;
+type Judged = Pick<JeansState, 'hide' | 'cantPullOn' | 'looseElastic' | 'now' | 'tightThigh'> | null;
 /** Index of the size to show as hers, smallest size first; -1 = none. Smallest size that is drawn and not tight. If no
  *  size passes (20 Dec 2026: tape waist 108 got "M, very tight" while the 3XL elastic stretches 9 cm round her): of the
  *  sizes not too tight, with or without a picture, the one with the least room, else the one nearest to having room.
  *  Never one whose elastic would slip down (22 Dec 2026: 145 cm / bust 106 got that when the XXL picture had failed).
  *  Every judged size too small: the largest. Else the first drawn size, else the first that closes by the numbers. */
 export function suggestPants(all: Judged[], comfortable = false): number {
+  // too tight at her thighs: that size and every smaller one are out (never men: the check is women's only)
+  const thigh = all.reduce((n, s, k) => (s?.tightThigh ? k : n), -1);
+  if (thigh >= 0) all = all.map((s, k) => (k <= thigh ? null : s));
   // women (25 Dec 2026 reviews): "suggested: Snug" stood beside a "Comfortable" size. A size that says comfortable wins
   if (comfortable) {
     const c = all.findIndex(s => s && !s.hide && !s.looseElastic && s.now?.tone === 'green' && /^Comfortable/.test(s.now.label));

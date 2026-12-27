@@ -18,6 +18,11 @@ test('no size has room: the nearest one; every size too small: the largest', () 
   assert.equal(suggestPants([s(-20, 'red'), s(-12, 'red')]), 1);
 });
 test('sizes that were never judged are skipped', () => assert.equal(suggestPants([null, s(2), null]), 1));
+test('too tight at her thighs: never that size, nor a smaller one', () => {
+  const thigh = e => s(e, 'red', { hide: true, cantPullOn: true, tightThigh: true });
+  assert.equal(suggestPants([s(-12, 'red'), s(-6, 'amber'), thigh(0), failed(6)], true), 3);   // waist 84 / hips 112: L was suggested
+  assert.equal(suggestPants([s(-6, 'amber'), thigh(0)], true), -1);
+});
 test('no picture at all: the size that closes by the numbers, not the smallest', () => {
   assert.equal(suggestPants([failed(-23), failed(-3), failed(1.4)]), 2);
 });
