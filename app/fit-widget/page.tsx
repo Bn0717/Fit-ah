@@ -837,7 +837,8 @@ export default function FitWidget() {
     const all = info.sizes.map(z => ({ z, st: st(z) }));
     // "your size" (jeansFit.ts suggestPants), shown with the next size up (or down at the top)
     const i = suggestPants(all.map(r => r.st), women);
-    if (i < 0) return all.slice(0, 2).map(r => ({ ...r, yours: false }));
+    // no size to suggest: women see the two largest (the smaller ones are tighter still)
+    if (i < 0) { const n = women ? all.filter(r => r.st?.now) : []; return (n.length ? n.slice(-2) : all.slice(0, 2)).map(r => ({ ...r, yours: false })); }
     const judged = all.map((r, k) => ({ k, n: r.st?.now })).filter(x => x.n);
     // beside it: the next size up, unless that one was never judged (no numbers) and i is the largest judged size
     const c = women && cmpPick && cmpPick.key === pick.key ? info.sizes.indexOf(cmpPick.z) : -1;   // the size she chose to compare
@@ -1015,7 +1016,7 @@ export default function FitWidget() {
             {b.bust !== chest && <button type="button" onClick={() => setChest(b.bust)} className="rounded-lg border px-2 py-1">Use {b.bust} cm</button>}</>
           : <span style={{ color: '#b91c1c' }}>Write it as band + cup, e.g. 75B or 34C</span>)}
       </div>)(bustFromBra(bra))}
-      {pick && drawn && <p className="text-xs" style={{ opacity: 0.7 }}>Model: {pick.body.height.toFixed(0)} cm, {bustWord.toLowerCase()} {pick.body.chest.toFixed(0)}, hips {(pick.body.hip ?? 0).toFixed(0)}, waist {(pick.body.waist ?? 0).toFixed(0)} cm{pick.byTape ? (women && !nearTape(pick.body, waistFor, +hipUse > 0 ? +hipUse : null) ? ' (the closest model we have; the numbers below use your own tape)' : ' (matched to your tape numbers)') : ''}. {wIn ? ' Picked by your height and bust.' : ' Your numbers stay on this page.'}</p>}
+      {pick && drawn && <p className="text-xs" style={{ opacity: 0.7 }}>Model: {pick.body.height.toFixed(0)} cm, {bustWord.toLowerCase()} {pick.body.chest.toFixed(0)}, hips {(pick.body.hip ?? 0).toFixed(0)}, waist {(pick.body.waist ?? 0).toFixed(0)} cm{pick.byTape ? (women && !nearTape(pick.body, waistFor, +hipUse > 0 ? +hipUse : null) ? ' (the closest model we have; the numbers below use your own tape)' : (women && +hipUse > 0 && waistFor !== null ? (Math.abs(pick.body.chest - cUse) > 2 ? " (waist and hips matched to your tape; the bust is the model's own and does not change how pants fit)" : ' (matched to your tape numbers)') : ' (matched to your tape numbers)')) : ''}. {wIn ? ' Picked by your height and bust.' : ' Your numbers stay on this page.'}</p>}
       {brandNote && !noneFits && <p className="rounded-xl px-3 py-2 text-xs" style={{ background: '#fdf6e7', color: '#78350f' }}>{brandNote}</p>}
       {noneFits && <p className="rounded-xl px-3 py-2 text-xs" style={{ background: '#fdf6e7', color: '#78350f' }}>None of these sizes is big enough at the waist{waistFor !== null ? ' for you' : ''}. {drawn ? 'Shown: the largest,' : 'The largest are'} {rows.map(r => r.z).join(' and ')}.</p>}
       {pantsNote && (!noneFits || guessW !== null) && <p className="rounded-xl px-3 py-2 text-xs" style={{ background: '#fdf6e7', color: '#78350f' }}>{pantsNote}</p>}

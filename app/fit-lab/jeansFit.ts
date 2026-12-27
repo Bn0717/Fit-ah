@@ -218,6 +218,8 @@ export function jeansState(meta: GridMeta, pants: PantsData | null, size: string
     else if (drop > 30) { label = 'Too big: falls down without a belt'; tone = 'red'; }
     // a waistband that is not loose but still slides has slipped under a belly, not fallen off loose hips
     else if (drop > 4) { label = e < 6 ? `Slides ${drop.toFixed(0)} cm down under the belly (try the belt)` : `Too big at the waist: slides ${drop.toFixed(0)} cm down onto the hips (try the belt)`; tone = 'blue'; }
+    // women: over 10 cm gathered is a loose fit, not a good one (27 Dec 2026 customer review)
+    else if (tape.atBand && variant === 'belt' && e > 10) { label = `Loose: only the belt holds it up (${e.toFixed(0)} cm of waistband gathered)`; tone = 'blue'; }
     else if (variant === 'belt' && e >= 6) { label = `Held up by the belt (${e.toFixed(0)} cm of waistband gathered)`; tone = 'green'; }
     else if (e < 2) { label = 'Snug at the waist'; tone = 'amber'; }
     else if (e < 6) { label = 'Comfortable at the waist'; tone = 'green'; }
@@ -235,7 +237,11 @@ export function jeansState(meta: GridMeta, pants: PantsData | null, size: string
   const reason = undersized ? `Too small to close at the waist. Try a larger size.`
     : tightThigh ? (J.chart.thigh_est ? `May be too tight at the thighs. The brand does not give this width, so we measured it on their photo. A larger size is safer.`
       : `Too tight at the thighs: the legs would not go all the way up. Try a larger size.`)
-    : overTight ? `Too tight on your body: the fabric would have to stretch more than denim can. Try a larger size.`
+    : overTight ? `Too tight on your body: the fabric would have to stretch more than ${tape.atBand ? 'it' : 'denim'} can. Try a larger size.`
+    // women: say what is known instead of a dead end
+    : cantPullOn && tape.atBand && now ? `No picture we trust yet for this size on your body. ${now.waistEase >= 0 && now.hipEase >= 0
+      ? `By the size chart it has about ${now.waistEase.toFixed(0)} cm of room at your waist and ${now.hipEase.toFixed(0)} cm at your hips.`
+      : `By the size chart it is too small at your ${now.waistEase < 0 ? 'waist' : 'hips'}.`}`
     : cantPullOn ? `Simulation unavailable for this size and body. Try another size.`
     : elastic && tooSmall ? `Outside the simulated elastic range. Try a larger size.`
     : herFills && simulated ? 'No picture yet: the model shown is slimmer than you at the waist.'

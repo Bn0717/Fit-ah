@@ -11,7 +11,7 @@ const keys = ['h160_c90', 'h160_c100', 'h170_c90', 'h170_c100'], each = (f) => O
 const meta = (thigh) => ({ heights: [160, 170], chests: [90, 100], centre: 'h170_c100', body: each((height, chest) => ({ height, chest, waist: 74, hip: 100, ...(thigh ? { thigh } : {}) })) });
 const size = (chart) => ({ chart: { waist: 39, hip: 54, length: 98.5, rise: 28.6, ...chart }, bodies: each(() => ({ natural_waist_height_cm: 103, waistband_height_cm: 102.5,
   body_girth_at_waistband_cm: 75, hem_lowest_cm: 3, crotch_drop_cm: 0, floor_cm: -1.7, seam_gap_mean_cm: 0, stretch_p95: 1 })) });
-const state = (thigh, chart, atBand = true) => { const J = size(chart); return jeansState(meta(thigh), { name: 't', sizes: { a: J }, belt: { a: J } }, 'a', true, 170, 100, null, null, 0, { atBand }); };
+const state = (thigh, chart, atBand = true) => { const J = size(chart); return jeansState(meta(thigh), { name: 't', sizes: { a: J }, belt: { a: J }, drop: { a: J } }, 'a', true, 170, 100, null, null, 0, { atBand }); };
 
 test('thighs wider than the legs: not drawn, and she is told why', () => {
   const s = state(59.1, { thigh: 28.7 });          // 57.4 cm legs
@@ -30,3 +30,12 @@ test('men, stretch waists and pages without a thigh number are untouched', () =>
 });
 test('the suggested size skips the one that stops at her thighs', () =>
   assert.equal(suggestPants([state(59.1, { thigh: 28.7 }), state(59.1, { waist: 42, thigh: 30.3 })]), 1));
+test('no trusted picture: women get the room by the size chart, men the words they had', () => {
+  const bad = (atBand) => { const J = size({}); for (const b of Object.values(J.bodies)) b.stretch_p95 = 30; return jeansState(meta(), { name: 't', sizes: { a: J }, belt: { a: J }, drop: { a: J } }, 'a', true, 170, 100, null, null, 0, { atBand }); };
+  assert.equal(bad(true).hide, true); assert.match(bad(true).reason, /about 4 cm of room at your waist and 8 cm at your hips/);
+  assert.match(bad(false).reason, /^Simulation unavailable/);
+});
+test('over 10 cm gathered by the belt is loose for women, not a good fit', () => {
+  assert.match(state(undefined, { waist: 44 }).now.label, /^Loose: only the belt holds it up \(14 cm/);
+  assert.match(state(undefined, { waist: 44 }, false).now.label, /^Held up by the belt/);
+});
