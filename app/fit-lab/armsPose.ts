@@ -31,7 +31,7 @@ export function setBodyPose(S: any, down: boolean, onChange: () => void) {
   if (set) { if (activate(S, set)) onChange(); return; }
   S.bodySets[want] = 'loading';
   const gen = S.gen;
-  loadPacked(S.THREE, S.loader, `${BODY_ARMSDOWN_DIR}/body.glb.gz`, (g: any) => {
+  loadPacked(S.THREE, S.loader, `${S.armsDownDir ?? BODY_ARMSDOWN_DIR}/body.glb.gz`, (g: any) => {   // S.armsDownDir: the women's set
     if (S.gen !== gen) return;                         // the scene was rebuilt meanwhile
     const meshes: any[] = [];
     g.scene.traverse((o: any) => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; if (o.morphTargetDictionary) meshes.push(o); } });

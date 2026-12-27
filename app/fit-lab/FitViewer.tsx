@@ -6,8 +6,8 @@
 
 import { ModelSkeleton } from '@/components/ui/Skeleton';
 import React, { useEffect, useRef, useState } from 'react';
-import { applyStaticLayers, elasticBandColor, blendFitAttribute, selectWalk, fitColor, applyColourway, applyPantsSkin, VARIANTS, makeTrack, applyFrame, refreshWalkNormals, rootPath, solveBody, jeansVarWeights,
-  pushOutside, cpuMorphed, loadPacked, fetchBin, layerShirtOverPants, joinParts, type Size, type ViewMode, type GridMeta, type ProductWalk, type WalkTrack, type ShirtProduct } from './engine';
+import { applyStaticLayers, elasticBandColor, blendFitAttribute, selectWalk, fitColor, applyColourway, applyPantsSkin, VARIANTS, makeTrack, solveBody, jeansVarWeights,
+  cpuMorphed, loadPacked, fetchBin, type Size, type ViewMode, type GridMeta, type ProductWalk, type WalkTrack, type ShirtProduct } from './engine';
 import type { Result } from './colourway';
 
 const C = { cream: '#F8F3EA', navy: '#0B1957', red: '#ef4444' };
@@ -16,6 +16,8 @@ import { BODY_GRID_DIR, BODY_WALK_DIR, GON, XIN } from './paths';
 import { applySkinTone, realisticSkin, type SkinToneId } from './skinTone';
 import { hideCoveredFeet } from './bodyCover';
 import { setBodyPose } from './armsPose';
+import { bodyRelativePantsAll } from './pantsBlend';
+import { makeRunway, playWalk } from './walkMotion';
 import { applyTopColour, loadPantsColour } from './ColourSwatches';
 
 
@@ -67,6 +69,8 @@ export default function FitViewer({ meta, height, chest, shoulder, waist, size, 
   useEffect(() => {
     const grp = sceneRef.current.shirts?.[`${shirtDir}:${size}`];
     if (grp && typeof grp !== 'string') applyTopColour(grp.userData.parts, shirtColour?.product, shirtColour?.hex ?? null);
+    const W = sceneRef.current.walk, onWalk = W?.active ? W.shirts[W.size]?.tracks as WalkTrack[] | undefined : null;   // the same colour on the catwalk
+    if (onWalk) applyTopColour(onWalk.map(t => ({ fabric: t.mesh.userData.fabric })), shirtColour?.product, shirtColour?.hex ?? null);
   }, [shirtColour?.product, shirtColour?.hex, shirtDir, size, ready]);
 
   // ── scene setup + body ──────────────────────────────────────────────────────
@@ -103,12 +107,15 @@ export default function FitViewer({ meta, height, chest, shoulder, waist, size, 
       scene.add(key); scene.add(new THREE.HemisphereLight(0xffffff, 0xd8cfc0, 0.5));
       const floor = new THREE.Mesh(new THREE.CircleGeometry(1.4, 64), new THREE.MeshStandardMaterial({ color: 0xece4d6, roughness: 1 }));
       floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
+      sceneRef.current.floor = floor;
 
       const loader = new GLTFLoader();
       const S = sceneRef.current;
       // gen: which scene this is; a shirt / jeans download that finishes for an older scene is dropped (it would
       // otherwise land in this scene untracked: never recoloured, shaped or hidden)
       Object.assign(S, { THREE, scene, loader, gen: (S.gen ?? 0) + 1, bodyMeshes: [], bodySets: {}, bodyRoot: null, shirts: {} as Record<string, unknown>, jeans: {} as Record<string, unknown> });
+      // development only: lets automated checks turn the camera; not in the live build (as page.tsx)
+      if (process.env.NODE_ENV !== 'production') Object.assign(window, { __fitlabScene: Object.assign(S, { camera, controls }) });
       loadPacked(THREE, loader, `${BODY_GRID_DIR}/body.glb.gz`,   // packed (blender/pack_web.sh); falls back to the .glb
        
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -135,29 +142,7 @@ export default function FitViewer({ meta, height, chest, shoulder, waist, size, 
         frame = requestAnimationFrame(tick);
         const W = S.walk;
         if (W?.active && W.body && W.shirts[W.size]) {
-          if (W.t0 === undefined) W.t0 = clock.getElapsedTime();
-          const f = Math.floor((clock.getElapsedTime() - W.t0) * W.fps) % W.frames;
-          if (f !== W.last) {
-            W.last = f;
-            const [rx, ry] = W.root.path[f];
-            const hd = W.root.heading[f];
-            const off = new THREE.Vector3(rx, 0, -ry).applyAxisAngle(new THREE.Vector3(0, 1, 0), hd);
-            W.group.position.set(-off.x, 0, -off.z); W.group.rotation.y = hd;
-            for (const t of W.body) applyFrame(t, f, false);
-            const J = W.jeansSize && W.jeans?.[W.jeansSize];
-            if (J) for (const t of J.tracks) applyFrame(t, f, W.mode === 'fit', 'denim');
-            const jp = J ? joinParts(J.tracks.map((t: WalkTrack) => t.mesh.geometry.attributes.position.array as Float32Array)) : null;   // all panels: one garment
-            const layered = W.size.includes('_j');      // shirt walked over these jeans in the simulation
-            for (const t of W.shirts[W.size].tracks) applyFrame(t, f, W.mode === 'fit', 'jersey', jp && !layered && !W.productPants ? (a => { pushOutside(a, jp); }) : undefined);
-            // Unpaired product walks need both steps: move the shirt out, then press residual
-            // shorts folds underneath it. pushOutside alone deliberately caps its correction.
-            if (J && W.productPants && !layered && W.shirts[W.size].root.visible) {
-              const shirts: WalkTrack[] = W.shirts[W.size].tracks, pants: WalkTrack[] = J.tracks;
-              layerShirtOverPants(shirts.map(t => t.mesh.geometry.attributes.position.array as Float32Array),
-                pants.map(t => t.mesh.geometry.attributes.position.array as Float32Array));
-              for (const t of [...shirts, ...pants]) refreshWalkNormals(t);
-            }
-          }
+          playWalk(W, clock.getElapsedTime());
         }
         controls.update(); renderer.render(scene, camera);
       };
@@ -227,16 +212,19 @@ export default function FitViewer({ meta, height, chest, shoulder, waist, size, 
     const originalWalk = selectWalk(meta, size, jOn ? jz : null, jeans?.walk !== false, jeans?.productWalk, { shirt: GON.walk, pants: XIN.walk });
     const selected = xinWalkAssets(originalWalk, !!jeans?.builtinXin);
     const { js, sk } = selected;
-    W.size = sk; W.mode = mode; W.last = -1; W.jeansSize = js; W.productPants = originalWalk.packedPants;
     const has = !!meta.walk?.sizes[size];
     const show = (on: boolean) => {
       W.active = on; W.group.visible = on;
+      if (on && !W.runway) W.runway = makeRunway(S.THREE, 2.8);
+      if (S.floor) { S.floor.material.map = on ? W.runway : null; S.floor.material.needsUpdate = true; }
       if (S.bodyRoot) S.bodyRoot.visible = !on;
       for (const [sz, grp] of Object.entries(S.shirts)) if (typeof grp !== 'string') (grp as { visible: boolean }).visible = !on && sz === `${shirtDir}:${size}` && showShirt;
       if (on) for (const g of Object.values(S.jeans || {})) if (g && typeof g !== 'string') (g as { visible: boolean }).visible = false;
       for (const [sz, sh] of Object.entries(W.shirts)) (sh as { root: { visible: boolean } }).root.visible = on && sz === sk && showShirt;
       for (const [sz, jj] of Object.entries(W.jeans)) (jj as { root: { visible: boolean } }).root.visible = on && sz === js;
       for (const t of W.body || []) if (/pants/i.test(t.mesh.name) || /pants/i.test(t.mesh.parent?.name || '')) t.mesh.visible = !js;
+      // trousers win where the shoe or sock sits within about 1 cm of them (bits of sock showed through the back of a lifted leg); not for shorts: bare ankles
+      for (const t of W.body || []) if (/shoe/i.test(t.mesh.name) || /shoe/i.test(t.mesh.parent?.name || '')) { const m = t.mesh.material; m.polygonOffset = !!js && !W.productPants; m.polygonOffsetFactor = 0; m.polygonOffsetUnits = 350; }
     };
     if (!walking) { show(false); W.t0 = undefined; setReady(r => r + 1); return; }
     if (!has) { setWalking(false); setWalkStatus(`The ${size} catwalk is still being simulated.`); return; }
@@ -264,7 +252,7 @@ export default function FitViewer({ meta, height, chest, shoulder, waist, size, 
           });
           realisticSkin(g.scene, S.THREE); applySkinTone(g.scene, S.skinTone); hideCoveredFeet(g.scene);
           W.group.add(g.scene); W.fps = info.fps; W.frames = info.frames;
-          W.root = rootPath(tracks.find(t => /Body/.test(t.mesh.name) || /Body/.test(t.mesh.parent?.name)) || tracks[0]);
+          W.loop = info.loop;
           W.body = tracks;
         });
     }
@@ -286,7 +274,7 @@ export default function FitViewer({ meta, height, chest, shoulder, waist, size, 
             o.material = fabric;
             tracks.push(makeTrack(o, buf, 0, info, info.strain_offset, info.gap_offset));
           });
-          W.group.add(g.scene); W.shirts[sk] = { root: g.scene, tracks }; applyColourway(S);
+          g.scene.visible = false; W.group.add(g.scene); W.shirts[sk] = { root: g.scene, tracks }; applyColourway(S);
         });
     }
     if (W.loading[sk]) jobs.push(W.loading[sk]);
@@ -307,7 +295,7 @@ export default function FitViewer({ meta, height, chest, shoulder, waist, size, 
             o.material = fabric;
             tracks.push(makeTrack(o, buf, 0, info, info.strain_offset, info.gap_offset));
           });
-          W.group.add(g.scene); W.jeans[js] = { root: g.scene, tracks }; applyPantsSkin(S);
+          g.scene.visible = false; W.group.add(g.scene); W.jeans[js] = { root: g.scene, tracks }; applyPantsSkin(S);
         });
     }
     if (js && W.loading['jeans_' + js]) jobs.push(W.loading['jeans_' + js]);
@@ -316,7 +304,8 @@ export default function FitViewer({ meta, height, chest, shoulder, waist, size, 
     Promise.all(jobs).then(() => {
       if (stale) return;
       for (const t of [...W.shirts[sk].tracks, ...(js ? W.jeans[js].tracks : [])]) t.mesh.material = mode === 'fit' ? t.mesh.userData.fit : t.mesh.userData.fabric;
-      W.last = -1; show(true); setWalkStatus(null);
+      // only now switch over: until everything is here he keeps walking in the outfit he has on
+      W.size = sk; W.mode = mode; W.last = -1; W.jeansSize = js; W.productPants = originalWalk.packedPants; show(true); setWalkStatus(null); setReady(r => r + 1);
     }).catch(() => { if (!stale) { setWalking(false); setWalkStatus('Could not load the catwalk.'); } });
     return () => { stale = true; };
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -438,7 +427,8 @@ export default function FitViewer({ meta, height, chest, shoulder, waist, size, 
       }
       col.needsUpdate = true;
     }
-    applyStaticLayers(shirtParts, jeansParts, showShirt);
+    // pants placed relative to the body surface: no skin through the denim, no squeezed legs between bodies
+    applyStaticLayers(shirtParts, jeansParts, showShirt, bodyRelativePantsAll(S, jeansParts, meta.centre));
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [meta, height, chest, shoulder, waist, belly, size, shirtDir, mode, ready, jeans?.url, jeans?.elastic?.extension, jeans?.elastic?.limit, jOn, showShirt]);
 

@@ -56,3 +56,12 @@ test('"matched to your tape numbers" only when it is', () => {
   const b = { waist: 72, hip: 95 };
   assert.equal(nearTape(b, 70, 108), false); assert.equal(nearTape(b, 70, null), true); assert.equal(nearTape(b, null, 96), true);
 });
+
+test("her own waist x hips body: only that simulation answers, and without it nothing is claimed", () => {
+  const k = 'h160_c84112', m2 = { ...meta, body: { ...meta.body, [k]: { height: 160, chest: 100, waist: 84, hip: 112, waist_band: 85, by_tape: true } } }, p = pants({ waist: 48 });
+  const ask = (q) => jeansState(m2, q, 'a', true, 160, 100, null, null, 0, { atBand: true, body: k });
+  assert.equal(ask(p).noSim, true);
+  p.sizes.a.bodies[k] = { ...p.sizes.a.bodies.h160_c100, hem_lowest_cm: 12, waistband_height_cm: 110.5, body_girth_at_waistband_cm: 85 };
+  const s = ask(p);
+  assert.equal(s.hide, false); assert.equal(Math.round(s.now.bodyHip), 112);
+});

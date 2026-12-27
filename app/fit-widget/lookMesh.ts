@@ -1,0 +1,86 @@
+// app/fit-widget/lookMesh.ts
+// The look packs (look.ts) as three.js meshes: hair, brows / lashes / eyes, and the hair-coloured scalp under the hair.
+// Shared by the shop widget and the fitting room (app/fit-lab/look3d.ts), so a hairstyle looks the same on both.
+import { hairAttributes, hairMaterial, hairShade, readPart, scalpColour, type PackPart } from './look';
+
+export type LookPack = { base: { parts: PackPart[] }; bin: ArrayBuffer; dir: string; scalp: number[]; scalpColor: number[] | null };
+type Tex = import('three').Texture;
+type Mat = import('three').MeshStandardMaterial | import('three').MeshLambertMaterial;
+
+// one look pack placed on a body by its head frame (shared textures; hair cards cut out by their alpha)
+// hair: the hair shading (look.ts hairMaterial) on the body's scalp; null = brows / lashes / eyes
+export function packMeshes(THREE: typeof import('three'), id: string, pk: LookPack, tex: Map<string, Tex | null>, applyTex: (m: Mat, t: Tex) => void, fr: { o: number[]; s: number[] }, push: ((P: Float32Array) => void) | null,
+  hair: { bodyP: Float32Array; toneT: number; colour: readonly number[] | null } | null = null) {
+  const g = new THREE.Group(); let bo = 0;
+  for (const p of pk.base.parts) {
+    const r = readPart(pk.bin, bo, p, fr); bo = r.next; push?.(r.P);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(r.P, 3)); geo.setAttribute('uv', new THREE.BufferAttribute(r.uv, 2));
+    geo.setIndex(new THREE.BufferAttribute(r.idx, 1)); geo.computeVertexNormals();
+    // brows / lashes: matte (no specular) and a plain alpha cut-out; eyes: their own colour / gloss. Round 4:
+    // alpha-to-coverage was the cause of the white dotted lines along hairlines, the nape and curl outlines (checked by
+    // switching only it off in the browser: the lines went), so the hair's soft edge is its own blended pass instead
+    const t = tex.get(p.texture) ?? null;
+    if (hair && t) {
+      // round 6: shaded hair (roots, sheen) drawn twice: the solid cut-out, then its soft edge blended over it
+      const a = hairAttributes(r.P, hair.bodyP, pk.scalp, fr.o);
+      geo.setAttribute('hairDist', new THREE.BufferAttribute(a.dist, 1)); geo.setAttribute('hairFlow', new THREE.BufferAttribute(a.flow, 3));
+      geo.setAttribute('hairVol', new THREE.BufferAttribute(a.vol, 3));
+      const sh = hairShade(id, pk.scalpColor, hair.toneT, p.alphaTest ?? 0.45, hair.colour);
+      if (t.userData.flat) console.warn(`hair ${id}: a one-colour picture (its cut-out needs the picture)`);
+      const edge = new THREE.Mesh(geo, hairMaterial(THREE, t, sh, true)); edge.renderOrder = 1;
+      const body = new THREE.Mesh(geo, hairMaterial(THREE, t, sh, false));
+      body.userData.cut = edge.userData.cut = p.alphaTest ?? 0.45;   // for a new colour in place (tintHair)
+      g.add(body, edge);
+      continue;
+    }
+    const mat = p.opaque ? new THREE.MeshStandardMaterial({ roughness: p.roughness ?? 0.4, metalness: 0 })
+      : new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, alphaTest: p.alphaTest ?? 0.45, transparent: !!p.transparent, opacity: p.opacity ?? 1, depthWrite: !p.transparent });
+    if (p.color) mat.color.setRGB(p.color[0], p.color[1], p.color[2]);
+    if (t) applyTex(mat, t);
+    const real = !!t && !t.userData.flat;   // the shaders below read the picture itself
+    if (p.name === 'eyelashes' && real) {
+      // round 6: thinner, softer lashes: the texture's alpha only (its colour is black), the colour set by the skin tone
+      // 27 Dec: blended instead of cut out (close up the cut-out was black spikes, like false lashes)
+      mat.alphaTest = 0.02; mat.transparent = true; mat.depthWrite = false; mat.opacity = 1;
+      mat.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', 'float lashA = texture2D( map, vMapUv ).a; diffuseColor.a *= 0.6 * lashA * lashA;'); };
+      mat.customProgramCacheKey = () => 'fitah-lash2';
+    }
+    if (p.name === 'eyes' && real && mat instanceof THREE.MeshStandardMaterial) {
+      // round 6: brighter whites (a glow from their own texture was tried: it lit the brown irises red)
+      // and the texture's red-brown irises (they read as red on a phone) turned to a warm brown
+      mat.color.setRGB(0.88, 0.85, 0.81);
+      mat.onBeforeCompile = sh => {
+        sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', `
+	vec4 eTex = texture2D( map, vMapUv );
+	float eM = max( eTex.r, max( eTex.g, eTex.b ) ), eL = dot( eTex.rgb, vec3( 0.2126, 0.7152, 0.0722 ) );
+	float eS = ( eM - min( eTex.r, min( eTex.g, eTex.b ) ) ) / max( eM, 1e-3 );   // saturation: the whites have little
+	eTex.rgb = mix( eTex.rgb, eL * vec3( 1.5, 1.0, 0.6 ), smoothstep( 0.25, 0.6, eS ) );
+	diffuseColor *= eTex;`);
+      };
+      mat.customProgramCacheKey = () => 'fitah-eyes';
+    }
+    const m = new THREE.Mesh(geo, mat); m.name = p.name; g.add(m);
+  }
+  return g;
+}
+// a hair-coloured scalp under the hair cards (the pack lists the body's head vertices it covers), 1.5 mm out from
+// the skin, so light skin does not show through the gaps between cards or along a jagged hairline
+export function scalpShell(THREE: typeof import('three'), id: string, pk: LookPack, c: { bodyP: Float32Array; bodyIdx: ArrayLike<number> }, fr: { o: number[] }, toneT: number, colour: readonly number[] | null) {
+  const on = new Set(pk.scalp), tri: number[] = [];
+  for (let f = 0; f < c.bodyIdx.length; f += 3) {
+    const a = c.bodyIdx[f], b = c.bodyIdx[f + 1], d = c.bodyIdx[f + 2];
+    if (on.has(a) && on.has(b) && on.has(d)) tri.push(a, b, d);
+  }
+  const P = new Float32Array(pk.scalp.length * 3), map = new Map<number, number>();
+  pk.scalp.forEach((v, k) => {
+    map.set(v, k); const x = c.bodyP[v * 3] - fr.o[0], y = c.bodyP[v * 3 + 1] - fr.o[1], z = c.bodyP[v * 3 + 2] - fr.o[2], l = Math.hypot(x, y, z) || 1;
+    P[k * 3] = c.bodyP[v * 3] + (x / l) * 0.0015; P[k * 3 + 1] = c.bodyP[v * 3 + 1] + (y / l) * 0.0015; P[k * 3 + 2] = c.bodyP[v * 3 + 2] + (z / l) * 0.0015;
+  });
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(P, 3));
+  geo.setIndex(tri.map(v => map.get(v)!)); geo.computeVertexNormals();
+  // the hair's own colour at the roots (round 6: a black pack's scalp follows its re-coloured dark brown)
+  const col = scalpColour(hairShade(id, pk.scalpColor, toneT, 0, colour), !!colour);
+  const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: new THREE.Color(col[0], col[1], col[2]), roughness: 0.95, metalness: 0, side: THREE.DoubleSide }));
+  m.userData.scalp = true; return m;
+}

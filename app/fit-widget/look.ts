@@ -22,6 +22,8 @@ export const HAIR_COLOURS: HairColour[] = [
   { id: 'brown', label: 'Brown', swatch: '#6b4a31', lin: [0.068, 0.037, 0.019] },
   { id: 'auburn', label: 'Auburn', swatch: '#8a3f22', lin: [0.13, 0.042, 0.017] },
   { id: 'blonde', label: 'Blonde', swatch: '#c49e66', lin: [0.37, 0.225, 0.09] },
+  { id: 'grey', label: 'Grey', swatch: '#8f8c89', lin: [0.17, 0.165, 0.16] },
+  { id: 'white', label: 'White', swatch: '#d9d5cf', lin: [0.5, 0.485, 0.46] },
 ];
 export type PackPart = { name: string; verts: number; indices: number; texture: string;
   color?: [number, number, number]; alphaTest?: number; roughness?: number; opaque?: boolean; transparent?: boolean; opacity?: number };
@@ -306,19 +308,24 @@ export function nearHair(P: Float32Array, idx: ArrayLike<number>, scalp: number[
   return Float32Array.from({ length: n }, (_, i) => id[i] < 0 ? 0 : Math.max(0, 1 - d[id[i]] / reach));
 }
 // the skin takes the hair's colour towards the roots, broken up into fine strands. The colour is a uniform (a new hair colour needs no new shader)
-export function paintHairline(mat: import('three').MeshStandardMaterial, root: readonly number[]) {
+export function paintHairline(mat: import('three').MeshStandardMaterial, root: readonly number[], bare: readonly number[] = [0, 0, 0]) {
   const u = mat.userData.hairRoot as { value: number[] } | undefined;
   if (u) { u.value = [...root]; return; }
   const uniform = mat.userData.hairRoot = { value: [...root] };
   mat.onBeforeCompile = sh => {
-    sh.uniforms.hairRoot = uniform;
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float nearHair;\nvarying float vNear;\nvarying vec3 vHead;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvNear = nearHair; vHead = position;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vNear;\nvarying vec3 vHead;\nuniform vec3 hairRoot;\nfloat strand( float x ) { float i = floor( x ), f = fract( x ); f = f * f * ( 3.0 - 2.0 * f ); return mix( fract( sin( i * 12.9898 ) * 43758.5453 ), fract( sin( ( i + 1.0 ) * 12.9898 ) * 43758.5453 ), f ); }')
+    sh.uniforms.hairRoot = uniform; sh.uniforms.bareSkin = { value: [...bare] };
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float nearHair;\nattribute float beard;\nattribute float bald;\nvarying float vBald;\nvarying float vNear;\nvarying float vBeard;\nvarying vec3 vHead;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvNear = nearHair; vBeard = beard; vBald = bald; vHead = position;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vBald;\nuniform vec3 bareSkin;\nvarying float vNear;\nvarying float vBeard;\nvarying vec3 vHead;\nuniform vec3 hairRoot;\nfloat fleck( vec3 p ) { vec3 q = fract( floor( p ) * 0.1031 ); q += dot( q, q.zyx + 31.32 ); return fract( ( q.x + q.y ) * q.z ); }\nfloat strand( float x ) { float i = floor( x ), f = fract( x ); f = f * f * ( 3.0 - 2.0 * f ); return mix( fract( sin( i * 12.9898 ) * 43758.5453 ), fract( sin( ( i + 1.0 ) * 12.9898 ) * 43758.5453 ), f ); }')
       .replace('#include <color_fragment>', `#include <color_fragment>
+\tdiffuseColor.rgb = mix( diffuseColor.rgb, bareSkin * diffuse, clamp( vBald, 0.0, 1.0 ) );   // plain skin over the hair stubble in the skin picture
 \tif (vNear > 0.0) {
 \t\tfloat hs = strand( vHead.x * 700.0 + vHead.y * 90.0 ) * 0.6 + strand( vHead.z * 700.0 + vHead.y * 90.0 + 40.0 ) * 0.4;
-\t\tdiffuseColor.rgb = mix( diffuseColor.rgb, hairRoot, 0.85 * smoothstep( 0.15, 1.0, vNear + ( hs - 0.5 ) * 0.5 * vNear ) );
+\t\tdiffuseColor.rgb = mix( diffuseColor.rgb, hairRoot, ( vNear > 1.0 ? 0.85 + 0.12 * min( 1.0, ( vNear - 1.0 ) * 5.0 ) : 0.85 ) * smoothstep( 0.15, 1.0, vNear + ( hs - 0.5 ) * 0.5 * vNear ) );   // above 1: a buzz cut (nothing drawn over it)
+\t}
+\tif (vBeard > 0.0) {   // short beard hairs: fine flecks, a little longer than wide, thinning out towards the edge
+\t\tfloat bn = fleck( vHead * vec3( 1000.0, 420.0, 1000.0 ) ) * 0.5 + fleck( vHead.zxy * vec3( 1700.0, 1700.0, 800.0 ) + 31.0 ) * 0.5;
+\t\tdiffuseColor.rgb = mix( diffuseColor.rgb, hairRoot, clamp( vBeard * ( 0.84 + 0.3 * bn ), 0.0, 0.95 ) );
 \t}`);
   };
   mat.customProgramCacheKey = () => 'fitah-hairline'; mat.needsUpdate = true;

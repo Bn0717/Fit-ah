@@ -77,7 +77,8 @@ export interface GridMeta {
   heights: number[];                      // e.g. [165, 175, 185]
   chests: number[];                       // e.g. [92, 101, 110]
   centre: string;                         // e.g. "h175_c101"
-  body: Record<string, { height: number; chest: number; waist: number; hip: number; shoulder?: number; belly?: number; waist_band?: number }>;
+  body: Record<string, { height: number; chest: number; waist: number; hip: number; shoulder?: number; belly?: number; waist_band?: number;
+    /** made for one waist x hips (women's pants), not a point of the height x chest grid */ by_tape?: boolean }>;
   chart: Record<Size, { chest: number; shoulder: number; length: number; sleeve: number }>;
   shirt: Record<Size, Record<string, { chest_cm: number; length_cm: number; shoulder_cm: number; hem_cm: number; stretch_p95: number; pose?: 'apose' }>>;
   arms?: 'down'; apose_grid?: string;     // the Gon tee re-simulated arms-down (stage 3); its all-arms-out export
@@ -424,33 +425,6 @@ export function applyStaticLayers(shirts: any[], pants: any[], shirtVisible: boo
   refreshStaticNormals(shirts); refreshStaticNormals(pants);
 }
 
-// Smoothed walking path of the body and heading: the curved recorded walk plays on the spot.
-export function rootPath(t: WalkTrack): { path: [number, number][]; heading: number[] } {
-  const { n, frames, min, scale } = t.info, raw: [number, number][] = [];
-  for (let f = 0; f < frames; f++) {
-    let sx = 0, sy = 0, c = 0;
-    for (let v = 0; v < n; v += 25) { const j = (f * n + v) * 3; sx += min[0] + (t.q[j] + 32768) * scale[0]; sy += min[1] + (t.q[j + 1] + 32768) * scale[1]; c++; }
-    raw.push([sx / c, sy / c]);
-  }
-  const win = 12, path = raw.map((_, i) => {
-    let x = 0, y = 0, c = 0;
-    for (let k = Math.max(0, i - win); k <= Math.min(frames - 1, i + win); k++) { x += raw[k][0]; y += raw[k][1]; c++; }
-    return [x / c, y / c] as [number, number];
-  });
-  const k = 8, heading: (number | null)[] = path.map((_, i) => {
-    const a = path[Math.max(0, i - k)], b = path[Math.min(frames - 1, i + k)];
-    const dx = b[0] - a[0], dz = -(b[1] - a[1]);                       // three x / z
-    return Math.hypot(dx, dz) < 0.05 ? null : Math.atan2(-dx, dz);     // standing still: no direction yet
-  });
-  const firstMoving = heading.find(h => h !== null) ?? 0;
-  let prev = firstMoving;
-  const out = heading.map(h => {                                        // unwrap so the turn stays smooth
-    let v = h ?? prev; while (v - prev > Math.PI) v -= 2 * Math.PI; while (v - prev < -Math.PI) v += 2 * Math.PI;
-    prev = v; return v;
-  });
-  return { path, heading: out };
-}
-
 // Grid weights + shoulder/waist variant weights for a body. shoulder/waist = target cm, or null for the
 // body's natural value. The variants slightly change the measured chest, so the chest blend point is
 // shifted to keep the chest at what the slider says.
@@ -477,6 +451,7 @@ export interface ShirtProduct {
   colours?: { hex: string; name: string; code?: string; card?: string }[];   // the brand's colours (plain fabrics: recoloured); card = that colour's flat photo on white
   base_hex?: string | null;                                   // the colour of the simulated texture
   simulated?: Record<string, string[]>;           // per size: the grid bodies it was simulated on
+  walk?: { dir: string; sizes: string[]; loop?: boolean };   // catwalk; loop = simulated on the present walking body
   arms?: 'down'; apose_grid?: string;             // re-simulated arms-down; the all-arms-out export (app/fit-lab/armsPose.ts)
 }
 // The body grid (meta.json) with a shirt product's numbers in place of the TNT tee's, so every fit function

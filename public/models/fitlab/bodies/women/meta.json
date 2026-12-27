@@ -588,5 +588,10 @@
    "inseam": 82.8,
    "waist_band": 110.5
   }
+ },
+ "walk": {
+  "dir": "",
+  "body": "h160_c84",
+  "sizes": {}
  }
 }

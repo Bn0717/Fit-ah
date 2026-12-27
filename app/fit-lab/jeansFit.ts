@@ -20,7 +20,8 @@ const STRETCH_SHARE = 0.15;
 // the shopper's own tape measurements (cm, all the way round / crotch to floor), when they gave them: the fit advice
 // uses these instead of the 3D body's (estimated from height + chest, ~3-4 cm off at the waist for many people)
 export type TapeMeasures = { waist?: number | null; hip?: number | null; inseam?: number | null;
-  /** women: read the waist room where the band really sits (sitsBelow); the approved men's advice stays as it is */ atBand?: boolean };
+  /** women: read the waist room where the band really sits (sitsBelow); the approved men's advice stays as it is */ atBand?: boolean;
+  /** women: exactly this simulated body (her own waist x hips, outside the height x chest grid: GridMeta.body.by_tape) */ body?: string };
 // a tape measure is ~1-2 cm off (self-measured waist / hips read ~1 cm small): a fit this close to the limit is
 // called borderline rather than certain
 export const TAPE_ERROR = 2;
@@ -85,7 +86,8 @@ export function jeansState(meta: GridMeta, pants: PantsData | null, size: string
   const hasVar = !!(pants.belt?.[size]?.variants && pants.drop?.[size]?.variants);
   const lock = !hasVar;
   const bl = lock ? 0 : belly, wt = lock ? null : waist;
-  const { w, vw } = solveBody(meta, height, chest, shoulder, wt, bl);
+  const own = tape.body && meta.body[tape.body] ? tape.body : null, sb = solveBody(meta, height, chest, shoulder, wt, bl);
+  const w = own ? { [own]: 1 } : sb.w, vw = sb.vw;
   // elastic waist (shorts, joggers): the relaxed elastic stretches round the waist and holds them up (no belt, no
   // "drop" result: the held simulation is the worn one); too small only past the elastic's stretch
   const ew = pants.sizes[size].chart.elastic_waist, elastic = !!ew, stretch = pants.elasticStretch ?? 1.3;
@@ -172,7 +174,7 @@ export function jeansState(meta: GridMeta, pants: PantsData | null, size: string
     // body: on a tester's own body the waist-matched numbers agreed (slip 0 vs 0, hem 9 vs 10 cm) where the picture
     // body's said "slides 6 cm" (15 Nov 2026, docs/plans/HANDOFF.md). The picture itself still shows the slider body.
     let tw: Record<string, number> | null = null;
-    if (!elastic && tW !== null && Math.abs(bodyW - tW) > 2 && Object.values(vw).every(v => !(v > 0.05))) {   // (not with the waist / belly sliders moved)
+    if (!own && !elastic && tW !== null && Math.abs(bodyW - tW) > 2 && Object.values(vw).every(v => !(v > 0.05))) {   // (not with the waist / belly sliders moved)
       const cs = meta.chests, lo = Math.min(...cs), hi = Math.max(...cs); let best: [number, number] | null = null;
       for (let c2 = lo; c2 <= hi + 1e-6; c2 += 0.5) {
         const w2 = solveBody(meta, height, c2, shoulder, null, 0).w, d = Math.abs(tapeAt(meta, 'waist', w2, vw) - tW);
