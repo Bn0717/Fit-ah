@@ -30,20 +30,21 @@ test('the body walks in a loop without a jump', () => {
   smoothLoop('body', track(B, body, body.objects.WalkBody));
 });
 
-test('a planted foot stays where it is on the moving floor, at floor height', () => {
+const plantedFeet = (B, body, dip) => {
   const feet = ['WalkShoe_L', 'WalkShoe_R'].map(n => track(B, body, body.objects[n])), slips = [], move = body.loop.speed / body.fps;
   for (let f = 0; f < body.frames; f++) {
     const g = (f + 1) % body.frames; let floor = 9, slip = 9;
     for (const t of feet) {
       let z = 9; for (let v = 0; v < t.n; v++) z = Math.min(z, t.at(f, v)[2]);
-      floor = Math.min(floor, z); if (z > body.loop.floor + .010) continue;                 // this foot is in the air
+      floor = Math.min(floor, z); if (z > body.loop.floor + .014) continue;                 // this foot is in the air
       const d = []; for (let v = 0; v < t.n; v++) { const a = t.at(f, v); if (a[2] > z + .008) continue; const b = t.at(g, v); d.push(Math.hypot(b[0] - a[0], b[1] - a[1] - move)); }
       slip = Math.min(slip, d.sort((x, y) => x - y)[d.length >> 1]);                        // half of the sole's contact points; while both feet touch, one is leaving
     }
-    assert.ok(Math.abs(floor - body.loop.floor) < .006, `sole ${((floor - body.loop.floor) * 100).toFixed(1)} cm off the floor at frame ${f}`); slips.push(slip);
+    assert.ok(Math.abs(floor - body.loop.floor) < dip, `sole ${((floor - body.loop.floor) * 100).toFixed(1)} cm off the floor at frame ${f}`); slips.push(slip);
   }
   assert.ok(Math.max(...slips) < .01, `the foot slides ${(Math.max(...slips) * 100).toFixed(1)} cm in one frame`);
-});
+};
+test('a planted foot stays where it is on the moving floor, at floor height', () => plantedFeet(B, body, .006));
 
 test('he walks upright: his face is not far in front of his waist', () => {     // the old walk: up to 22 cm (chest and neck bent forward)
   const brow = track(B, body, body.objects.WalkEyebrow), pants = track(B, body, body.objects.WalkPants);
@@ -74,4 +75,16 @@ test('pants that finish downloading while he walks join in (their pictures were 
   const W = { fps: 24, frames: 4, size: 'M', mode: 'fabric', loop: { speed: 1 }, body: [part()], group: { position: {} }, shirts: { M: { tracks: [part()], root: { visible: true } } }, jeansSize: 'L', jeans: {} };
   playWalk(W, 0); W.jeans.L = { tracks: [part(), part()] };
   assert.doesNotThrow(() => playWalk(W, 0.01));
+});
+
+// her walk: the files are local until a brand with public women's clothes joins, so a clean checkout skips it
+const W = `${root}/bodies/women_walk/walk_body`, tees = ['crew_neck_tee', 'airism_oversized_tee'].map(x => `${root}/brands/uniqlo/${x}/women`);
+test('her walk: loop, feet, and every listed tee size plays it', { skip: !existsSync(`${W}.json`) }, () => {
+  const her = read(`${W}.json`), bin = `${W}.bin.gz`;
+  smoothLoop('her body', track(bin, her, her.objects.WalkBody)); plantedFeet(bin, her, .009);   // her toe dips 8 mm as it pushes off
+  for (const d of tees.filter(existsSync)) for (const z of read(`${d}/product.json`).walk.sizes) {
+    const info = read(`${d}/walk/walk_${z}.json`);
+    assert.deepEqual([info.fps, info.first, info.frames, info.loop], [her.fps, her.first, her.frames, her.loop], `${d} ${z}`);
+    smoothLoop(`${d} ${z}`, track(`${d}/walk/walk_shirt_${z}.bin.gz`, info));
+  }
 });

@@ -266,7 +266,9 @@ function FitLab({ women, startOpen, onBody }: { women: boolean; startOpen: boole
       if (!alive || !profile) return;
       const saved = { height: profile.height, chest: profile.chest * 2, shoulder: profile.shoulder, waist: profile.waist * 2 };
       savedBody.current = saved;
-      if (women) { setHeight(clamp(saved.height, 145, 180)); setChest(clamp(saved.chest, 76, 124)); }   // the women's grid range
+      const fits = women ? { height: clamp(saved.height, 145, 180), chest: clamp(saved.chest, 76, 124), shoulder: null, waist: null } : saved;   // the women's grid range
+      if (preWalkBody.current) preWalkBody.current = fits;   // already walking (on the walk's own body): for when it stops
+      else if (women) { setHeight(fits.height); setChest(fits.chest); }
       else { setHeight(saved.height); setChest(saved.chest); setWaist(saved.waist); setShoulder(saved.shoulder); }
       setHasProfile(true);
       if (profile.tape) setTapeM(profile.tape);
@@ -497,7 +499,7 @@ function FitLab({ women, startOpen, onBody }: { women: boolean; startOpen: boole
           W.group.add(g.scene); W.fps = info.fps; W.frames = info.frames;
           W.loop = info.loop;
           W.body = tracks;
-        });
+        }).catch(e => { delete W.loading.body; throw e; });   // so the next try downloads again
     }
     if (W.loading.body) jobs.push(W.loading.body);
     if (!W.shirts[sk] && !W.loading[sk]) {
@@ -518,7 +520,7 @@ function FitLab({ women, startOpen, onBody }: { women: boolean; startOpen: boole
             tracks.push(makeTrack(o, buf, 0, info, info.strain_offset, info.gap_offset));
           });
           g.scene.visible = false; W.group.add(g.scene); W.shirts[sk] = { root: g.scene, tracks }; applyColourway(S);
-        });
+        }).catch(e => { delete W.loading[sk]; throw e; });   // so the next try downloads again
     }
     if (W.loading[sk]) jobs.push(W.loading[sk]);
     if (js && !W.jeans[js] && !W.loading['jeans_' + js]) {
@@ -539,7 +541,7 @@ function FitLab({ women, startOpen, onBody }: { women: boolean; startOpen: boole
             tracks.push(makeTrack(o, buf, 0, info, info.strain_offset, info.gap_offset));
           });
           g.scene.visible = false; W.group.add(g.scene); W.jeans[js] = { root: g.scene, tracks }; applyPantsSkin(S);
-        });
+        }).catch(e => { delete W.loading['jeans_' + js]; throw e; });   // so the next try downloads again
     }
     if (js && W.loading['jeans_' + js]) jobs.push(W.loading['jeans_' + js]);
     setWalkStatus('Loading the catwalk…');
@@ -1027,20 +1029,16 @@ function FitLab({ women, startOpen, onBody }: { women: boolean; startOpen: boole
   const checkFit = (it: LabItem, sz: Size) => {
     wear(it); setSize(sz); setShirtOn(true); setOpenItem(null); seen(it.id); openRoom();
   };
+  // the catwalk body is only borrowed: her / his own numbers come back however the walk ends (Stop, a size without a walk,
+  // a failed download, the room closed)
+  useEffect(() => {
+    const own = preWalkBody.current; if (walking || !own) return;
+    preWalkBody.current = null; setHeight(own.height); setChest(own.chest); setShoulder(own.shoulder); setWaist(own.waist);
+  }, [walking]);
   const toggleWalk = () => {
     if (!walking && walkBody) {
       preWalkBody.current = { height, chest, shoulder, waist };
       setHeight(walkBody.height); setChest(walkBody.chest); setShoulder(null); setWaist(null);
-    } else if (walking) {
-      const previous = preWalkBody.current;
-      if (hasProfile && savedBody.current) {
-        // The catwalk body is temporary. Restore the user's saved profile values when it stops.
-        const saved = savedBody.current;
-        setHeight(saved.height); setChest(saved.chest); setShoulder(saved.shoulder); setWaist(saved.waist);
-      } else if (previous) {
-        setHeight(previous.height); setChest(previous.chest); setShoulder(previous.shoulder); setWaist(previous.waist);
-      }
-      preWalkBody.current = null;
     }
     setWalkStatus(null); setWalking(w => !w);
   };

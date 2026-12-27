@@ -254,7 +254,7 @@ export default function FitViewer({ meta, height, chest, shoulder, waist, size, 
           W.group.add(g.scene); W.fps = info.fps; W.frames = info.frames;
           W.loop = info.loop;
           W.body = tracks;
-        });
+        }).catch(e => { delete W.loading.body; throw e; });   // so the next try downloads again
     }
     if (W.loading.body) jobs.push(W.loading.body);
     if (!W.shirts[sk] && !W.loading[sk]) {
@@ -275,7 +275,7 @@ export default function FitViewer({ meta, height, chest, shoulder, waist, size, 
             tracks.push(makeTrack(o, buf, 0, info, info.strain_offset, info.gap_offset));
           });
           g.scene.visible = false; W.group.add(g.scene); W.shirts[sk] = { root: g.scene, tracks }; applyColourway(S);
-        });
+        }).catch(e => { delete W.loading[sk]; throw e; });   // so the next try downloads again
     }
     if (W.loading[sk]) jobs.push(W.loading[sk]);
     if (js && !W.jeans[js] && !W.loading['jeans_' + js]) {
@@ -296,7 +296,7 @@ export default function FitViewer({ meta, height, chest, shoulder, waist, size, 
             tracks.push(makeTrack(o, buf, 0, info, info.strain_offset, info.gap_offset));
           });
           g.scene.visible = false; W.group.add(g.scene); W.jeans[js] = { root: g.scene, tracks }; applyPantsSkin(S);
-        });
+        }).catch(e => { delete W.loading['jeans_' + js]; throw e; });   // so the next try downloads again
     }
     if (js && W.loading['jeans_' + js]) jobs.push(W.loading['jeans_' + js]);
     setWalkStatus('Loading the catwalk…');
