@@ -148,6 +148,11 @@ export function jeansState(meta: GridMeta, pants: PantsData | null, size: string
   // a rigid waistband more than 5 cm (~6 %) smaller than your waist cannot be buttoned at all (belt or not): the sim then
   // squashes the band into layers. Too small, not drawn
   if (!elastic && 2 * J.chart.waist < (tW ?? bodyW) + wider - 5) qualityIssues.push('body: undersized waistband passed through body');
+  // women: men's pants run out of room at the thighs before the waist or hips (Stallion M is 57 cm round, her thigh 59 at hips
+  // 106). Rigid cloth cannot stretch round them: the legs stay stuck half way up, whatever the simulation drew (27 Dec 2026)
+  const tightThigh = !elastic && !!tape.atBand && simulated && !!J.chart.thigh && Object.keys(jw).every(k => meta.body[k]?.thigh)
+    && 2 * J.chart.thigh < blend(jw, k => meta.body[k].thigh!);
+  if (tightThigh) qualityIssues.push('body: thighs wider than the legs');
   const cantPullOn = qualityIssues.length > 0;
   // a waistband smaller than the body is the fit itself, not a simulation fault: say "too small", not "unavailable".
   // When the band cannot be buttoned at all (the 'body:' entry), whatever else went wrong in the simulation (legs
@@ -192,6 +197,7 @@ export function jeansState(meta: GridMeta, pants: PantsData | null, size: string
     let label: string, tone: JeansNow['tone'];
     const rel = elastic ? 2 * ew! : 0, st = elastic ? (bw - rel) / rel : 0;
     if (undersized) { label = 'Too small at the waist: try a larger size'; tone = 'red'; }
+    else if (tightThigh) { label = J.chart.thigh_est ? 'May be too tight at the thighs: a larger size is safer' : 'Too tight at the thighs: try a larger size'; tone = 'red'; }
     else if (overTight) { label = 'Too tight: try a larger size'; tone = 'red'; }
     else if (cantPullOn) { label = 'Simulation unavailable for this size and body'; tone = 'red'; }
     else if (elastic && tooSmall) { label = 'Outside the simulated elastic range: try a larger size'; tone = 'red'; }
@@ -226,6 +232,8 @@ export function jeansState(meta: GridMeta, pants: PantsData | null, size: string
   }
   // short, plain words for shoppers
   const reason = undersized ? `Too small to close at the waist. Try a larger size.`
+    : tightThigh ? (J.chart.thigh_est ? `May be too tight at the thighs. The brand does not give this width, so we measured it on their photo. A larger size is safer.`
+      : `Too tight at the thighs: the legs would not go all the way up. Try a larger size.`)
     : overTight ? `Too tight on your body: the fabric would have to stretch more than denim can. Try a larger size.`
     : cantPullOn ? `Simulation unavailable for this size and body. Try another size.`
     : elastic && tooSmall ? `Outside the simulated elastic range. Try a larger size.`

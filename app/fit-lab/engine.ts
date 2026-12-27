@@ -77,7 +77,7 @@ export interface GridMeta {
   heights: number[];                      // e.g. [165, 175, 185]
   chests: number[];                       // e.g. [92, 101, 110]
   centre: string;                         // e.g. "h175_c101"
-  body: Record<string, { height: number; chest: number; waist: number; hip: number; shoulder?: number; belly?: number; waist_band?: number;
+  body: Record<string, { height: number; chest: number; waist: number; hip: number; shoulder?: number; belly?: number; waist_band?: number; /** round the fullest thigh, just below the crotch */ thigh?: number;
     /** made for one waist x hips (women's pants), not a point of the height x chest grid */ by_tape?: boolean }>;
   chart: Record<Size, { chest: number; shoulder: number; length: number; sleeve: number }>;
   shirt: Record<Size, Record<string, { chest_cm: number; length_cm: number; shoulder_cm: number; hem_cm: number; stretch_p95: number; pose?: 'apose' }>>;
@@ -97,7 +97,7 @@ export type JeansBody = { waistband_height_cm: number; natural_waist_height_cm: 
     put_on_failed?: boolean };   // the simulation could not get them on (a leg stuck at the thigh)
 // variants = the same jeans simulated on the centre body's slim / full waist and flat / round belly versions
 // chart.elastic_waist: relaxed elastic (flat cm) of an elastic-waist product; chart.waist is then the fabric width
-export type JeansSim = { chart: { waist: number; hip: number; length: number; opening: number; rise: number; inseam: number; elastic_waist?: number };
+export type JeansSim = { chart: { waist: number; hip: number; length: number; opening: number; rise: number; inseam: number; elastic_waist?: number; /** flat, at the crotch */ thigh?: number; /** the thigh was measured on the product photo, not given by the brand: 1 */ thigh_est?: number };
   bodies: Record<string, JeansBody>; variants?: Record<string, JeansBody> };
 // Jeans on the waist / belly versions of the centre body: bilinear between the centre, the waist version, the belly
 // version and the combined body ("w86bp", simulated too: two versions' slid or gathered denim does not simply add

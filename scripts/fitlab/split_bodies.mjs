@@ -23,12 +23,18 @@ const SIZE = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 }, BYTES = { 5120: 1, 5121: 
 const GET = { 5120: 'getInt8', 5121: 'getUint8', 5122: 'getInt16', 5123: 'getUint16', 5125: 'getUint32', 5126: 'getFloat32' }, NORM = { 5120: 127, 5121: 255, 5122: 32767, 5123: 65535 };
 const dv = new DataView(bin.buffer, bin.byteOffset);
 const acc = (i, scale = 1) => {
-  const a = j.accessors[i], v = j.bufferViews[a.bufferView], k = SIZE[a.type], stride = v.byteStride || BYTES[a.componentType] * k;
-  const start = (v.byteOffset || 0) + (a.byteOffset || 0), o = new Float32Array(a.count * k);
-  for (let e = 0; e < a.count; e++) for (let c = 0; c < k; c++) {
-    let x = dv[GET[a.componentType]](start + e * stride + c * BYTES[a.componentType], true);
-    if (a.normalized) x = Math.max(x / NORM[a.componentType], -1);
-    o[e * k + c] = x * scale;
+  const a = j.accessors[i], k = SIZE[a.type];
+  // glTF: an accessor without data is all zeros (a part that is the same on this body); "sparse" then lists only the points that differ
+  const o = new Float32Array(a.count * k), num = (at, t, norm) => { const x = dv[GET[t]](at, true); return norm ? Math.max(x / NORM[t], -1) : x; };
+  const v = j.bufferViews[a.bufferView], stride = v?.byteStride || BYTES[a.componentType] * k;
+  const start = (v?.byteOffset || 0) + (a.byteOffset || 0);
+  if (v) for (let e = 0; e < a.count; e++) for (let c = 0; c < k; c++) {
+    o[e * k + c] = num(start + e * stride + c * BYTES[a.componentType], a.componentType, a.normalized) * scale;
+  }
+  if (a.sparse) {
+    const { count, indices: si, values: sv } = a.sparse, iv = j.bufferViews[si.bufferView], vv = j.bufferViews[sv.bufferView];
+    const i0 = (iv.byteOffset || 0) + (si.byteOffset || 0), v0 = (vv.byteOffset || 0) + (sv.byteOffset || 0), w = BYTES[a.componentType];
+    for (let n = 0; n < count; n++) { const e = num(i0 + n * BYTES[si.componentType], si.componentType); for (let c = 0; c < k; c++) o[e * k + c] = num(v0 + (n * k + c) * w, a.componentType, a.normalized) * scale; }
   }
   return o;
 };

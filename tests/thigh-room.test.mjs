@@ -1,0 +1,32 @@
+// Women in men's pants: the thighs can be too full for legs whose waist and hips fit (27 Dec 2026).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import ts from 'typescript';
+const js = (s) => ts.transpileModule(s, { compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.ES2020 } }).outputText;
+const url = (s) => `data:text/javascript;base64,${Buffer.from(js(s)).toString('base64')}`;
+const engine = url(readFileSync(new URL('../app/fit-lab/engine.ts', import.meta.url), 'utf8'));
+const { jeansState, suggestPants } = await import(url(readFileSync(new URL('../app/fit-lab/jeansFit.ts', import.meta.url), 'utf8').replace(/from '\.\/engine'/g, `from '${engine}'`)));
+const keys = ['h160_c90', 'h160_c100', 'h170_c90', 'h170_c100'], each = (f) => Object.fromEntries(keys.map(k => [k, f(+k.slice(1, 4), +k.slice(6))]));
+const meta = (thigh) => ({ heights: [160, 170], chests: [90, 100], centre: 'h170_c100', body: each((height, chest) => ({ height, chest, waist: 74, hip: 100, ...(thigh ? { thigh } : {}) })) });
+const size = (chart) => ({ chart: { waist: 39, hip: 54, length: 98.5, rise: 28.6, ...chart }, bodies: each(() => ({ natural_waist_height_cm: 103, waistband_height_cm: 102.5,
+  body_girth_at_waistband_cm: 75, hem_lowest_cm: 3, crotch_drop_cm: 0, floor_cm: -1.7, seam_gap_mean_cm: 0, stretch_p95: 1 })) });
+const state = (thigh, chart, atBand = true) => { const J = size(chart); return jeansState(meta(thigh), { name: 't', sizes: { a: J }, belt: { a: J } }, 'a', true, 170, 100, null, null, 0, { atBand }); };
+
+test('thighs wider than the legs: not drawn, and she is told why', () => {
+  const s = state(59.1, { thigh: 28.7 });          // 57.4 cm legs
+  assert.equal(s.hide, true); assert.match(s.now.label, /Too tight at the thighs/); assert.match(s.reason, /thighs/);
+});
+test('a thigh width read off the photo is a maybe, never a certainty', () => {
+  const s = state(59.1, { thigh: 28.7, thigh_est: 1 });
+  assert.equal(s.hide, true); assert.match(s.now.label, /^May be too tight at the thighs/); assert.match(s.reason, /photo/);
+});
+test('enough room: nothing changes', () => assert.equal(state(56.5, { thigh: 28.7 }).hide, false));
+test('men, stretch waists and pages without a thigh number are untouched', () => {
+  assert.equal(state(59.1, { thigh: 28.7 }, false).hide, false);
+  assert.equal(state(undefined, { thigh: 28.7 }).hide, false);
+  assert.equal(state(59.1, {}).hide, false);
+  assert.doesNotMatch(state(59.1, { thigh: 28.7, elastic_waist: 36 }).now.label, /thighs/);
+});
+test('the suggested size skips the one that stops at her thighs', () =>
+  assert.equal(suggestPants([state(59.1, { thigh: 28.7 }), state(59.1, { waist: 42, thigh: 30.3 })]), 1));
