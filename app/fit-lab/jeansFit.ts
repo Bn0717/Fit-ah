@@ -58,12 +58,14 @@ export function tapeAt(meta: GridMeta, m: keyof Tape, w: Record<string, number>,
 }
 
 /** Pants whose crotch-to-waist length is too short for her sit below her natural waist (simulated so since 25 Dec 2026):
- *  how far below (cm), and how much wider she is there than at her waist. 0 / 0 when the band is at the waist (the sims'
- *  usual 0.5 cm under it is not "below"). Read from the pants as put on, not after sliding down without a belt. */
-export function sitsBelow(b: JeansBody | undefined, waist: number | undefined): { below: number; wider: number } {
-  const d = b ? b.natural_waist_height_cm - b.waistband_height_cm : 0;
-  if (!b || !(d >= 1.4) || !((b.body_girth_at_waistband_cm ?? 0) > 0) || !waist) return { below: 0, wider: 0 };
-  return { below: d - 0.5, wider: Math.max(0, b.body_girth_at_waistband_cm! - waist) };
+ *  how far below (cm), and how much wider she is there than at her waist. The sims' usual 0.5 cm under the waist is
+ *  "at the waist": 0 / 0. A band is ~3.5 cm deep, so even there it lies where she is 0-2 cm wider than her tape waist (up
+ *  to 7 on the fullest bodies): `atWaist` is her size there, and only what a lower band adds to it counts. Otherwise a size
+ *  sitting 1 cm lower lost 2 cm of room. Read from the pants as put on, not after sliding down without a belt. */
+export function sitsBelow(b: JeansBody | undefined, waist: number | undefined, atWaist = waist): { below: number; wider: number } {
+  const d = b ? b.natural_waist_height_cm - b.waistband_height_cm - 0.5 : 0;
+  if (!b || !(d > 0) || !((b.body_girth_at_waistband_cm ?? 0) > 0) || !waist) return { below: 0, wider: 0 };
+  return { below: d, wider: Math.max(0, b.body_girth_at_waistband_cm! - Math.max(waist, atWaist ?? waist)) };
 }
 
 // Keep pants on their natural waist/belly body. The requested waist is retained by the caller,
@@ -90,9 +92,6 @@ export function jeansState(meta: GridMeta, pants: PantsData | null, size: string
   const bodyW = tapeAt(meta, 'waist', w, vw);
   const tW = tape.waist && tape.waist > 0 ? tape.waist : null, tH = tape.hip && tape.hip > 0 ? tape.hip : null;
   const tI = tape.inseam && tape.inseam > 0 ? tape.inseam : null;
-  // Only the configured elastic range has an explicit capacity here. Rigid denim has no
-  // validated closure limit: the old -2 cm cutoff falsely hid otherwise available simulations.
-  const tooSmall = elastic ? bodyW > 2 * ew! * stretch + 1e-6 : false;
   // Elastic assets are held at the natural waist. Below the relaxed band size they
   // would need a separate slipping simulation; pinned geometry cannot establish that fit.
   const looseElastic = elastic && bodyW < 2 * ew! - 4; // existing loose-fit band; held pose cannot model large slip
@@ -111,6 +110,12 @@ export function jeansState(meta: GridMeta, pants: PantsData | null, size: string
   const jw = missing > 0 && missing < 0.1
     ? Object.fromEntries(Object.entries(all).filter(([k]) => J.bodies[k]).map(([k, v]) => [k, v / (1 - missing)])) : all;
   const simulated = Object.keys(jw).every(k => J.bodies[k]);
+  // women (atBand): the waistband has to close where it sits, not at her natural waist
+  const worn = pants.belt?.[size] ?? J, sit = Object.entries(jw).map(([k, v]) => ({ v, ...sitsBelow(tape.atBand ? worn.bodies[k] : undefined, meta.body[k]?.waist, meta.body[k]?.waist_band) }));
+  const below = sit.reduce((a, x) => a + x.v * x.below, 0), wider = sit.reduce((a, x) => a + x.v * x.wider, 0);
+  // Only the configured elastic range has an explicit capacity here. Rigid denim has no
+  // validated closure limit: the old -2 cm cutoff falsely hid otherwise available simulations.
+  const tooSmall = elastic ? bodyW + wider > 2 * ew! * stretch + 1e-6 : false;
   // Validate every contributing simulation BEFORE interpolation. A failed corner cannot
   // become a valid preview by averaging its boolean flag or collapsing measurements.
   const qualityIssues: string[] = [];
@@ -140,7 +145,7 @@ export function jeansState(meta: GridMeta, pants: PantsData | null, size: string
   }
   // a rigid waistband more than 5 cm (~6 %) smaller than your waist cannot be buttoned at all (belt or not): the sim then
   // squashes the band into layers. Too small, not drawn
-  if (!elastic && 2 * J.chart.waist < (tW ?? bodyW) - 5) qualityIssues.push('body: undersized waistband passed through body');
+  if (!elastic && 2 * J.chart.waist < (tW ?? bodyW) + wider - 5) qualityIssues.push('body: undersized waistband passed through body');
   const cantPullOn = qualityIssues.length > 0;
   // a waistband smaller than the body is the fit itself, not a simulation fault: say "too small", not "unavailable".
   // When the band cannot be buttoned at all (the 'body:' entry), whatever else went wrong in the simulation (legs
@@ -150,7 +155,7 @@ export function jeansState(meta: GridMeta, pants: PantsData | null, size: string
   // over-stretched denim on a body the waistband is (nearly) too small for = really too tight; on a looser fit the
   // stretch is a simulation fault (a glitch), not the fit: "unavailable", never "too tight". A dressing failure is
   // never turned into a fit claim either (tests/fit-map.test.mjs "solver failures remain unavailable")
-  const tightEase = 2 * J.chart.waist - (tW ?? bodyW);
+  const tightEase = 2 * J.chart.waist - (tW ?? bodyW) - wider;
   const overTight = cantPullOn && !undersized && tightEase < 2
     && qualityIssues.every(q => q.endsWith('over-stretched fabric') || q.endsWith('undersized waistband passed through body'));
   // waist / belly versions exist for the centre body only: elsewhere a changed waist or belly would be a guess
@@ -159,8 +164,6 @@ export function jeansState(meta: GridMeta, pants: PantsData | null, size: string
   const hide = cantPullOn || tooSmall || noSim;
   let now: JeansNow | null = null;
   if (simulated) {
-    const worn = pants.belt?.[size] ?? J, sit = Object.entries(jw).map(([k, v]) => ({ v, ...sitsBelow(tape.atBand ? worn.bodies[k] : undefined, meta.body[k]?.waist) }));
-    const below = sit.reduce((a, x) => a + x.v * x.below, 0), wider = sit.reduce((a, x) => a + x.v * x.wider, 0);
     const bw = (tW ?? tapeAt(meta, 'waist', jw, vw)) + wider, bh = tH ?? tapeAt(meta, 'hip', jw, vw);
     const e = 2 * J.chart.waist - bw, eh = 2 * J.chart.hip - bh;
     // The shopper's own waist (tape) can differ a lot from the 3D body's at this height + chest (a 172 cm / chest 94
@@ -271,11 +274,27 @@ export function typicalWaist(meta: Pick<GridMeta, 'body'>, height: number, bust:
   return lo.waist! + t * (hi.waist! - lo.waist!);
 }
 
-/** The largest size has no larger one to try: say so instead. */
 /** No size is big enough: "try a larger size" would send her to one that is too small as well. */
 export const noLarger = (text: string) => text.replace(/[:.] ?(try a larger size|a larger size is safer)\.?/i, '.');
+/** The largest size has no larger one to try: say so instead. */
 export const atLargest = (text: string) => text.replace(/[:.] ?(try a larger size|a larger size is safer)\.?/i, '. This is the largest size.');
 
 /** How far above the floor the hem ends on her when the model is another height (cm): the inside leg grows about 0.46 cm
  *  per cm of height (women's bodies 145-180 cm). A hem resting on the shoes stays "on the shoes" for anyone shorter. */
 export const hemForHeight = (hem: number, modelCm: number, herCm: number) => (hem <= 0.5 && herCm < modelCm ? hem : Math.max(0, hem + 0.46 * (herCm - modelCm)));
+
+/** The brand's own size for this waist (its body size chart, cm ranges; a single number is [w, w]); -1 = no chart, or she is
+ *  outside it. In two ranges: the one whose middle is nearest. Checked 26 Dec 2026: our elastic pants suggestion equals the
+ *  brand's on 54 of 63 women's bodies; for baggy jeans the brand goes 1-3 sizes looser, so the page names both. */
+export function brandPantsSize(chart: Record<string, { waist?: number[] }> | null | undefined, sizes: string[], waist: number | null): number {
+  if (!chart || !waist) return -1;
+  const rs = sizes.map((z, i) => ({ i, r: chart[z]?.waist })).filter((x): x is { i: number; r: number[] } => x.r?.length === 2);
+  if (!rs.length) return -1;
+  const off = (r: number[]) => Math.max(r[0] - waist, waist - r[1], 0), mid = (r: number[]) => Math.abs((r[0] + r[1]) / 2 - waist);
+  const best = rs.reduce((a, b) => (off(b.r) < off(a.r) || (off(b.r) === off(a.r) && mid(b.r) < mid(a.r)) ? b : a));
+  return off(best.r) <= 2 ? best.i : -1;   // 2 cm: a tape measure's error, and the gap between single-number sizes (2.5-5.5 cm)
+}
+
+/** The drawn body really has her tape numbers (within 3 cm of each one she gave). */
+export const nearTape = (b: { waist?: number; hip?: number }, waist: number | null, hip: number | null) =>
+  (waist === null || Math.abs((b.waist ?? 0) - waist) <= 3) && (hip === null || Math.abs((b.hip ?? 0) - hip) <= 3);

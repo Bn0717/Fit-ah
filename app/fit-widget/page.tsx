@@ -13,7 +13,7 @@
 //    body set: men's grid by default, or the women's grid: body "body_women" + its meta), so a brand's product needs
 //    no code change (16 Nov 2026, women's bodies).
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { atLargest, noLarger, hemForHeight, typicalWaist, jeansState, suggestPants, type PantsData } from '../fit-lab/jeansFit';
+import { atLargest, noLarger, hemForHeight, typicalWaist, jeansState, suggestPants, type PantsData, brandPantsSize, nearTape } from '../fit-lab/jeansFit';
 import { backHigher, bustFromBra, frontBackWords, chartTooSmall, lengthWords, pushOutside, pushOutsideLegs, ridesUp, suggestTop, type GridMeta } from '../fit-lab/engine';
 import { crashedBefore, lastCrash, note, reloadLighter, startGuard } from './crashGuard';
 import { SKIN_VERTS, bandOf, drapeTop, paintBand, torsoMask, tuckFeet } from './bandeau';
@@ -22,7 +22,7 @@ import { browColour, HAIR_COLOURS, hairAttributes, hairMaterial, hairShade, near
 
 const ROOT = '/models/fitlab/widget';
 type Info = { name: string; brand: string; sizes: string[]; body?: string; meta?: string; women?: boolean; kind?: 'top' | 'pants'; intended_fit?: string | null;
-  body_size?: Record<string, { chest?: [number, number] }> | null; material?: string | null; sheer?: string | null };
+  body_size?: Record<string, { chest?: [number, number]; waist?: [number, number] }> | null; material?: string | null; sheer?: string | null };
 // a top's simulated numbers on each grid body (blender/build_shirt_meta.py, via scripts/fitlab/widget_product.mjs --top)
 // pose 'apose': this size was simulated with the arms out (a snug sleeve cannot follow the arm down), so it is drawn
 // on the arms-out body, <body dir>_apose (blender/armsdown_apose_pairs.py)
@@ -906,7 +906,8 @@ export default function FitWidget() {
     const c = women && cmpPick && cmpPick.key === pick.key ? info.sizes.indexOf(cmpPick.z) : -1;   // the size she chose to compare
     // women: the next size up has no picture but the one below has: show that one, not an empty box
     const below = women && !!all[i + 1]?.st?.hide && !!all[i - 1]?.st && !all[i - 1].st!.hide;
-    const j = c >= 0 && c !== i ? c : below ? i - 1 : i + 1 < all.length && (all[i + 1].st?.now || !judged.length || i !== judged[judged.length - 1].k) ? i + 1 : i - 1;
+    const br = women ? brandPantsSize(info.body_size, info.sizes, waistFor ?? pick.body.waist ?? null) : -1;   // the brand's own size for her: the one worth comparing
+    const j = c >= 0 && c !== i ? c : br >= 0 && br !== i && all[br].st && !all[br].st!.hide ? br : below ? i - 1 : i + 1 < all.length && (all[i + 1].st?.now || !judged.length || i !== judged[judged.length - 1].k) ? i + 1 : i - 1;
     // no "suggested" on a size that does not fit her (every size too small: the largest is shown, said in a note)
     const ok = !!all[i].st?.now && all[i].st!.now!.tone !== 'red' && !all[i].st!.looseElastic;
     return [{ ...all[i], yours: ok }, ...(j >= 0 ? [{ ...all[j], yours: false }] : [])].sort((a, b) => info.sizes.indexOf(a.z) - info.sizes.indexOf(b.z));
@@ -1038,6 +1039,12 @@ export default function FitWidget() {
     : tapeW !== null && tapeW > maxW + 3 ? `Your waist is fuller than the models these were simulated on (up to ${maxW.toFixed(0)} cm): the closest is shown, and sizes are read from your waist.`
     : tapeW === null && cUse > maxC + 3 ? `Your ${bustWord.toLowerCase()} is fuller than the models these were simulated on (up to ${maxC.toFixed(0)} cm). Add your waist for a size read from you.`
     : null;
+  // women's pants: the brand's own size for her waist beside ours (ours = the smallest comfortable one)
+  const herW = waistFor ?? pick?.body.waist ?? null, brandIx = women && !isTop ? brandPantsSize(info.body_size, info.sizes, herW) : -1;
+  const oursIx = info.sizes.indexOf(rows.find(r => r.yours)?.z ?? ''), brandNm = info.brand ?? 'The brand';
+  const brandNote = brandIx < 0 || oursIx < 0 || herW === null ? null
+    : brandIx === oursIx ? `${brandNm}'s own size chart gives the same size for a ${herW.toFixed(0)} cm waist.`
+    : `${brandNm}'s own size chart gives ${info.sizes[brandIx]} for a ${herW.toFixed(0)} cm waist: ${brandIx > oursIx ? 'a looser fit' : 'a closer fit'} than our suggestion.`;
   // every size shown is short of room at the waist (the largest are shown): one note says it all
   const noneFits = !isTop && rows.some(r => r.st?.now) && !rows.some(r => r.yours) && rows.every(r => !r.st?.now || r.st.now.waistEase < 0);
   // the closest model is 3+ cm taller or shorter than her (heights in between, e.g. 175): said plainly (women, 25 Dec 2026
@@ -1071,7 +1078,8 @@ export default function FitWidget() {
             {b.bust !== chest && <button type="button" onClick={() => setChest(b.bust)} className="rounded-lg border px-2 py-1">Use {b.bust} cm</button>}</>
           : <span style={{ color: '#b91c1c' }}>Write it as band + cup, e.g. 75B or 34C</span>)}
       </div>)(bustFromBra(bra))}
-      {pick && drawn && <p className="text-xs" style={{ opacity: 0.7 }}>Model: {pick.body.height.toFixed(0)} cm, {bustWord.toLowerCase()} {pick.body.chest.toFixed(0)}, hips {(pick.body.hip ?? 0).toFixed(0)}, waist {(pick.body.waist ?? 0).toFixed(0)} cm{pick.byTape ? ' (matched to your tape numbers)' : ''}. {wIn ? ' Picked by your height and bust.' : ' Your numbers stay on this page.'}</p>}
+      {pick && drawn && <p className="text-xs" style={{ opacity: 0.7 }}>Model: {pick.body.height.toFixed(0)} cm, {bustWord.toLowerCase()} {pick.body.chest.toFixed(0)}, hips {(pick.body.hip ?? 0).toFixed(0)}, waist {(pick.body.waist ?? 0).toFixed(0)} cm{pick.byTape ? (women && !nearTape(pick.body, waistFor, +hipUse > 0 ? +hipUse : null) ? ' (the closest model we have; the numbers below use your own tape)' : ' (matched to your tape numbers)') : ''}. {wIn ? ' Picked by your height and bust.' : ' Your numbers stay on this page.'}</p>}
+      {brandNote && !noneFits && <p className="rounded-xl px-3 py-2 text-xs" style={{ background: '#fdf6e7', color: '#78350f' }}>{brandNote}</p>}
       {noneFits && <p className="rounded-xl px-3 py-2 text-xs" style={{ background: '#fdf6e7', color: '#78350f' }}>None of these sizes is big enough at the waist{waistFor !== null ? ' for you' : ''}. {drawn ? 'Shown: the largest,' : 'The largest are'} {rows.map(r => r.z).join(' and ')}.</p>}
       {pantsNote && (!noneFits || guessW !== null) && <p className="rounded-xl px-3 py-2 text-xs" style={{ background: '#fdf6e7', color: '#78350f' }}>{pantsNote}</p>}
       {heightNote && <p className="rounded-xl px-3 py-2 text-xs" style={{ background: '#fdf6e7', color: '#78350f' }}>{heightNote}</p>}
@@ -1156,8 +1164,9 @@ export default function FitWidget() {
                   // an elastic band within its stretch is not "too small": it stretches round her
                   : n.elasticExtension != null && n.tone !== 'red' ? `the elastic stretches ${(-n.waistEase).toFixed(1)} cm to fit`
                   : `${(-n.waistEase).toFixed(1)} cm too small`}</div>
-                {n.below >= 1 && <div>Sits about {n.below.toFixed(0)} cm below your natural waist (that is as high as this size reaches on you)</div>}
-                <div>Hem: {(h => h <= 0.5 ? 'rests on the shoes' : `${h.toFixed(0)} cm above the floor`)(offH ? hemForHeight(n.hem, pick!.body.height, hUse) : n.hem)}</div>
+                {n.below >= 1 && n.drop <= 1 && <div>Sits about {n.below.toFixed(0)} cm below your natural waist</div>}
+                {/* the hips the advice is about: her tape, or the drawn body's */}{women && !!n.chart.hip && <div>Hips: {n.hipEase >= 0 ? `${n.hipEase.toFixed(0)} cm of room` : `${(-n.hipEase).toFixed(0)} cm too small`}</div>}
+                <div>Hem: {(h => h <= 0.5 ? 'rests on the shoes' : `${h.toFixed(0)} cm above the floor${women && h >= 15 ? ' (short on you)' : ''}`)(offH ? hemForHeight(n.hem, pick!.body.height, hUse) : n.hem)}</div>
                 {yours && n.tone === 'amber' && n.waistEase >= 0 && (o => o && <div style={{ opacity: 0.8 }}>The smallest size that closes on you. {o.z} gives {(o.st!.now!.waistEase - n.waistEase).toFixed(1)} cm more room.</div>)(rows.find(r => !r.yours && r.st?.now?.tone === 'green' && r.st.now.waistEase > n.waistEase))}
                 {n.drop > 1 && <div>Slips {n.drop.toFixed(0)} cm without a belt</div>}
               </div>}

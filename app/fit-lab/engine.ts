@@ -77,7 +77,7 @@ export interface GridMeta {
   heights: number[];                      // e.g. [165, 175, 185]
   chests: number[];                       // e.g. [92, 101, 110]
   centre: string;                         // e.g. "h175_c101"
-  body: Record<string, { height: number; chest: number; waist: number; hip: number; shoulder?: number; belly?: number }>;
+  body: Record<string, { height: number; chest: number; waist: number; hip: number; shoulder?: number; belly?: number; waist_band?: number }>;
   chart: Record<Size, { chest: number; shoulder: number; length: number; sleeve: number }>;
   shirt: Record<Size, Record<string, { chest_cm: number; length_cm: number; shoulder_cm: number; hem_cm: number; stretch_p95: number; pose?: 'apose' }>>;
   arms?: 'down'; apose_grid?: string;     // the Gon tee re-simulated arms-down (stage 3); its all-arms-out export
