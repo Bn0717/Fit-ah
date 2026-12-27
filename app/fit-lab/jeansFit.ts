@@ -19,7 +19,8 @@ export const RIGID_STRETCH_LIMIT = 7.5;
 const STRETCH_SHARE = 0.15;
 // the shopper's own tape measurements (cm, all the way round / crotch to floor), when they gave them: the fit advice
 // uses these instead of the 3D body's (estimated from height + chest, ~3-4 cm off at the waist for many people)
-export type TapeMeasures = { waist?: number | null; hip?: number | null; inseam?: number | null };
+export type TapeMeasures = { waist?: number | null; hip?: number | null; inseam?: number | null;
+  /** women: read the waist room where the band really sits (sitsBelow); the approved men's advice stays as it is */ atBand?: boolean };
 // a tape measure is ~1-2 cm off (self-measured waist / hips read ~1 cm small): a fit this close to the limit is
 // called borderline rather than certain
 export const TAPE_ERROR = 2;
@@ -28,6 +29,7 @@ export interface JeansNow {
   basis: 'tape' | 'body';   // the waist / hips the advice is about: the shopper's tape, or the 3D body's
   borderline: boolean;      // within a tape measure's error of the next fit band
   waistMatched?: boolean;   // slip + hem numbers come from simulations on bodies with the shopper's own (tape) waist
+  below: number;            // cm the waistband sits under her natural waist (sitsBelow); the waist room is read there
   bodyWaist: number; bodyHip: number; elasticExtension: number | null; elasticLimit: number | null; relaxedWaist: number; lengthFit: 'pooling' | 'short' | 'neutral'; label: string; tone: 'red' | 'amber' | 'green' | 'blue';
 }
 export interface JeansState {
@@ -53,6 +55,15 @@ export function jeansVal(meta: GridMeta, J: JeansSim, w: Record<string, number>,
 export function tapeAt(meta: GridMeta, m: keyof Tape, w: Record<string, number>, vw: Record<Variant, number>) {
   return blend(w, k => meta.body[k][m] ?? 0)
     + VARIANTS.reduce((a, v) => a + (vw[v] ? vw[v] * blend(w, k => meta.shape?.[k]?.[v]?.[m] ?? 0) : 0), 0);
+}
+
+/** Pants whose crotch-to-waist length is too short for her sit below her natural waist (simulated so since 25 Dec 2026):
+ *  how far below (cm), and how much wider she is there than at her waist. 0 / 0 when the band is at the waist (the sims'
+ *  usual 0.5 cm under it is not "below"). Read from the pants as put on, not after sliding down without a belt. */
+export function sitsBelow(b: JeansBody | undefined, waist: number | undefined): { below: number; wider: number } {
+  const d = b ? b.natural_waist_height_cm - b.waistband_height_cm : 0;
+  if (!b || !(d >= 1.4) || !((b.body_girth_at_waistband_cm ?? 0) > 0) || !waist) return { below: 0, wider: 0 };
+  return { below: d - 0.5, wider: Math.max(0, b.body_girth_at_waistband_cm! - waist) };
 }
 
 // Keep pants on their natural waist/belly body. The requested waist is retained by the caller,
@@ -148,7 +159,9 @@ export function jeansState(meta: GridMeta, pants: PantsData | null, size: string
   const hide = cantPullOn || tooSmall || noSim;
   let now: JeansNow | null = null;
   if (simulated) {
-    const bw = tW ?? tapeAt(meta, 'waist', jw, vw), bh = tH ?? tapeAt(meta, 'hip', jw, vw);
+    const worn = pants.belt?.[size] ?? J, sit = Object.entries(jw).map(([k, v]) => ({ v, ...sitsBelow(tape.atBand ? worn.bodies[k] : undefined, meta.body[k]?.waist) }));
+    const below = sit.reduce((a, x) => a + x.v * x.below, 0), wider = sit.reduce((a, x) => a + x.v * x.wider, 0);
+    const bw = (tW ?? tapeAt(meta, 'waist', jw, vw)) + wider, bh = tH ?? tapeAt(meta, 'hip', jw, vw);
     const e = 2 * J.chart.waist - bw, eh = 2 * J.chart.hip - bh;
     // The shopper's own waist (tape) can differ a lot from the 3D body's at this height + chest (a 172 cm / chest 94
     // man: body 74 cm, his tape 82). How far the pants slip and where the hem ends then come from the simulations on
@@ -203,7 +216,7 @@ export function jeansState(meta: GridMeta, pants: PantsData | null, size: string
     const lengthFit: JeansNow['lengthFit'] = tapeExtra !== null ? (tapeExtra > 4 ? 'pooling' : !elastic && tapeExtra < -6 ? 'short' : 'neutral')
       : extra > 4 && jv(b => b.hem_lowest_cm) <= 0.5 ? 'pooling' : !elastic && extra <= 4 && jv(b => b.hem_lowest_cm) > 6 ? 'short' : 'neutral';
     const borderline = !elastic && (Math.abs(e) < TAPE_ERROR || (tH !== null && !!J.chart.hip && Math.abs(eh) < TAPE_ERROR));
-    now = { chart: J.chart, waistEase: elastic ? rel - bw : e, elasticExtension: elastic ? st : null, elasticLimit: elastic ? stretch - 1 : null, relaxedWaist: elastic ? rel : 2 * J.chart.waist, lengthFit, hipEase: eh, hem: tapeExtra !== null ? -tapeExtra : jv(b => b.hem_lowest_cm), drop, extra: tapeExtra ?? extra, bodyWaist: bw, bodyHip: bh, label, tone,
+    now = { chart: J.chart, waistEase: elastic ? rel - bw : e, elasticExtension: elastic ? st : null, elasticLimit: elastic ? stretch - 1 : null, relaxedWaist: elastic ? rel : 2 * J.chart.waist, lengthFit, hipEase: eh, hem: tapeExtra !== null ? -tapeExtra : jv(b => b.hem_lowest_cm), drop, extra: tapeExtra ?? extra, below, bodyWaist: bw, bodyHip: bh, label, tone,
       basis: tW !== null || tH !== null ? 'tape' : 'body', borderline, waistMatched: !!tw };
   }
   // short, plain words for shoppers

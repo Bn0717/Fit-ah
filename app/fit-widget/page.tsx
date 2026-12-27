@@ -896,7 +896,7 @@ export default function FitWidget() {
 
   const rows = useMemo(() => {
     if (!meta || !pants || !pick || !info) return [];
-    const st = (z: string) => jeansState(meta, pants, z, belt, pick.body.height, pick.body.chest, null, null, 0, { waist: waistFor, hip: +hipUse > 0 ? +hipUse : null });
+    const st = (z: string) => jeansState(meta, pants, z, belt, pick.body.height, pick.body.chest, null, null, 0, { waist: waistFor, hip: +hipUse > 0 ? +hipUse : null, atBand: women });
     const all = info.sizes.map(z => ({ z, st: st(z) }));
     // "your size" (jeansFit.ts suggestPants), shown with the next size up (or down at the top)
     const i = suggestPants(all.map(r => r.st), women);
@@ -1156,6 +1156,7 @@ export default function FitWidget() {
                   // an elastic band within its stretch is not "too small": it stretches round her
                   : n.elasticExtension != null && n.tone !== 'red' ? `the elastic stretches ${(-n.waistEase).toFixed(1)} cm to fit`
                   : `${(-n.waistEase).toFixed(1)} cm too small`}</div>
+                {n.below >= 1 && <div>Sits about {n.below.toFixed(0)} cm below your natural waist (that is as high as this size reaches on you)</div>}
                 <div>Hem: {(h => h <= 0.5 ? 'rests on the shoes' : `${h.toFixed(0)} cm above the floor`)(offH ? hemForHeight(n.hem, pick!.body.height, hUse) : n.hem)}</div>
                 {yours && n.tone === 'amber' && n.waistEase >= 0 && (o => o && <div style={{ opacity: 0.8 }}>The smallest size that closes on you. {o.z} gives {(o.st!.now!.waistEase - n.waistEase).toFixed(1)} cm more room.</div>)(rows.find(r => !r.yours && r.st?.now?.tone === 'green' && r.st.now.waistEase > n.waistEase))}
                 {n.drop > 1 && <div>Slips {n.drop.toFixed(0)} cm without a belt</div>}
