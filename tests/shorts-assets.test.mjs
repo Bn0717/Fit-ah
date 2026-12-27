@@ -44,8 +44,9 @@ for(const size of ['S','M','L','XL','2XL']) {
   });
   test(`shorts ${size} walking fit uses the baked collision envelope`,()=>{
     const info=JSON.parse(readFileSync(new URL(`../public/models/fitlab/brands/tnt_co/ns_matrix_white/walk/walk_jeans_${size}.json`,import.meta.url)));
-    assert.ok(Math.abs(info.fit_collision_cm-.55)<1e-9,'3mm cloth plus 2.5mm body clearance');
-    assert.equal(info.frames,131);
+    assert.ok(Math.abs(info.fit_collision_cm-.35)<1e-9,'2mm cloth plus 1.5mm body clearance (the 27 Dec walk)');
+    const body=JSON.parse(readFileSync(new URL('../public/models/fitlab/bodies/walk/walk_body.json',import.meta.url)));
+    assert.equal(info.frames,body.frames);
   });
 }
 
