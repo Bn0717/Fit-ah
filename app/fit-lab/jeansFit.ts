@@ -169,7 +169,7 @@ export function jeansState(meta: GridMeta, pants: PantsData | null, size: string
   // waist / belly versions exist for the centre body only: elsewhere a changed waist or belly would be a guess
   const moved = (['w70', 'w86', 'bm', 'bp'] as Variant[]).some(v => vw[v] > 0.05);
   const noSim = looseElastic || !simulated || (!lock && moved && (w[meta.centre] ?? 0) < 0.5);
-  const hide = cantPullOn || tooSmall || noSim;
+  let fallsDown = false; // women: pants round the ankles would show her undressed, so words instead of a picture
   let now: JeansNow | null = null;
   if (simulated) {
     const bw = (tW ?? tapeAt(meta, 'waist', jw, vw)) + wider, bh = tH ?? tapeAt(meta, 'hip', jw, vw);
@@ -194,6 +194,7 @@ export function jeansState(meta: GridMeta, pants: PantsData | null, size: string
     }
     const jv = (f: (b: JeansBody) => number) => jeansVal(meta, J, tw ?? jw, vw, f);
     const drop = variant === 'drop' ? jv(b => b.drop_cm ?? 0) : 0;
+    fallsDown = !!tape.atBand && drop > 15;
     const extra = J.chart.length - (jv(b => b.waistband_height_cm) - jv(b => b.floor_cm ?? -1.7));
     let label: string, tone: JeansNow['tone'];
     const rel = elastic ? 2 * ew! : 0, st = elastic ? (bw - rel) / rel : 0;
@@ -234,6 +235,7 @@ export function jeansState(meta: GridMeta, pants: PantsData | null, size: string
       basis: tW !== null || tH !== null ? 'tape' : 'body', borderline, waistMatched: !!tw };
   }
   const chartRoom = tape.atBand && !elastic && J.chart.hip ? { waist: 2 * J.chart.waist - (tW ?? bodyW), hip: 2 * J.chart.hip - (tH ?? tapeAt(meta, 'hip', w, vw)) } : null;
+  const hide = cantPullOn || tooSmall || noSim || fallsDown;
   // short, plain words for shoppers
   const reason = undersized ? `Too small to close at the waist. Try a larger size.`
     : tightThigh ? (J.chart.thigh_est ? `May be too tight at the thighs. The brand does not give this width, so we measured it on their photo. A larger size is safer.`
@@ -252,6 +254,7 @@ export function jeansState(meta: GridMeta, pants: PantsData | null, size: string
       : chartRoom.waist < 0 || chartRoom.hip < 0 ? `By the size chart it is too small at your ${chartRoom.waist < 0 ? 'waist' : 'hips'}. Try a larger size.`
       : `No picture for this size on your body yet. By the size chart it has about ${chartRoom.waist.toFixed(0)} cm of room at your waist and ${chartRoom.hip.toFixed(0)} cm at your hips.`)
     : noSim ? (simulated ? 'Not available for your exact shape yet: we have tried these on bodies with your height, but not yet with your waist / belly. Tap below to see them with a natural waist and belly.' : 'Not available for your body size yet.')
+    : fallsDown ? 'Far too big: without a belt they fall right down, so there is no picture. Try a smaller size, or see them with a belt.'
     : null;
   return { variant, tooSmall, tightThigh, looseElastic: looseElastic && !(herFills && simulated), cantPullOn, noSim, hide, lock, now, reason, elastic, qualityIssues, herFills: herFills && simulated && !cantPullOn && !tooSmall };
 }

@@ -47,3 +47,14 @@ test('never simulated on her body: the size chart says why, for women only', () 
   assert.match(none({ hip: 49 }).reason, /too small at your hips/);
   assert.match(none({}, false).reason, /^Not available for your body size yet/);
 });
+
+test('women: pants that fall down are told in words, never drawn (she would be undressed)', () => {
+  const at = (drop_cm, atBand, belt = false) => {
+    const J = size({ waist: 54 }); for (const b of Object.values(J.bodies)) b.drop_cm = drop_cm;   // a band wide enough to pass her hips
+    return jeansState(meta(), { name: 't', sizes: { a: J }, belt: { a: J }, drop: { a: J } }, 'a', belt, 170, 100, null, null, 0, { atBand });
+  };
+  assert.equal(at(60, true).hide, true); assert.match(at(60, true).reason, /fall right down/);
+  assert.equal(at(8, true).hide, false);
+  assert.equal(at(60, true, true).hide, false);    // with a belt they stay up
+  assert.equal(at(60, false).hide, false);         // men's page unchanged
+});
