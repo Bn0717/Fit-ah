@@ -6,7 +6,7 @@
 'use client';
 import { useEffect, useMemo, useState } from 'react';
 import type { GridMeta } from './engine';
-import { atLargest, hemForHeight, jeansState, suggestPants, type PantsData } from './jeansFit';
+import { atLargest, hemForHeight, hemText, jeansState, spareForHeight, suggestPants, type PantsData } from './jeansFit';
 import { bodyCloseness, pickPantsBody, type PantsWant } from './pantsBody';
 import { lookFor, type LabLook } from './look3d';
 import { hexToLinear, toneHex, TEXTURE_AVG, type SkinToneId } from './skinTone';
@@ -67,7 +67,7 @@ export function useWomenPants(list: ReturnType<typeof useWomenBottoms>, id: stri
     const body = meta.body[key];
     const states = info.sizes.map(z => jeansState(meta, pants, z, belt || !got.hasDrop, body.height, body.chest, null, null, 0, { waist, hip, atBand: true, body: body.by_tape ? key : undefined }));
     const i = suggestPants(states, true), n = i >= 0 ? states[i]?.now : null;
-    return { key, body, states, close: bodyCloseness(body, w), suggested: n && n.tone !== 'red' ? info.sizes[i] : null };
+    return { key, body, states, close: bodyCloseness(body, w), shapeFar: bodyCloseness(body, { ...w, height: body.height }) === 'far', suggested: n && n.tone !== 'red' ? info.sizes[i] : null };
   }, [got, belt, height, bust, waist, hip]);
   return { item: row?.item ?? null, info: row?.info ?? null, product: row?.row.product ?? null, meta: got?.meta ?? null, hasDrop: got?.hasDrop ?? true, judged, failed: failed === id && !got };
 }
@@ -97,12 +97,12 @@ export function WomenPantsView({ p, size, belt, looks, look, noLooks, tone, heig
   if (!j || !p.info || !p.meta || !(dress || bare) || !p.info.sizes.includes(size)) return <Note text="Putting them on…" />;
   if (!st || st.hide) return <Note text={last(p, size)(st?.reason ?? 'Not simulated for a body like yours yet, so it is not shown.')} />;
   // she is taller or shorter than the body shown: said on the picture, not only in the words beside it
-  const hem = Math.abs(j.body.height - height) > 3 && st.now ? hemForHeight(st.now.hem, j.body.height, height) : null;
+  const hem = Math.abs(j.body.height - height) > 3 && st.now ? hemForHeight(st.now.hem, j.body.height, height, j.body.by_tape ? st.now.extra : null) : null;
   const picture = <View key={bare ? 'card' : 'room'} garment={`${ROOT}/${p.product}/${belt || !p.hasDrop ? 'belt' : 'drop'}/${size}`} top={false} dress={dress} look={lookProp} bodyKey={j.key} centre={p.meta.centre} bodyDir={p.info.body} heightM={j.body.height / 100} />;
   return <>{bare ? <div className="absolute inset-0 flex items-center justify-center" style={{ background: '#F8F3EA' }}><div className="aspect-[3/4] h-full max-w-full">{picture}</div></div> : picture}
     {hem !== null && <p className="absolute left-3 top-3 max-w-[calc(50%-4.5rem)] rounded-lg px-2 py-1.5 text-[10px] leading-snug shadow-sm sm:px-3 sm:py-2 sm:text-xs" style={{ background: '#fff', color: '#0B1957' }}>Shown on a {j.body.height} cm body. On you ({height} cm): {hemWords(hem)}.</p>}</>;
 }
-const hemWords = (hem: number) => (hem <= 0.5 ? 'hem rests on the shoes' : `hem ${hem.toFixed(0)} cm above the floor`);
+const hemWords = (hem: number, spare: number | null = null) => `hem ${hemText(hem, spare)}`;
 // no "try a larger size" on the largest one
 const last = (p: WomenPants, z: string | null) => (z === p.info?.sizes.at(-1) ? atLargest : (t: string) => t);
 const Note = ({ text }: { text: string }) => <div role="status" className="absolute inset-0 flex items-center justify-center p-8 text-center text-sm" style={{ background: '#F8F3EA', color: '#57534e' }}><p className="max-w-xs">{text}</p></div>;
@@ -115,7 +115,7 @@ export function WomenPantsPanel({ p, size, onSize, belt, onBelt, want, given, on
   const NAVY = '#0B1957', CREAM = '#faf6ee', j = p.judged, sizes = p.info?.sizes ?? [];
   const n = j && size ? j.states[sizes.indexOf(size)]?.now : null, st = j && size ? j.states[sizes.indexOf(size)] : null;
   // the hem on her: the body shown may be shorter or taller than she is
-  const tall = !!j && Math.abs(j.body.height - want.height) > 3, hem = n && j ? (tall ? hemForHeight(n.hem, j.body.height, want.height) : n.hem) : 0;
+  const tall = !!j && Math.abs(j.body.height - want.height) > 3, hem = n && j ? (tall ? hemForHeight(n.hem, j.body.height, want.height, j.body.by_tape ? n.extra : null) : n.hem) : 0;
   const bigger = j ? sizes.filter((_, i) => j.states[i]?.roomByChart).map(z => z.replace('inch', '"')).slice(0, 2) : [];   // never simulated on her, but the chart has room
   const on = !!p.item && !!size, est = given.waist === null || given.hip === null;
   return (
@@ -141,12 +141,12 @@ export function WomenPantsPanel({ p, size, onSize, belt, onBelt, want, given, on
           <div className="text-xs" style={{ opacity: 0.75 }}>
             Waist {n.waistEase >= 0 ? `${+n.waistEase.toFixed(1)} cm of room` : `${(-n.waistEase).toFixed(1)} cm too small`}
             {!!n.chart.hip && <> · hips {n.hipEase >= 0 ? `${n.hipEase.toFixed(0)} cm of room` : `${(-n.hipEase).toFixed(0)} cm too small`}</>}
-            {!st?.hide && <> · {hemWords(hem)}{tall && ' (worked out for your height)'}</>}
+            {!st?.hide && <> · {hemWords(hem, j?.body.by_tape ? spareForHeight(n.extra, j.body.height, want.height) : null)}{tall && ' (worked out for your height)'}</>}
           </div>
         </div>}
         {j && !st?.hide && <p className="rounded-lg px-3 py-2 text-xs" style={{ background: j.close === 'far' ? '#fffbeb' : CREAM, color: j.close === 'far' ? '#92400e' : undefined }}>
           {j.close === 'match' ? est ? 'The body you see matches our guess of your measurements' : 'The body you see matches your numbers' : j.close === 'near' ? 'The body you see is close to yours' : Math.abs(j.body.height - want.height) > 5
-            ? `You are ${want.height} cm tall. These pants are only simulated on a ${j.body.height} cm body so far, so on you they end ${want.height > j.body.height ? 'higher' : 'lower'} than in the picture`
+            ? `You are ${want.height} cm tall. These pants are only simulated on a ${j.body.height} cm body so far, so the picture is not your length: on you the hem ${hem > 0.5 ? 'ends ' : ''}${hemText(hem)}${j.shapeFar ? '. Its waist or hips are also over 6 cm from yours: trust the size advice more than the picture' : ''}`
             : 'We have no body closer to yours yet. Trust the size advice more than the picture'}. Shown: {j.body.height} cm tall, waist {j.body.waist?.toFixed(0)}, hips {j.body.hip?.toFixed(0)} cm.
         </p>}
         <p className="text-[11px]" style={{ opacity: 0.6 }}>Pants are shown with a basic top for now{belt && ', and the belt itself is not drawn'}. A tee and pants worn together are not simulated yet.</p>

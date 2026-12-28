@@ -25,6 +25,7 @@ import { loadImage, loadRef, makeTexture, type Ref, type Result } from './colour
 import { makePantsTexture, loadPantsRef, type PantsResult, type PantsOutline } from './pantsSwap';
 import { applyStaticLayers, refreshStaticNormals, elasticBandColor, blendFitAttribute, selectWalk, loadPacked, fetchBin, cpuMorphed, pushOutside, pushOutsideLegs, shirtShapeOk, fitColor, fitTier, FIT_LEGEND, applyColourway, applyPantsSkin, SIZES, VARIANTS, gridWeights, blend, clamp, makeTrack, solveBody,
   type Size, type ViewMode, type GridMeta, withShirt, type ShirtProduct, type Tape, type ShirtNums, type Variant, type ProductWalk, type WalkTrack, type JeansSim, type JeansBody, jeansVarWeights, shirtPose, shirtGrid } from './engine';
+import { guessTape } from './pantsBody';
 import { again, useWomenBottoms, useWomenPants, WomenPantsPanel, WomenPantsView } from './WomenPants';
 import { WardrobeGrid, AddItemModal, ItemModal, PantsModal, type PantsChart, type PantsSizeFit, loadStored, storeItem, unstoreItem, type LabItem, type SizeFit } from './Wardrobe';
 import { XIN_GRID_DIR, xinWalkAssets } from './xinAssets';
@@ -828,7 +829,9 @@ function FitLab({ women, startOpen, onBody }: { women: boolean; startOpen: boole
   const womenList = useWomenBottoms(women);
   const [herTape, setHerTape] = useStored<{ waist?: number | null; hip?: number | null }>('fitlab_women_tape', {});
   const herGiven = { waist: herTape.waist ?? tapeM.waist ?? null, hip: herTape.hip ?? tapeM.hip ?? null };
-  const herWant = { height, bust: chest, waist: herGiven.waist ?? (bodyNow ? Math.round(bodyNow.waist) : null), hip: herGiven.hip ?? (bodyNow ? Math.round(bodyNow.hip) : null) };
+  // she gave one of the two: the other is read from it, not from her bust
+  const herGuess = meta && (herGiven.waist !== null || herGiven.hip !== null) ? guessTape(meta, { height, bust: chest, ...herGiven }) : bodyNow;
+  const herWant = { height, bust: chest, waist: herGiven.waist ?? (herGuess ? Math.round(herGuess.waist) : null), hip: herGiven.hip ?? (herGuess ? Math.round(herGuess.hip) : null) };
   const herPants = useWomenPants(womenList, women && jeansSize ? pantsId : null, belt, herWant), herPantsOn = women && !!jeansSize && !!herPants.item;
   const [autoSize, setAutoSize] = useState(true);
   useEffect(() => {

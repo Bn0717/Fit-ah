@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import ts from 'typescript';
 const src = readFileSync(new URL('../app/fit-lab/jeansFit.ts', import.meta.url), 'utf8');
 const js = ts.transpileModule(src.slice(src.indexOf('type Judged')), { compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.ES2020 } }).outputText;
-const { suggestPants, typicalWaist, atLargest, noLarger, hemForHeight } = await import(`data:text/javascript;base64,${Buffer.from(js).toString('base64')}`);
+const { suggestPants, typicalWaist, atLargest, noLarger, hemForHeight, hemText, spareForHeight } = await import(`data:text/javascript;base64,${Buffer.from(js).toString('base64')}`);
 const s = (ease, tone = 'green', o = {}) => ({ hide: false, cantPullOn: false, looseElastic: false, now: { waistEase: ease, tone }, ...o });
 const failed = e => s(e, 'red', { hide: true, cantPullOn: true }), loose = e => s(e, 'blue', { hide: true, looseElastic: true });
 
@@ -41,11 +41,22 @@ test('no "try a larger size" on the largest', () => {
   assert.equal(atLargest('Tight at the waist (borderline: under 2 cm): a larger size is safer'), 'Tight at the waist (borderline: under 2 cm). This is the largest size.');
   assert.equal(atLargest('Snug at the waist'), 'Snug at the waist');
 });
+test('pants far too long say so', () => {
+  assert.equal(hemText(0, spareForHeight(4, 160, 150)), 'rests on the shoes, about 11 cm too long for you (hem or cuff them)');
+  assert.equal(hemText(0, 4), 'rests on the shoes');
+  assert.equal(hemText(0), 'rests on the shoes');
+  assert.equal(hemText(7.6, -9), '8 cm above the floor');
+});
 test('the hem is worked out for her height', () => {
   assert.equal(Math.round(hemForHeight(14, 170, 175) * 10) / 10, 16.3);
   assert.equal(Math.round(hemForHeight(4, 160, 157) * 10) / 10, 2.6);
   assert.equal(hemForHeight(0.2, 160, 155), 0.2);
   assert.equal(hemForHeight(1, 160, 150), 0);
+  // waist x hips bodies: 0.7 cm per cm, and spare cloth on the shoes is used up first
+  assert.equal(Math.round(hemForHeight(5, 160, 170, -5) * 10) / 10, 12);
+  assert.equal(Math.round(hemForHeight(0, 160, 170, 5) * 10) / 10, 2);
+  assert.equal(hemForHeight(0, 160, 165, 8), 0);
+  assert.equal(hemForHeight(0.2, 160, 155, 8), 0.2);
 });
 
 test('women: a comfortable size wins over a snug or roomy one, men unchanged', () => {

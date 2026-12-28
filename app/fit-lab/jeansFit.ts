@@ -218,10 +218,10 @@ export function jeansState(meta: GridMeta, pants: PantsData | null, size: string
     else if (tH !== null && J.chart.hip && eh < 0) { label = eh > -TAPE_ERROR ? 'Tight at the hips (borderline: under 2 cm): a larger size is safer' : 'Tight at the hips: try a larger size'; tone = 'red'; }
     else if (drop > 30 || fallsDown) { label = 'Too big: falls down without a belt'; tone = 'red'; }
     // a waistband that is not loose but still slides has slipped under a belly, not fallen off loose hips
-    else if (drop > 4) { label = e < 6 ? `Slides ${drop.toFixed(0)} cm down under the belly (try the belt)` : `Too big at the waist: slides ${drop.toFixed(0)} cm down onto the hips (try the belt)`; tone = 'blue'; }
-    // women: over 10 cm gathered is a loose fit, not a good one (27 Dec 2026 customer review)
-    else if (tape.atBand && variant === 'belt' && e > 10) { label = `Loose: only the belt holds it up (${e.toFixed(0)} cm of waistband gathered)`; tone = 'blue'; }
-    else if (variant === 'belt' && e >= 6) { label = `Held up by the belt (${e.toFixed(0)} cm of waistband gathered)`; tone = 'green'; }
+    else if (drop > 4) { label = e < 6 && tape.atBand ? `Slides ${drop.toFixed(0)} cm down onto the hips (try the belt)` : e < 6 ? `Slides ${drop.toFixed(0)} cm down under the belly (try the belt)` : `Too big at the waist: slides ${drop.toFixed(0)} cm down onto the hips (try the belt)`; tone = 'blue'; }
+    // women: 8 cm or more gathered is a loose fit, not a good one (27 + 28 Dec 2026 customer reviews: 10 cm still read as a good fit)
+    else if (tape.atBand && variant === 'belt' && e >= 8) { label = `Loose: only the belt holds it up (${+e.toFixed(1)} cm of waistband gathered)`; tone = 'blue'; }
+    else if (variant === 'belt' && e >= 6) { label = `Held up by the belt (${tape.atBand ? +e.toFixed(1) : e.toFixed(0)} cm of waistband gathered)`; tone = 'green'; }
     else if (e < 2) { label = 'Snug at the waist'; tone = 'amber'; }
     else if (e < 6) { label = 'Comfortable at the waist'; tone = 'green'; }
     else { label = 'Loose at the waist (needs a belt)'; tone = 'blue'; }
@@ -309,8 +309,18 @@ export const noLarger = (text: string) => text.replace(/[:.] ?(try a larger size
 export const atLargest = (text: string) => text.replace(/[:.] ?(try a larger size|a larger size is safer)\.?/i, '. This is the largest size.');
 
 /** How far above the floor the hem ends on her when the model is another height (cm): the inside leg grows about 0.46 cm
- *  per cm of height (women's bodies 145-180 cm). A hem resting on the shoes stays "on the shoes" for anyone shorter. */
-export const hemForHeight = (hem: number, modelCm: number, herCm: number) => (hem <= 0.5 && herCm < modelCm ? hem : Math.max(0, hem + 0.46 * (herCm - modelCm)));
+ *  per cm of height (women's bodies 145-180 cm). A hem resting on the shoes stays "on the shoes" for anyone shorter.
+ *  spare = for the waist x hips bodies: the cloth left over between waistband and floor. Their waistband rises 0.7 cm per cm
+ *  of height, and a hem on the shoes lifts off only once the spare cloth is used up (28 Dec 2026: 174 pairs simulated at two
+ *  heights 10 cm apart end 1.1 cm from this on average, 1.9 with the 0.46 rule). */
+export const hemForHeight = (hem: number, modelCm: number, herCm: number, spare: number | null = null) => (hem <= 0.5 && herCm < modelCm ? hem
+  : spare !== null ? Math.max(0, (hem > 1 ? hem : Math.min(hem, -spare)) + 0.7 * (herCm - modelCm)) : Math.max(0, hem + 0.46 * (herCm - modelCm)));
+
+/** Where the hem ends, in words. spare (waist x hips bodies, on her own height: spareForHeight) = cloth longer than waistband to
+ *  floor: from 6 cm it is said, else "rests on the shoes" hides that they need hemming (28 Dec 2026 shopper review). */
+export const spareForHeight = (spare: number, modelCm: number, herCm: number) => spare - 0.7 * (herCm - modelCm);
+export const hemText = (hem: number, spare: number | null = null) => (hem > 0.5 ? `${hem.toFixed(0)} cm above the floor`
+  : `rests on the shoes${spare !== null && spare >= 6 ? `, about ${spare.toFixed(0)} cm too long for you (hem or cuff them)` : ''}`);
 
 /** The brand's own size for this waist (its body size chart, cm ranges; a single number is [w, w]); -1 = no chart, or she is
  *  outside it. In two ranges: the one whose middle is nearest. Checked 26 Dec 2026: our elastic pants suggestion equals the

@@ -123,11 +123,13 @@ const loadTex = (THREE: typeof import('three'), url: string) => retryable<Tex>(`
     t.userData.flat = flat; return t;
   });
 });
+// a picture shared by every size and belt folder is named '../../tex_0.jpg': one address, so it is downloaded once
+const texUrl = (dir: string, name: string) => { let d = dir, n = name; while (n.startsWith('../')) { d = d.slice(0, d.lastIndexOf('/')); n = n.slice(3); } return `${d}/${n}`; };
 // only the textures of the parts that are drawn and can come into the picture (want; default: all): e.g. the women's
 // body never downloads its men's hair (hidden by the look) or, for a top framed chin to hips, its shoes
 const loadTextures = async (THREE: typeof import('three'), L: { base: { parts: { texture: string | null }[] }; dir: string }, want: (i: number) => boolean = () => true) => {
   const names = [...new Set(L.base.parts.flatMap((p, i) => (p.texture && want(i) ? [p.texture] : [])))];
-  return new Map(await Promise.all(names.map(async n => [n, await loadTex(THREE, `${L.dir}/${n}`)] as const)));
+  return new Map(await Promise.all(names.map(async n => [n, await loadTex(THREE, texUrl(L.dir, n))] as const)));
 };
 // women's look packs (./look.ts, blender/hair_pack.py): the list once, a hair / face pack only when it is shown
 export const LOOK = `${ROOT}/look`;
@@ -509,7 +511,7 @@ export function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, fr
     const early: string[] = [];
     bases.then(([b, g]) => {
       if (dead) return;
-      const urls = [...new Set(g.base.parts.map(q => q.texture).filter(Boolean))].map(n => `${g.dir}/${n}`);
+      const urls = [...new Set(g.base.parts.map(q => q.texture).filter(Boolean))].map(n => texUrl(g.dir, n!));
       if (b.base.parts[0].texture) urls.push(`${b.dir}/${b.base.parts[0].texture}`);
       for (const u of urls) { const v = prefetchTex(u); if (v) early.push(v); }
     }).catch(() => {});
