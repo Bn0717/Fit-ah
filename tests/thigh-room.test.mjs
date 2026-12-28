@@ -39,3 +39,11 @@ test('over 10 cm gathered by the belt is loose for women, not a good fit', () =>
   assert.match(state(undefined, { waist: 44 }).now.label, /^Loose: only the belt holds it up \(14 cm/);
   assert.match(state(undefined, { waist: 44 }, false).now.label, /^Held up by the belt/);
 });
+test('never simulated on her body: the size chart says why, for women only', () => {
+  const none = (chart, atBand = true) => { const J = { ...size(chart), bodies: {} }; return jeansState(meta(), { name: 't', sizes: { a: J }, belt: { a: J }, drop: { a: J } }, 'a', true, 170, 100, null, null, 0, { atBand }); };
+  assert.equal(none({}).hide, true); assert.match(none({}).reason, /^No picture for this size .* about 4 cm of room at your waist and 8 cm at your hips/);
+  assert.match(none({ waist: 34 }).reason, /^Too small to close at the waist/);
+  assert.match(none({ waist: 36.5 }).reason, /too small at your waist/);
+  assert.match(none({ hip: 49 }).reason, /too small at your hips/);
+  assert.match(none({}, false).reason, /^Not available for your body size yet/);
+});

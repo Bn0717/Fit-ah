@@ -233,6 +233,7 @@ export function jeansState(meta: GridMeta, pants: PantsData | null, size: string
     now = { chart: J.chart, waistEase: elastic ? rel - bw : e, elasticExtension: elastic ? st : null, elasticLimit: elastic ? stretch - 1 : null, relaxedWaist: elastic ? rel : 2 * J.chart.waist, lengthFit, hipEase: eh, hem: tapeExtra !== null ? -tapeExtra : jv(b => b.hem_lowest_cm), drop, extra: tapeExtra ?? extra, below, bodyWaist: bw, bodyHip: bh, label, tone,
       basis: tW !== null || tH !== null ? 'tape' : 'body', borderline, waistMatched: !!tw };
   }
+  const chartRoom = tape.atBand && !elastic && J.chart.hip ? { waist: 2 * J.chart.waist - (tW ?? bodyW), hip: 2 * J.chart.hip - (tH ?? tapeAt(meta, 'hip', w, vw)) } : null;
   // short, plain words for shoppers
   const reason = undersized ? `Too small to close at the waist. Try a larger size.`
     : tightThigh ? (J.chart.thigh_est ? `May be too tight at the thighs. The brand does not give this width, so we measured it on their photo. A larger size is safer.`
@@ -246,6 +247,10 @@ export function jeansState(meta: GridMeta, pants: PantsData | null, size: string
     : elastic && tooSmall ? `Outside the simulated elastic range. Try a larger size.`
     : herFills && simulated ? 'No picture yet: the model shown is slimmer than you at the waist.'
     : looseElastic ? `Too loose: the elastic is ${Math.round(2 * ew! - bodyW)} cm bigger than your waist, so it would slip down. No picture of that.`
+    // women: never simulated on her body, but the size chart alone says why it would not work, or how much room it has
+    : noSim && !simulated && chartRoom ? (chartRoom.waist < -5 ? 'Too small to close at the waist. Try a larger size.'
+      : chartRoom.waist < 0 || chartRoom.hip < 0 ? `By the size chart it is too small at your ${chartRoom.waist < 0 ? 'waist' : 'hips'}. Try a larger size.`
+      : `No picture for this size on your body yet. By the size chart it has about ${chartRoom.waist.toFixed(0)} cm of room at your waist and ${chartRoom.hip.toFixed(0)} cm at your hips.`)
     : noSim ? (simulated ? 'Not available for your exact shape yet: we have tried these on bodies with your height, but not yet with your waist / belly. Tap below to see them with a natural waist and belly.' : 'Not available for your body size yet.')
     : null;
   return { variant, tooSmall, tightThigh, looseElastic: looseElastic && !(herFills && simulated), cantPullOn, noSim, hide, lock, now, reason, elastic, qualityIssues, herFills: herFills && simulated && !cantPullOn && !tooSmall };
