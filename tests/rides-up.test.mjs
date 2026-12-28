@@ -38,7 +38,7 @@ test('names front and back when they end in different places, never "covers the 
 test('three.js still has the shader part the shirt\'s depth step hooks into (page.tsx build)', () => {
   assert.match(read('node_modules/three/src/renderers/shaders/ShaderLib/meshphysical.glsl.js'), /#include <project_vertex>/);
   assert.match(read('node_modules/three/src/renderers/shaders/ShaderChunk/project_vertex.glsl.js'), /vec4 mvPosition/);
-  assert.ok(read('app/fit-widget/page.tsx').includes("'#include <project_vertex>'"));
+  assert.ok(read('app/fit-widget/viewer.tsx').includes("'#include <project_vertex>'"));
 });
 test('a size never simulated on her body is called too small from the chart, not "not ready"', () => {
   assert.deepEqual(chartTooSmall(106, 124), { cm: 18, cannotWear: true });
