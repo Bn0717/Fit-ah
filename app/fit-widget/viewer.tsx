@@ -330,15 +330,19 @@ export function DebugBox() {
   }, []);
   return <pre className="whitespace-pre-wrap rounded p-2 text-[10px]" style={{ background: '#1c1917', color: '#fafaf9' }}>{t}</pre>;
 }
+const ROOM = '#F8F3EA';   // the fitting room's own background
 // one scene / camera per view, kept while the view is on the page (a new size or body only swaps the meshes)
 type Stage = {
   THREE: typeof import('three'); scene: import('three').Scene; cam: import('three').PerspectiveCamera;
   ctl: import('three/addons/controls/OrbitControls.js').OrbitControls; content: import('three').Group | null; render: () => void;
   // the shown body, for the women's look: its positions (head frame), the product's (hair goes outside it), its skin
   // material (tint), its own eyebrows (hidden when the look's brows show) and the look's meshes (null = none yet)
-  ctx: { bodyP: Float32Array; bodyIdx: ArrayLike<number>; garmentP: Float32Array; skin: import('three').MeshStandardMaterial | null; skinGeo: import('three').BufferGeometry | null; faceOwn: import('three').Object3D[]; ownTex: (name: string) => Promise<Tex | null>; look: import('three').Group | null; lookKey: string; seq: number; reframe: () => void } | null;
+  ctx: { head: { own: Parameters<Dress['put']>[1]; P: Float32Array; E: Float32Array | null } | null; bodyP: Float32Array; bodyIdx: ArrayLike<number>; garmentP: Float32Array; skin: import('three').MeshStandardMaterial | null; skinGeo: import('three').BufferGeometry | null; faceOwn: import('three').Object3D[]; ownTex: (name: string) => Promise<Tex | null>; look: import('three').Group | null; lookKey: string; seq: number; reframe: () => void } | null;
 };
 export type LookProp = { idx: LookIndex; hair: string; skin: string; hairColor: string };
+// the fitting room shows pants on the whole person, head to floor, with the look chosen there (fit-lab/look3d.ts): put
+// makes it for the shown body, tint = her skin (linear, times the skin picture), key changes when any of it changes
+export type Dress = { key: string; tint: [number, number, number]; put: (T: typeof import('three'), own: { skin: import('three').Mesh; eyes: import('three').Mesh | null; brow: import('three').Mesh | null; hair: null }, P: Float32Array, E: Float32Array | null) => Promise<import('three').Group> };
 const disposeTree = (g: import('three').Object3D) => g.traverse(o => {
   const m = o as import('three').Mesh; if (m.isMesh) { m.geometry.dispose(); (m.material as import('three').Material).dispose(); }
 });
@@ -369,9 +373,17 @@ function tintHair(look: import('three').Group, L: LookProp, pk: Pack, pack: stri
   if (brow) { const b = browFor(L, toneIx, pk); ((brow as import('three').Mesh).material as import('three').MeshLambertMaterial).color.setRGB(b[0], b[1], b[2]); }
 }
 // put the chosen look on the shown body: skin tint at once, then the hair + brows / lashes (each pack downloaded once)
-async function applyLook(s: Stage, L: LookProp | null, alive: () => boolean) {
+async function applyLook(s: Stage, L: LookProp | null, alive: () => boolean, dress?: Dress | null) {
   const c = s.ctx; if (!c || !L) return;
   const seq = ++c.seq;   // a newer choice made while this one downloads wins
+  if (dress) {
+    if (!c.head) return;
+    if (c.skin) { c.skin.color.setRGB(...dress.tint); if (c.skin.userData.flatMul) c.skin.color.multiply(c.skin.userData.flatMul); s.render(); }
+    const g = await dress.put(s.THREE, c.head.own, c.head.P, c.head.E);
+    if (!alive() || s.ctx !== c || c.seq !== seq) { disposeTree(g); return; }
+    if (c.look) { c.look.removeFromParent(); disposeTree(c.look); }
+    c.look = g; s.content?.add(g); s.render(); return;
+  }
   const tone = L.idx.skins.find(k => k.id === L.skin) ?? L.idx.skins[0];
   if (c.skin && tone) {
     c.skin.color.setRGB(tone.tint[0], tone.tint[1], tone.tint[2]);
@@ -420,11 +432,12 @@ function setContent(s: Stage, g: import('three').Group | null) {
 
 // garment: the size's widget folder; top = a shirt (framed chin to hips, the women's plain top hidden under it), else
 // pants (framed neck to floor, the body's basic leggings hidden under them); heightM = the body's height, for framing;
+// dress (fitting room): the whole person fills the box it is in, head to floor, with this look instead
 // look (women): hair / brows / skin tone on the body, and the picture framed from the hair down to below the hem
-export function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, frame, side, onReach }: { side?: { back: boolean; turn: () => void }; garment: string; top: boolean; bodyKey: string; centre: string; bodyDir: string; heightM: number; look?: LookProp | null; frame?: { bot?: number; r?: number; wide: boolean } | null; onReach?: (bot: number, r: number) => void }) {
+export function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, frame, side, onReach, dress }: { dress?: Dress | null; side?: { back: boolean; turn: () => void }; garment: string; top: boolean; bodyKey: string; centre: string; bodyDir: string; heightM: number; look?: LookProp | null; frame?: { bot?: number; r?: number; wide: boolean } | null; onReach?: (bot: number, r: number) => void }) {
   const ref = useRef<HTMLDivElement>(null); const [err, setErr] = useState('');
   const stage = useRef<Promise<Stage | null> | null>(null);
-  const lookRef = useRef<LookProp | null>(null);
+  const lookRef = useRef<LookProp | null>(null), dressRef = useRef<Dress | null>(null), full = !!dress;
   const backRef = useRef(!!side?.back);
   const soft = bodyDir.includes('women');   // women: a gentler key light and more fill, so the face has no hard shadows round the nose and mouth
   // the page's shared frame (lowest point and widest reach over every shown card, metres, rounded to mm so a re-report
@@ -438,7 +451,7 @@ export function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, fr
     addEventListener(GL_DEAD, off); addEventListener(GL_RESTORED, on);
     return () => { removeEventListener(GL_DEAD, off); removeEventListener(GL_RESTORED, on); };
   }, []);
-  useEffect(() => { lookRef.current = look ?? null; reachRef.current = onReach; frameRef.current = { fb, fr, fw }; });
+  useEffect(() => { lookRef.current = look ?? null; dressRef.current = dress ?? null; reachRef.current = onReach; frameRef.current = { fb, fr, fw }; });
   // the renderer: made once per view; drawn only when something changes (a drag, a resize, a new picture), not every frame
   useEffect(() => {
     let dead = false, raf = 0, s: Stage | null = null, ro: ResizeObserver | null = null;
@@ -452,7 +465,7 @@ export function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, fr
       el.replaceChildren(cv);
       // light (round 2, 16 Dec 2026): a soft sky + key / fill / rim that turn with the camera (the side being looked
       // at is always lit the same way). Women (25 Dec 2026): lower and less in all, white cloth facing up was clipped and hid the collar and the folds
-      const scene = new THREE.Scene(); scene.add(new THREE.HemisphereLight(0xffffff, 0xb8afa2, 1.1));
+      const scene = new THREE.Scene(); if (dressRef.current) scene.background = new THREE.Color(ROOM); scene.add(new THREE.HemisphereLight(0xffffff, 0xb8afa2, 1.1));
       const cam = new THREE.PerspectiveCamera(28, 3 / 4, 0.1, 20); scene.add(cam);
       for (const [c, i, x, y, z] of [[soft ? 0xfffaf5 : 0xfff4e8, soft ? 1.4 : 2.1, 1.6, soft ? 1.4 : 2.2, 2.6], [soft ? 0xf4f3f2 : 0xe6eeff, soft ? 1.0 : 0.7, -2.4, soft ? -0.3 : 0.6, 1.8], [0xffffff, soft ? 1.2 : 1.5, -0.8, 2.4, -3]] as const) {
         const l = new THREE.DirectionalLight(c, i); l.position.set(x, y, z); l.target.position.set(0, 0, -3); cam.add(l, l.target);
@@ -472,7 +485,7 @@ export function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, fr
         if (!w || !h || (w === lw && h === lh && pr === lp)) return;
         lw = w; lh = h; lp = pr;
         cv.width = Math.floor(w * pr); cv.height = Math.floor(h * pr); cv.style.width = `${w}px`; cv.style.height = `${h}px`;
-        cam.aspect = w / h; cam.updateProjectionMatrix(); render();
+        cam.aspect = w / h; cam.updateProjectionMatrix(); render(); if (dressRef.current) s?.ctx?.reframe();
       };
       fit(); ro = new ResizeObserver(fit); ro.observe(el);
       s = { THREE, scene, cam, ctl, content: null, render, ctx: null };
@@ -549,9 +562,11 @@ export function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, fr
         reachRef.current?.(yBot, rMax);
       }
       const tvf = Math.tan((s.cam.fov * Math.PI) / 360);
+      let headTop = heightM; if (full) { headTop = 0; const Q = partAt(bodyL, bodyD.P, 0); for (let i = 1; i < Q.length; i += 3) headTop = Math.max(headTop, Q[i]); }
       const view = () => {
         // pants: from the floor to just under the chin at every height (a head is about as tall on a
         // short body as on a tall one), with room under the shoes for the turn button
+        if (!top && full) { const yTop = headTop + 0.09, yBot = -0.09; return { ty: (yTop + yBot) / 2, dist: Math.max((yTop - yBot) / 2, 0.33 / s.cam.aspect) / tvf + 0.1 }; }
         if (!ext && !top) { const yTop = heightM - 0.235, yBot = -0.16; return { ty: (yTop + yBot) / 2, dist: (yTop - yBot) / 2 / tvf + 0.05 }; }
         if (!ext) return { ty: 0.6 * heightM, dist: 1.05 * heightM };
         const { fb, fr, fw } = frameRef.current;
@@ -609,28 +624,31 @@ export function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, fr
         }
         s.render();
       };
-      s.ctx = { bodyP: bodyD.P, bodyIdx: arraysOf(bodyL)[0].idx, garmentP: gD.P, skin: (skin?.material as import('three').MeshStandardMaterial) ?? null, skinGeo: top ? skin?.geometry ?? null : null,
+      const meshOf = (f: (q: Part) => boolean) => (bodyG.children.find(o => f(parts[o.userData.part])) as import('three').Mesh | undefined) ?? null;
+      const eyesAt = parts.findIndex(q => /^eyes/i.test(q.material ?? ''));
+      s.ctx = { head: full && skin ? { own: { skin, eyes: meshOf(q => /^eyes/i.test(q.material ?? '')), brow: meshOf(q => /eyebrow/i.test(q.mesh)), hair: null }, P: partAt(bodyL, bodyD.P, 0), E: eyesAt >= 0 ? partAt(bodyL, bodyD.P, eyesAt) : null } : null,
+        bodyP: bodyD.P, bodyIdx: arraysOf(bodyL)[0].idx, garmentP: gD.P, skin: (skin?.material as import('three').MeshStandardMaterial) ?? null, skinGeo: top ? skin?.geometry ?? null : null,
         faceOwn, ownTex: n => loadTex(THREE, `${bodyL.dir}/${n}`), look: null, lookKey: '', seq: 0,
         reframe: () => { if (dead) return; const o = s.cam.position.clone().sub(s.ctl.target); aim(Math.atan2(o.x, o.z)); } };
       aim(backRef.current ? Math.PI : 0);   // keeps a turn-around asked before the picture came
-      await applyLook(s, L, () => !dead);
+      await applyLook(s, L, () => !dead, dressRef.current);
     })().catch(e => { if (!dead) setErr(String(e)); });
     return () => {
       dead = true; bodyF.drop(); garmentF.drop();
       // early pictures this picture never made: their bytes are let go (a later load downloads them again)
       for (const u of early) if (!cache.has(`tex ${u}`)) cache.delete(`texfile ${u}`);
     };
-  }, [garment, top, bodyKey, centre, bodyDir, heightM, soft]);
+  }, [garment, top, bodyKey, centre, bodyDir, heightM, soft, full]);
   // the page's shared frame changed (another card reported its reach): only the camera moves
   useEffect(() => { stage.current?.then(s => s?.ctx?.reframe()).catch(() => {}); }, [fb, fr, fw]);
   // a new look on the same picture: only the hair / skin change
-  const lookOn = !!look, hair = look?.hair, skinId = look?.skin, hairColor = look?.hairColor;
+  const lookOn = !!look, dressKey = dress?.key, hair = look?.hair, skinId = look?.skin, hairColor = look?.hairColor;
   useEffect(() => {
     if (!lookOn) return;
     let dead = false;
-    stage.current?.then(s => (s ? applyLook(s, lookRef.current, () => !dead) : undefined)).catch(e => { if (!dead) setErr(String(e)); });
+    stage.current?.then(s => (s ? applyLook(s, lookRef.current, () => !dead, dressRef.current) : undefined)).catch(e => { if (!dead) setErr(String(e)); });
     return () => { dead = true; };
-  }, [lookOn, hair, skinId, hairColor]);
+  }, [lookOn, hair, skinId, hairColor, dressKey]);
   // turn the model half way round (front <-> back), for shoppers who do not find drag-to-turn
   const turnMe = useCallback(async () => {
     backRef.current = !backRef.current;
@@ -643,8 +661,8 @@ export function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, fr
   const sideBack = side?.back;
   useEffect(() => { if (sideBack !== undefined && sideBack !== backRef.current) void turnMe(); }, [sideBack, turnMe]);
   const turn = side ? side.turn : turnMe;
-  return <div className="relative">
-    <div ref={ref} className="w-full" style={{ aspectRatio: '3 / 4', background: '#f4efe7', borderRadius: 16, overflow: 'hidden' }}>{err && <p className="p-3 text-xs" style={{ color: '#b91c1c' }}>{err}</p>}</div>
+  return <div className={full ? 'absolute inset-0' : 'relative'}>
+    <div ref={ref} className={full ? 'h-full w-full' : 'w-full'} style={full ? { background: '#fff', overflow: 'hidden' } : { aspectRatio: '3 / 4', background: '#f4efe7', borderRadius: 16, overflow: 'hidden' }}>{err && <p className="p-3 text-xs" style={{ color: '#b91c1c' }}>{err}</p>}</div>
     {!err && <button type="button" onClick={turn} aria-label={side ? 'Turn every size around' : `Turn size ${garment.split('/').pop()} around`} className="absolute bottom-2 right-2 rounded-full px-2.5 py-1 text-xs before:absolute before:-inset-2.5 before:content-['']"
       style={{ background: 'rgba(255,255,255,.85)', boxShadow: '0 1px 3px rgba(0,0,0,.15)' }}>↻{/* phone, women's page: the words covered the hem and a shoe */}<span className={bodyDir.includes('women') ? 'hidden sm:inline' : ''}> Turn around</span></button>}
     {paused && <button type="button" onClick={reloadLighter} className="absolute inset-0 flex items-center justify-center p-4 text-center text-sm"

@@ -15,6 +15,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { atLargest, noLarger, hemForHeight, typicalWaist, jeansState, suggestPants, type PantsData, brandPantsSize, nearTape } from '../fit-lab/jeansFit';
 import { backHigher, bustFromBra, frontBackWords, chartTooSmall, lengthWords, ridesUp, suggestTop, type GridMeta } from '../fit-lab/engine';
+import { pickPantsBody } from '../fit-lab/pantsBody';
 import { startGuard } from './crashGuard';
 import WomenInputs, { INPUT, bustOf, rangesOf, readIn, saveIn, waistHipOf, type WomenIn } from './WomenInputs';
 import { HAIR_COLOURS, readLook, saveLook, type LookChoice, type LookIndex } from './look';
@@ -181,14 +182,8 @@ export default function FitWidget() {
     // a top fits at the chest: the tape waist / hips are not used for it
     const keys = isTop ? topKeys : pantsKeys;
     const w = !isTop ? waistFor : null, hp = !isTop && +hipUse > 0 ? +hipUse : null;
-    let best: { k: string; d: number } | null = null;
-    for (const k of keys) {
-      const b = meta.body[k]; if (!b || (b.by_tape && hp === null)) continue;   // her own waist x hips body: only when she gave her hips
-      const d = Math.abs(b.height - hUse) / 5 + (w === null && hp === null ? Math.abs(b.chest - cUse) / 5
-        : (w !== null ? Math.abs((b.waist ?? 0) - w) / 4 : 0) + (hp !== null ? Math.abs((b.hip ?? 0) - hp) / 4 : 0));
-      if (!best || d < best.d) best = { k, d };
-    }
-    return best && { key: best.k, body: meta.body[best.k], byTape: +waistUse > 0 && !isTop || hp !== null };
+    const key = pickPantsBody(meta, keys, { height: hUse, bust: cUse, waist: w, hip: hp });
+    return key ? { key, body: meta.body[key], byTape: +waistUse > 0 && !isTop || hp !== null } : null;
   }, [meta, pants, tops, isTop, hUse, cUse, waistUse, waistFor, hipUse, info, topKeys, pantsKeys]);
 
   const rows = useMemo(() => {

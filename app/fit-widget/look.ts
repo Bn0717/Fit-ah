@@ -311,8 +311,9 @@ export function nearHair(P: Float32Array, idx: ArrayLike<number>, scalp: number[
 export function paintHairline(mat: import('three').MeshStandardMaterial, root: readonly number[], bare: readonly number[] = [0, 0, 0]) {
   const u = mat.userData.hairRoot as { value: number[] } | undefined;
   if (u) { u.value = [...root]; return; }
-  const uniform = mat.userData.hairRoot = { value: [...root] };
-  mat.onBeforeCompile = sh => {
+  const uniform = mat.userData.hairRoot = { value: [...root] }, band = mat.userData.band ? mat.onBeforeCompile : null;   // her basic top is painted on the same skin (bandeau.ts)
+  mat.onBeforeCompile = (sh, r) => {
+    band?.call(mat, sh, r);
     sh.uniforms.hairRoot = uniform; sh.uniforms.bareSkin = { value: [...bare] };
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float nearHair;\nattribute float beard;\nattribute float bald;\nvarying float vBald;\nvarying float vNear;\nvarying float vBeard;\nvarying vec3 vHead;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvNear = nearHair; vBeard = beard; vBald = bald; vHead = position;');
@@ -328,5 +329,5 @@ export function paintHairline(mat: import('three').MeshStandardMaterial, root: r
 \t\tdiffuseColor.rgb = mix( diffuseColor.rgb, hairRoot, clamp( vBeard * ( 0.84 + 0.3 * bn ), 0.0, 0.95 ) );
 \t}`);
   };
-  mat.customProgramCacheKey = () => 'fitah-hairline'; mat.needsUpdate = true;
+  mat.customProgramCacheKey = () => band ? 'fitah-hairline-band' : 'fitah-hairline'; mat.needsUpdate = true;
 }

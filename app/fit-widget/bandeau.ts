@@ -38,7 +38,7 @@ export function paintBand(mat: MeshStandardMaterial, geo: BufferGeometry, torso:
 \tfloat inBand = clamp((bandY - band[0]) / bandW + 0.5, 0.0, 1.0) * clamp((band[1] - bandY) / bandW + 0.5, 0.0, 1.0) * clamp((vTorso - 0.5) / torsoW + 0.5, 0.0, 1.0);
 \tdiffuseColor.rgb = mix(diffuseColor.rgb, fabric, inBand);`);
   };
-  mat.customProgramCacheKey = () => 'fitah-band-skin';
+  mat.userData.band = true; mat.customProgramCacheKey = () => 'fitah-band-skin';
 }
 // The skin inside the band shaped like a knit top (25 Dec 2026): fabric does not follow every detail of the chest, it evens
 // it out and spans the hollows between the high points. Picture only, on a copy; it fades out at the top edge and above the

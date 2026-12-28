@@ -271,6 +271,10 @@ function dressHead(THREE: any, own: Head, P: Float32Array, E: Float32Array | nul
   const aid = HEARING.find(a => a.id === L.hearing)?.hex; if (aid && E) g.add(hearingAids(THREE, aid, E, P));
   return g;
 }
+/** The look for a body drawn by another view (the pants view of the fitting room): its own head parts are given. */
+export async function lookFor(THREE: any, own: Head, P: Float32Array, E: Float32Array | null, L: LabLook, women: boolean, tone: string | null) {
+  return dressHead(THREE, own, P, E, L, women, tone, null, await lookParts(THREE, L, women));
+}
 const basePos = (m: any): Float32Array => (m.userData.basePos ??= (m.geometry.attributes.position.array as Float32Array).slice());
 
 /** Put the look on the body now shown (S.bodyRoot). Safe to call after every body, garment or look change: a newer
