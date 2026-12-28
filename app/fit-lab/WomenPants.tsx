@@ -6,7 +6,7 @@
 'use client';
 import { useEffect, useMemo, useState } from 'react';
 import type { GridMeta } from './engine';
-import { hemForHeight, jeansState, suggestPants, type PantsData } from './jeansFit';
+import { atLargest, hemForHeight, jeansState, suggestPants, type PantsData } from './jeansFit';
 import { bodyCloseness, pickPantsBody, type PantsWant } from './pantsBody';
 import { lookFor, type LabLook } from './look3d';
 import { hexToLinear, toneHex, TEXTURE_AVG, type SkinToneId } from './skinTone';
@@ -18,6 +18,8 @@ type Row = { id: string; product: string; front: string; back: string };
 type Info = { name: string; brand: string; sizes: string[]; body: string; meta: string };
 type Loaded = { info: Info; meta: GridMeta; pants: PantsData; hasDrop: boolean };
 const TONE: Record<string, string> = { green: '#15803d', amber: '#b45309', red: '#b91c1c', blue: '#1d4ed8' };
+// a size without a file was not simulated; anything else that fails is a failed download, asked again next time
+const fit = (u: string) => fetch(u).then(r => { if (r.status === 404) return null; if (!r.ok) throw new Error(`${r.status} ${u}`); return r.json(); });
 const json = (u: string) => fetch(u).then(r => { if (!r.ok) throw new Error(`${r.status} ${u}`); return r.json(); });
 
 /** The bottoms she can choose from (empty for men, or when the list is not on this site). */
@@ -43,7 +45,7 @@ export function useWomenPants(list: ReturnType<typeof useWomenBottoms>, id: stri
     if (!row || data[row.row.id]) return;
     let live = true; const { info, row: { id: key, product } } = row;
     (async () => {
-      const load = async (mode: string) => Object.fromEntries(await Promise.all(info.sizes.map(async z => [z, await json(`${ROOT}/${product}/${mode}/${z}/fit.json`).catch(() => null)])));
+      const load = async (mode: string) => Object.fromEntries(await Promise.all(info.sizes.map(async z => [z, await fit(`${ROOT}/${product}/${mode}/${z}/fit.json`)])));
       const [meta, on, off] = await Promise.all([json(info.meta) as Promise<GridMeta>, load('belt'), load('drop')]);
       const hasDrop = Object.values(off).some(v => v);
       if (live) setData(d => ({ ...d, [key]: { info, meta, hasDrop, pants: { name: info.name, sizes: on, belt: on, drop: hasDrop ? off : on } as PantsData } }));
@@ -77,16 +79,19 @@ function skinTint(ix: LookIndex, tone: SkinToneId | null): [number, number, numb
 }
 
 /** The picture: her body in this size, over the room's own 3D. */
-export function WomenPantsView({ p, size, belt, looks, look, tone }: { p: WomenPants; size: string; belt: boolean; looks: LookIndex | null; look: LabLook | null; tone: SkinToneId | null }) {
-  const dress = useMemo<Dress | null>(() => looks && look ? { key: JSON.stringify([look, tone]), tint: skinTint(looks, tone), put: (T, own, P, E) => lookFor(T, own, P, E, look, true, tone) } : null, [looks, look, tone]);
+export function WomenPantsView({ p, size, belt, looks, look, noLooks, tone }: { noLooks: boolean; p: WomenPants; size: string; belt: boolean; looks: LookIndex | null; look: LabLook | null; tone: SkinToneId | null }) {
+  const dress = useMemo<Dress | null>(() => looks && look ? { key: JSON.stringify([look, tone]), tint: skinTint(looks, tone), put: (T, own, P, E, still) => lookFor(T, own, P, E, look, true, tone, still) } : null, [looks, look, tone]);
   const lookProp = useMemo(() => looks && look ? { idx: looks, hair: look.hair, hairColor: look.hairColor, skin: looks.default.skin } : null, [looks, look]);
   const j = p.judged, st = j && p.info ? j.states[p.info.sizes.indexOf(size)] : null;
-  if (p.failed) return <Note text="These pants could not be loaded. Check your connection and try again." />;
+  if (p.failed || noLooks) return <Note text="These pants could not be loaded. Check your connection and try again." />;
+  if (p.meta && !j) return <Note text="Not simulated for a body like yours yet, so it is not shown." />;
   if (!j || !p.info || !p.meta || !dress || !p.info.sizes.includes(size)) return <Note text="Putting them on…" />;
-  if (!st || st.hide) return <Note text={st?.reason ?? 'Not simulated for a body like yours yet, so it is not shown.'} />;
+  if (!st || st.hide) return <Note text={last(p, size)(st?.reason ?? 'Not simulated for a body like yours yet, so it is not shown.')} />;
   return <View garment={`${ROOT}/${p.product}/${belt || !p.hasDrop ? 'belt' : 'drop'}/${size}`} top={false} dress={dress} look={lookProp} bodyKey={j.key} centre={p.meta.centre} bodyDir={p.info.body} heightM={j.body.height / 100} />;
 }
-const Note = ({ text }: { text: string }) => <div className="absolute inset-0 flex items-center justify-center p-8 text-center text-sm" style={{ background: '#F8F3EA', color: '#57534e' }}><p className="max-w-xs">{text}</p></div>;
+// no "try a larger size" on the largest one
+const last = (p: WomenPants, z: string | null) => (z === p.info?.sizes.at(-1) ? atLargest : (t: string) => t);
+const Note = ({ text }: { text: string }) => <div role="status" className="absolute inset-0 flex items-center justify-center p-8 text-center text-sm" style={{ background: '#F8F3EA', color: '#57534e' }}><p className="max-w-xs">{text}</p></div>;
 
 /** Sizes, belt, her waist and hips, and the fit in words. */
 export function WomenPantsPanel({ p, size, onSize, belt, onBelt, want, given, onTape }: {
@@ -117,7 +122,7 @@ export function WomenPantsPanel({ p, size, onSize, belt, onBelt, want, given, on
         {p.hasDrop && <button onClick={() => onBelt(!belt)} aria-pressed={belt} className="min-h-[40px] w-full rounded-lg text-xs font-semibold" style={belt ? { background: NAVY, color: '#fff' } : { background: CREAM }}>{belt ? 'Belt on: it holds the waistband at your waist' : 'Add a belt'}</button>}
         {j && !j.suggested && <p className="text-sm" style={{ color: '#b91c1c' }}>No size of these pants fits you well.</p>}
         {n && <div className="space-y-1 text-sm">
-          <div>Fit: <span className="font-semibold" style={{ color: TONE[n.tone] }}>{n.label}</span></div>
+          <div>Fit: <span className="font-semibold" style={{ color: TONE[n.tone] }}>{last(p, size)(n.label)}</span></div>
           <div className="text-xs" style={{ opacity: 0.75 }}>
             Waist {n.waistEase >= 0 ? `${n.waistEase.toFixed(1)} cm of room` : `${(-n.waistEase).toFixed(1)} cm too small`}
             {!!n.chart.hip && <> · hips {n.hipEase >= 0 ? `${n.hipEase.toFixed(0)} cm of room` : `${(-n.hipEase).toFixed(0)} cm too small`}</>}
@@ -125,7 +130,7 @@ export function WomenPantsPanel({ p, size, onSize, belt, onBelt, want, given, on
           </div>
         </div>}
         {j && !st?.hide && <p className="rounded-lg px-3 py-2 text-xs" style={{ background: j.close === 'far' ? '#fffbeb' : CREAM, color: j.close === 'far' ? '#92400e' : undefined }}>
-          {j.close === 'match' ? 'The body you see matches your numbers' : j.close === 'near' ? 'The body you see is close to yours' : Math.abs(j.body.height - want.height) > 5
+          {j.close === 'match' ? est ? 'The body you see matches our guess of your measurements' : 'The body you see matches your numbers' : j.close === 'near' ? 'The body you see is close to yours' : Math.abs(j.body.height - want.height) > 5
             ? `You are ${want.height} cm tall. These pants are only simulated on a ${j.body.height} cm body so far, so on you they end ${want.height > j.body.height ? 'higher' : 'lower'} than in the picture`
             : 'We have no body closer to yours yet. Trust the size advice more than the picture'}. Shown: {j.body.height} cm tall, waist {j.body.waist?.toFixed(0)}, hips {j.body.hip?.toFixed(0)} cm.
         </p>}

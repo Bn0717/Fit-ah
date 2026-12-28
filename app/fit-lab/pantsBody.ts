@@ -6,7 +6,7 @@ import type { GridMeta } from './engine';
 export type PantsWant = { height: number; bust: number; waist: number | null; hip: number | null };
 
 /** The nearest simulated body: height + waist / hips when known (pants fit there), else height + bust. A body built to a
- *  waist x hips pair (by_tape) only when her hips are known. */
+ *  waist x hips pair (by_tape) only when her hips are given or guessed. */
 export function pickPantsBody(meta: GridMeta, keys: Iterable<string>, want: PantsWant): string | null {
   let best: string | null = null, min = Infinity;
   for (const k of keys) {

@@ -20,7 +20,7 @@ async function gunzip(url: string, signal?: AbortSignal): Promise<ArrayBuffer> {
   return buf;
 }
 const cache = new Map<string, Promise<unknown>>();
-const once = <T,>(k: string, f: () => Promise<T>) => { if (!cache.has(k)) cache.set(k, f()); return cache.get(k) as Promise<T>; };
+const once = <T,>(k: string, f: () => Promise<T>) => { if (!cache.has(k)) { const p = f(); cache.set(k, p); p.catch(() => { if (cache.get(k) === p) cache.delete(k); }); } return cache.get(k) as Promise<T>; };   // a failed download is asked again
 const loadBase = (dir: string) => once(`base ${dir}`, async (): Promise<Loaded> =>
   // the list and the mesh at the same time (they waited on each other: one more round trip per size)
   { const [base, bin] = await Promise.all([fetch(`${dir}/base.json`).then(r => r.json()), gunzip(`${dir}/base.bin.gz`)]); return { base, bin, dir }; });
@@ -342,7 +342,7 @@ type Stage = {
 export type LookProp = { idx: LookIndex; hair: string; skin: string; hairColor: string };
 // the fitting room shows pants on the whole person, head to floor, with the look chosen there (fit-lab/look3d.ts): put
 // makes it for the shown body, tint = her skin (linear, times the skin picture), key changes when any of it changes
-export type Dress = { key: string; tint: [number, number, number]; put: (T: typeof import('three'), own: { skin: import('three').Mesh; eyes: import('three').Mesh | null; brow: import('three').Mesh | null; hair: null }, P: Float32Array, E: Float32Array | null) => Promise<import('three').Group> };
+export type Dress = { key: string; tint: [number, number, number]; put: (T: typeof import('three'), own: { skin: import('three').Mesh; eyes: import('three').Mesh | null; brow: import('three').Mesh | null; hair: null }, P: Float32Array, E: Float32Array | null, still: () => boolean) => Promise<import('three').Group | null> };
 const disposeTree = (g: import('three').Object3D) => g.traverse(o => {
   const m = o as import('three').Mesh; if (m.isMesh) { m.geometry.dispose(); (m.material as import('three').Material).dispose(); }
 });
@@ -379,8 +379,8 @@ async function applyLook(s: Stage, L: LookProp | null, alive: () => boolean, dre
   if (dress) {
     if (!c.head) return;
     if (c.skin) { c.skin.color.setRGB(...dress.tint); if (c.skin.userData.flatMul) c.skin.color.multiply(c.skin.userData.flatMul); s.render(); }
-    const g = await dress.put(s.THREE, c.head.own, c.head.P, c.head.E);
-    if (!alive() || s.ctx !== c || c.seq !== seq) { disposeTree(g); return; }
+    const still = () => alive() && s.ctx === c && c.seq === seq, g = await dress.put(s.THREE, c.head.own, c.head.P, c.head.E, still).catch(e => { console.warn('look', e); return null; });   // no hair picture: the pants still show
+    if (!g || !still()) { if (g) disposeTree(g); return; }
     if (c.look) { c.look.removeFromParent(); disposeTree(c.look); }
     c.look = g; s.content?.add(g); s.render(); return;
   }
@@ -515,6 +515,7 @@ export function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, fr
     }).catch(() => {});
     (async () => {
       const s = await ready; if (!s || dead) return;
+      setErr('');   // the size before may have failed
       note(`picture ${garment.split('/').slice(-2).join('/')} on ${bodyKey}`);
       const THREE = s.THREE; if (top) prefetchLook(lookRef.current, THREE);
       const [bodyL, pantsL] = await bases;
@@ -662,7 +663,8 @@ export function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, fr
   useEffect(() => { if (sideBack !== undefined && sideBack !== backRef.current) void turnMe(); }, [sideBack, turnMe]);
   const turn = side ? side.turn : turnMe;
   return <div className={full ? 'absolute inset-0' : 'relative'}>
-    <div ref={ref} className={full ? 'h-full w-full' : 'w-full'} style={full ? { background: '#fff', overflow: 'hidden' } : { aspectRatio: '3 / 4', background: '#f4efe7', borderRadius: 16, overflow: 'hidden' }}>{err && <p className="p-3 text-xs" style={{ color: '#b91c1c' }}>{err}</p>}</div>
+    <div ref={ref} className={full ? 'h-full w-full' : 'w-full'} style={full ? { overflow: 'hidden' } : { aspectRatio: '3 / 4', background: '#f4efe7', borderRadius: 16, overflow: 'hidden' }}></div>
+    {err && <p role="alert" className="absolute inset-0 flex items-center justify-center rounded-2xl p-6 text-center text-xs" style={{ background: '#f4efe7', color: '#b91c1c' }}>This picture could not be loaded. Check your connection and try again.</p>}
     {!err && <button type="button" onClick={turn} aria-label={side ? 'Turn every size around' : `Turn size ${garment.split('/').pop()} around`} className="absolute bottom-2 right-2 rounded-full px-2.5 py-1 text-xs before:absolute before:-inset-2.5 before:content-['']"
       style={{ background: 'rgba(255,255,255,.85)', boxShadow: '0 1px 3px rgba(0,0,0,.15)' }}>↻{/* phone, women's page: the words covered the hem and a shoe */}<span className={bodyDir.includes('women') ? 'hidden sm:inline' : ''}> Turn around</span></button>}
     {paused && <button type="button" onClick={reloadLighter} className="absolute inset-0 flex items-center justify-center p-4 text-center text-sm"

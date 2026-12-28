@@ -229,8 +229,8 @@ function FitLab({ women, startOpen, onBody }: { women: boolean; startOpen: boole
   // skin tone of the 3D body: picked here or on the Profile page, saved to the account straight away
   const [skinTone, setSkinTone] = useState<SkinToneId | null>(null);
   // hairstyle, hair colour, glasses (look3d.ts): remembered on this device, one look for each body
-  const [looks, setLooks] = useState<LookIndex | null>(null), [look, setLook] = useState<LabLook | null>(null);
-  useEffect(() => { loadLooks().then(ix => { setLooks(ix); setLook(readLabLook(ix, women)); }).catch(() => { /* the body keeps its own hair */ }); }, [women]);
+  const [looks, setLooks] = useState<LookIndex | null>(null), [look, setLook] = useState<LabLook | null>(null), [noLooks, setNoLooks] = useState(false);
+  useEffect(() => { loadLooks().then(ix => { setLooks(ix); setLook(readLabLook(ix, women)); }).catch(() => setNoLooks(true)); }, [women]);   // the body then keeps its own hair
   const pickLook = (c: Partial<LabLook>) => setLook(cur => { if (!cur) return cur; const n = { ...cur, ...c }; saveLabLook(n, women); return n; });
   const pickSkinTone = async (id: SkinToneId | null) => {
     const S = sceneRef.current; setSkinTone(id);
@@ -565,7 +565,7 @@ function FitLab({ women, startOpen, onBody }: { women: boolean; startOpen: boole
     S.jeans ||= {};
     // the wanted state lives on S: a size that finishes loading later must follow what is wanted THEN (the body may
     // have changed meanwhile and these jeans be hidden now), not what was wanted when its download started
-    S.jeansWant = { key: jeansKey, hide: jeansHide, on: !!jeansSize };
+    S.jeansWant = { key: jeansKey, hide: jeansHide, on: !women && !!jeansSize };   // women's pants have their own picture: her leggings stay under the next tee
     const show = () => {
       const { key, hide, on } = S.jeansWant;
       // S.walkOn, not `walking`: this also runs when a size finishes loading, possibly after the catwalk started
@@ -1088,7 +1088,8 @@ function FitLab({ women, startOpen, onBody }: { women: boolean; startOpen: boole
   ];
   const bottomOn = !jeansSize ? '' : pantsId === 'xin' ? (pantsSkin ?? 'xin') : pantsId;
   const putOnBottom = (it: LabItem, sz: string) => {
-    if (women) { setWalking(false); setMode('fabric'); setShirtOn(false); setAutoSize(!sz); setPantsId(it.id); setJeansSize(sz || '…'); return; }   // '…' = the suggested size, once it is known
+    if (women) { if (!womenList.find(x => x.row.id === it.id)?.info.sizes.includes(sz)) sz = '';   // not a size of these (any more): the suggested one
+      setWalking(false); setMode('fabric'); setShirtOn(false); setAutoSize(!sz); setPantsId(it.id); setJeansSize(sz || '…'); return; }   // '…' = the suggested size, once it is known
     if (pantsItems.some(p => p.id === it.id)) { setPantsSkin(it.id); setPantsId('xin'); }
     else { setPantsSkin(null); setPantsId(it.id); }
     setJeansSize(sz);
@@ -1186,13 +1187,15 @@ function FitLab({ women, startOpen, onBody }: { women: boolean; startOpen: boole
     for (let i = 0; i < 8 && tops.length * Math.max(1, bots.length) > 1 && t?.it.id === activeTop?.id && b?.it.id === activeBottom?.id; i++) { t = tops.length ? pick(tops) : null; b = bots.length ? pick(bots) : null; }
     if (t) { wear(t.it); setSize(t.z); setShirtOn(true); seen(t.it.id); } else setShirtOn(false);
     if (b) { putOnBottom(b.it, b.z); setBelt(b.belt); seen(b.it.id); } else setJeansSize(null);
-    setToast(`🎲 ${t ? `${t.it.name} (${t.z})` : 'No top fits you'} + ${b ? `${b.it.name} (${b.z}${b.belt ? ', belt' : ''})` : 'no bottoms fit you'}: sizes picked for your body. Tap ♡ Save outfit to keep it.`);
+    if (women) setToast(t ? `🎲 ${t.it.name} (${t.z}): size picked for your body.` : 'No top in your wardrobe fits this body yet.');
+    else setToast(`🎲 ${t ? `${t.it.name} (${t.z})` : 'No top fits you'} + ${b ? `${b.it.name} (${b.z}${b.belt ? ', belt' : ''})` : 'no bottoms fit you'}: sizes picked for your body. Tap ♡ Save outfit to keep it.`);
     openRoom();
   };
 
   // ── outfits ──
   const saveOutfit = () => {
     if (!activeTop && !activeBottom) { setToast('Put something on first, then save the outfit.'); return; }
+    if (jeansSize === '…') { setToast('One moment: still finding your size.'); return; }
     const o: Outfit = { id: `o_${Date.now()}`, name: [activeTop?.name, activeBottom?.name].filter(Boolean).join(' + '),
       top: activeTop?.id ?? null, topSize: activeTop ? size : null, bottom: activeBottom?.id ?? null, bottomSize: activeBottom ? jeansSize : null,
       belt: activeBottom ? belt : false, created: Date.now(), ...(women && { women }) };
@@ -1325,7 +1328,7 @@ function FitLab({ women, startOpen, onBody }: { women: boolean; startOpen: boole
                 hiddenCount={tab === 'all' ? items.filter(it => hidden.includes(it.id)).length : 0} onRestore={() => saveHidden(hidden.filter(id => !items.some(it => it.id === id)))} />
             )}
             {hasBottoms && kindFilter !== 'tops' && (
-              <WardrobeGrid sizeSummary={it => ({ recommended: recommendBottom(it), saved: sizeRecords.sizes[it.id] })} title="BOTTOMS" subtitle=""
+              <WardrobeGrid sizeSummary={it => ({ recommended: women ? 'tap to see' : recommendBottom(it), saved: sizeRecords.sizes[it.id] })} title="BOTTOMS" subtitle=""
                 addLabel="Add Bottom" onAdd={tab === 'all' && !women ? () => setAddKind('pants') : undefined} items={shownBots} activeId={bottomOn} loadingIds={tab === 'all' ? pantsLoading : []} onOpen={it => { if (!women) { setOpenPants(it); return; } if (activeBottom?.id !== it.id) tapBottom(it); openRoom(); }}
                 onDelete={it => { const p = pantsItems.find(x => x.id === it.id); if (p) removePants(p); else hideBuiltin(it, false); }}
                 favs={favs} onFav={it => toggleFav(it.id)} warn={botWarn}
@@ -1408,7 +1411,7 @@ function FitLab({ women, startOpen, onBody }: { women: boolean; startOpen: boole
           <div className="relative min-h-0 flex-1 overflow-hidden" style={{ background: '#fff' }}>
           {/* absolute: the canvas's own pixel size never feeds back into the layout */}
           <canvas ref={canvasRef} className="absolute inset-0 block h-full w-full touch-none" />
-          {herPantsOn && roomOpen && <WomenPantsView p={herPants} size={jeansSize!} belt={belt} looks={looks} look={look} tone={skinTone} />}
+          {herPantsOn && roomOpen && <WomenPantsView p={herPants} size={jeansSize!} belt={belt} looks={looks} look={look} noLooks={noLooks} tone={skinTone} />}
             {(loading || error) && (
                 <div className="absolute inset-0 flex items-center justify-center text-sm" style={{ color: error ? C.red : C.navy }}>
                   {error || <ModelSkeleton />}
