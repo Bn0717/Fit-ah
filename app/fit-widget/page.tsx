@@ -1002,7 +1002,7 @@ export default function FitWidget() {
         <h1 className="text-lg font-semibold">{info.name}: see your size</h1>
       </header>
       {wIn && <WomenInputs value={wi} onChange={changeWi} shownWaist={pick?.body.waist ?? null} shownHip={pick?.body.hip ?? null} />}
-      {!wIn && <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-sm">
+      {!wIn && <div className="grid grid-cols-2 items-end gap-2 text-sm sm:grid-cols-5">
         <label className="flex flex-col gap-1">Height (cm)<input type="number" min={hr[0] - 5} max={hr[1] + 5} value={height} onChange={e => setHeight(+e.target.value)} className="rounded-lg border px-2 py-1" /></label>
         <label className="flex flex-col gap-1">{bustWord} (cm)<input type="number" min={70} max={136} value={chest} onChange={e => setChest(+e.target.value)} className="rounded-lg border px-2 py-1" /></label>
         {!isTop && <><label className="flex flex-col gap-1">Waist (cm, optional)<input type="number" min={55} max={125} value={waist} onChange={e => setWaist(e.target.value)} placeholder="tape" className="rounded-lg border px-2 py-1" /></label>
