@@ -25,7 +25,7 @@ import { loadImage, loadRef, makeTexture, type Ref, type Result } from './colour
 import { makePantsTexture, loadPantsRef, type PantsResult, type PantsOutline } from './pantsSwap';
 import { applyStaticLayers, refreshStaticNormals, elasticBandColor, blendFitAttribute, selectWalk, loadPacked, fetchBin, cpuMorphed, pushOutside, pushOutsideLegs, shirtShapeOk, fitColor, fitTier, FIT_LEGEND, applyColourway, applyPantsSkin, SIZES, VARIANTS, gridWeights, blend, clamp, makeTrack, solveBody,
   type Size, type ViewMode, type GridMeta, withShirt, type ShirtProduct, type Tape, type ShirtNums, type Variant, type ProductWalk, type WalkTrack, type JeansSim, type JeansBody, jeansVarWeights, shirtPose, shirtGrid } from './engine';
-import { useWomenBottoms, useWomenPants, WomenPantsPanel, WomenPantsView } from './WomenPants';
+import { again, useWomenBottoms, useWomenPants, WomenPantsPanel, WomenPantsView } from './WomenPants';
 import { WardrobeGrid, AddItemModal, ItemModal, PantsModal, type PantsChart, type PantsSizeFit, loadStored, storeItem, unstoreItem, type LabItem, type SizeFit } from './Wardrobe';
 import { XIN_GRID_DIR, xinWalkAssets } from './xinAssets';
 import { BODY_GRID_DIR, BODY_WALK_DIR, WOMEN_WALK_DIR, GRID_META_URL, WOMEN_BODY_DIR, WOMEN_ARMSDOWN_DIR, PRODUCTS_INDEX_URL, TOPS_INDEX_URL, GON as GON_FILES, XIN } from './paths';
@@ -230,7 +230,7 @@ function FitLab({ women, startOpen, onBody }: { women: boolean; startOpen: boole
   const [skinTone, setSkinTone] = useState<SkinToneId | null>(null);
   // hairstyle, hair colour, glasses (look3d.ts): remembered on this device, one look for each body
   const [looks, setLooks] = useState<LookIndex | null>(null), [look, setLook] = useState<LabLook | null>(null), [noLooks, setNoLooks] = useState(false);
-  useEffect(() => { loadLooks().then(ix => { setLooks(ix); setLook(readLabLook(ix, women)); }).catch(() => setNoLooks(true)); }, [women]);   // the body then keeps its own hair
+  useEffect(() => { let live = true; again(loadLooks).then(ix => { if (!live) return; setNoLooks(false); setLooks(ix); setLook(readLabLook(ix, women)); }).catch(() => { if (live) setNoLooks(true); }); return () => { live = false; }; }, [women]);   // the body then keeps its own hair
   const pickLook = (c: Partial<LabLook>) => setLook(cur => { if (!cur) return cur; const n = { ...cur, ...c }; saveLabLook(n, women); return n; });
   const pickSkinTone = async (id: SkinToneId | null) => {
     const S = sceneRef.current; setSkinTone(id);
@@ -1108,8 +1108,8 @@ function FitLab({ women, startOpen, onBody }: { women: boolean; startOpen: boole
   const visTops = items.filter(it => !hidden.includes(it.id)), visBots = bottoms.filter(it => !hidden.includes(it.id));
   const activeTop = shirtOn ? items.find(i => i.id === activeId) ?? null : null;
   const activeBottom = jeansSize ? bottoms.find(b => b.id === bottomOn) ?? null : null;
-  const wearingLabel = [activeTop && `${activeTop.name} ${size}`, activeBottom && `${activeBottom.name} ${jeansSize}`].filter(Boolean).join(' + ');
-  const wearing = [activeTop && { name: activeTop.name, size }, activeBottom && { name: activeBottom.name, size: jeansSize! }].filter(Boolean) as { name: string; size: string }[];
+  const wearingLabel = [activeTop && `${activeTop.name} ${size}`, activeBottom && `${activeBottom.name} ${jeansSize?.replace('inch', '"')}`].filter(Boolean).join(' + ');
+  const wearing = [activeTop && { name: activeTop.name, size }, activeBottom && { name: activeBottom.name, size: jeansSize!.replace('inch', '"') }].filter(Boolean) as { name: string; size: string }[];
   const walkNote = walkStatus || `Walking ${shirtOn ? `in size ${size}` : 'without a shirt'}. Cloth physics replayed frame by frame on the ${walkBody?.height} cm / chest ${walkBody?.chest} cm body.`;
   const toggleFav = (id: string) => setFavs(f => f.includes(id) ? f.filter(x => x !== id) : [...f, id]);
   // a product's pants sizes are known once its product.json has loaded: keep the worn size one it has
@@ -1280,6 +1280,12 @@ function FitLab({ women, startOpen, onBody }: { women: boolean; startOpen: boole
   const TABS: [typeof tab, React.ReactNode][] = [['all', <>All<span className="hidden sm:inline"> items</span> ({visTops.length + (hasBottoms ? visBots.length : 0)})</>],
     ['fav', `Favourite (${favCount})`], ['recent', 'Recent'], ['outfits', `Outfits (${outfits.length})`]];
 
+  // women's pants card: straight under the clothes while she wears pants, below the tops when she does not
+  const herBottoms = hasBottoms && <section className="rounded-2xl p-5 shadow-sm space-y-3" style={{ background: '#fff' }}>
+    <h2 className="font-semibold">Bottoms</h2>
+    <WomenPantsPanel p={herPants} size={herPantsOn ? jeansSize : null} onSize={z => { setAutoSize(false); setJeansSize(z); }} belt={belt} onBelt={setBelt} want={herWant} given={herGiven} onTape={t => setHerTape(h => ({ ...h, ...t }))} />
+    {herPantsOn && herPants.info && <SavedSizeControl key={pantsId} itemId={pantsId} name={herPants.info.name} sizes={herPants.info.sizes} recommended={herPants.judged?.suggested ?? null} savedSize={sizeRecords.sizes[pantsId]} previewSize={jeansSize ?? undefined} onSave={sizeRecords.saveSize} syncError={sizeRecords.error} />}
+  </section>;
   return (
     <>
     <main style={{ background: C.cream, minHeight: '100dvh' }} className="px-4 pb-32 pt-5 md:px-10 md:pb-16">
@@ -1411,7 +1417,7 @@ function FitLab({ women, startOpen, onBody }: { women: boolean; startOpen: boole
           <div className="relative min-h-0 flex-1 overflow-hidden" style={{ background: '#fff' }}>
           {/* absolute: the canvas's own pixel size never feeds back into the layout */}
           <canvas ref={canvasRef} className="absolute inset-0 block h-full w-full touch-none" />
-          {herPantsOn && roomOpen && <WomenPantsView p={herPants} size={jeansSize!} belt={belt} looks={looks} look={look} noLooks={noLooks} tone={skinTone} />}
+          {herPantsOn && roomOpen && <WomenPantsView p={herPants} size={jeansSize!} belt={belt} looks={looks} look={look} noLooks={noLooks} tone={skinTone} height={height} />}
             {(loading || error) && (
                 <div className="absolute inset-0 flex items-center justify-center text-sm" style={{ color: error ? C.red : C.navy }}>
                   {error || <ModelSkeleton />}
@@ -1502,6 +1508,7 @@ function FitLab({ women, startOpen, onBody }: { women: boolean; startOpen: boole
               {wearing.length > 0 && <button onClick={saveOutfit} className="min-h-[36px] shrink-0 rounded-lg px-3 text-xs font-semibold" style={{ background: C.pink }}>♡ Save outfit</button>}
             </div>
           </section>
+              {herPantsOn && herBottoms}
               <section className="rounded-2xl p-5 shadow-sm" style={{ background: '#fff' }}>
                 <h2 className="font-semibold">Tops</h2>
                 {activeTop && <SavedSizeControl itemId={activeTop.id} name={activeTop.name} sizes={topProduct && activeTop.topDir ? topSizes : Object.keys(activeTop.chart ?? shirtRef)} recommended={recommendTop(activeTop)} savedSize={sizeRecords.sizes[activeTop.id]} previewSize={size} onSave={sizeRecords.saveSize} syncError={sizeRecords.error} />}
@@ -1515,7 +1522,7 @@ function FitLab({ women, startOpen, onBody }: { women: boolean; startOpen: boole
                       style={shirtOn && size === s ? { background: C.navy, color: '#fff' } : { background: C.cream }}>{s}</button>
                   ))}
                 </div>
-                {(p => p && <div className="mt-3"><ColourSwatches product={p} chosen={topColour} onPick={pickTopColour} /></div>)(topProduct ?? userColourProduct(items.find(i => i.id === activeId)))}
+                {!herPantsOn && (p => p && <div className="mt-3"><ColourSwatches product={p} chosen={topColour} onPick={pickTopColour} /></div>)(topProduct ?? userColourProduct(items.find(i => i.id === activeId)))}
                 {meta?.walk && !topProduct && <div className="mt-2 text-xs" style={{ opacity: 0.6 }}>
                   {SIZES.some(s => !meta.walk!.sizes[s]) && <> · still simulating: {SIZES.filter(s => !meta.walk!.sizes[s]).join(', ')}</>}
                 </div>}
@@ -1529,11 +1536,7 @@ function FitLab({ women, startOpen, onBody }: { women: boolean; startOpen: boole
                 </div></>}
               </section>
 
-              {women ? hasBottoms && <section className="rounded-2xl p-5 shadow-sm space-y-3" style={{ background: '#fff' }}>
-                <h2 className="font-semibold">Bottoms</h2>
-                {herPantsOn && herPants.info && <SavedSizeControl key={pantsId} itemId={pantsId} name={herPants.info.name} sizes={herPants.info.sizes} recommended={herPants.judged?.suggested ?? null} savedSize={sizeRecords.sizes[pantsId]} previewSize={jeansSize ?? undefined} onSave={sizeRecords.saveSize} syncError={sizeRecords.error} />}
-                <WomenPantsPanel p={herPants} size={herPantsOn ? jeansSize : null} onSize={z => { setAutoSize(false); setJeansSize(z); }} belt={belt} onBelt={setBelt} want={herWant} given={herGiven} onTape={t => setHerTape(h => ({ ...h, ...t }))} />
-              </section> : <section className="rounded-2xl p-5 shadow-sm space-y-3" style={{ background: '#fff' }}>
+              {women ? !herPantsOn && herBottoms : <section className="rounded-2xl p-5 shadow-sm space-y-3" style={{ background: '#fff' }}>
                 <h2 className="font-semibold">Bottoms</h2>
                 {activeBottom && <SavedSizeControl itemId={activeBottom.id} name={activeBottom.name} sizes={Object.keys(activeBottom.chart ?? sizeCatalog[activeBottom.id]?.belt ?? pantsRef)} recommended={recommendBottom(activeBottom)} savedSize={sizeRecords.sizes[activeBottom.id]} previewSize={jeansSize ?? undefined} onSave={sizeRecords.saveSize} syncError={sizeRecords.error} />}
                 {products.length > 0 && (

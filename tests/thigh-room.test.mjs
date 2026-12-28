@@ -58,3 +58,10 @@ test('women: pants that fall down are told in words, never drawn (she would be u
   assert.equal(at(60, true, true).hide, false);    // with a belt they stay up
   assert.equal(at(60, false).hide, false);         // men's page unchanged
 });
+test('a size that falls down is never the suggested one', () => {
+  const s = (o) => ({ hide: false, cantPullOn: false, looseElastic: false, tightThigh: false, fallsDown: false, ...o });
+  const red = s({ hide: true, cantPullOn: true, now: { tone: 'red', waistEase: -6, label: 'Too tight' } }), falls = s({ hide: true, fallsDown: true, now: { tone: 'blue', waistEase: 14, label: 'Too big' } });
+  assert.notEqual(suggestPants([red, falls], true), 1);
+  const ok = s({ now: { tone: 'green', waistEase: 3, label: 'Comfortable at the waist' } });
+  assert.equal(suggestPants([red, ok, falls], true), 1);
+});

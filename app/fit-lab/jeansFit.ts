@@ -35,7 +35,7 @@ export interface JeansNow {
 }
 export interface JeansState {
   /** the elastic is over 4 cm bigger than her waist: it would slip down */ looseElastic: boolean;
-  variant: JeansVariant; tooSmall: boolean; cantPullOn: boolean; noSim: boolean; hide: boolean;
+  variant: JeansVariant; tooSmall: boolean; cantPullOn: boolean; noSim: boolean; /** women: down round her ankles without a belt: words, no picture */ fallsDown: boolean; /** women: never simulated on her, but the size chart has room */ roomByChart: boolean; hide: boolean;
   lock: boolean;           // waist / belly sliders cannot be used with these pants (not simulated on those versions)
   now: JeansNow | null;
   reason: string | null;   // why the jeans are not drawn, in plain words
@@ -216,7 +216,7 @@ export function jeansState(meta: GridMeta, pants: PantsData | null, size: string
     else if (e < 0) { label = e > -TAPE_ERROR ? 'Tight at the waist (borderline: under 2 cm): a larger size is safer' : 'Tight at the waist: try a larger size'; tone = 'red'; }
     // hips only judged on the shopper's own tape (the 3D bodies' hips are estimated): rigid denim cannot stretch round them
     else if (tH !== null && J.chart.hip && eh < 0) { label = eh > -TAPE_ERROR ? 'Tight at the hips (borderline: under 2 cm): a larger size is safer' : 'Tight at the hips: try a larger size'; tone = 'red'; }
-    else if (drop > 30) { label = 'Too big: falls down without a belt'; tone = 'red'; }
+    else if (drop > 30 || fallsDown) { label = 'Too big: falls down without a belt'; tone = 'red'; }
     // a waistband that is not loose but still slides has slipped under a belly, not fallen off loose hips
     else if (drop > 4) { label = e < 6 ? `Slides ${drop.toFixed(0)} cm down under the belly (try the belt)` : `Too big at the waist: slides ${drop.toFixed(0)} cm down onto the hips (try the belt)`; tone = 'blue'; }
     // women: over 10 cm gathered is a loose fit, not a good one (27 Dec 2026 customer review)
@@ -256,10 +256,10 @@ export function jeansState(meta: GridMeta, pants: PantsData | null, size: string
     : noSim ? (simulated ? 'Not available for your exact shape yet: we have tried these on bodies with your height, but not yet with your waist / belly. Tap below to see them with a natural waist and belly.' : 'Not available for your body size yet.')
     : fallsDown ? 'Far too big: without a belt they fall right down, so there is no picture. Try a smaller size, or see them with a belt.'
     : null;
-  return { variant, tooSmall, tightThigh, looseElastic: looseElastic && !(herFills && simulated), cantPullOn, noSim, hide, lock, now, reason, elastic, qualityIssues, herFills: herFills && simulated && !cantPullOn && !tooSmall };
+  return { variant, tooSmall, tightThigh, looseElastic: looseElastic && !(herFills && simulated), cantPullOn, noSim, fallsDown, roomByChart: noSim && !simulated && !!chartRoom && chartRoom.waist >= 0 && chartRoom.hip >= 0, hide, lock, now, reason, elastic, qualityIssues, herFills: herFills && simulated && !cantPullOn && !tooSmall };
 }
 
-type Judged = Pick<JeansState, 'hide' | 'cantPullOn' | 'looseElastic' | 'now' | 'tightThigh'> | null;
+type Judged = Pick<JeansState, 'hide' | 'cantPullOn' | 'looseElastic' | 'now' | 'tightThigh'> & { fallsDown?: boolean } | null;
 /** Index of the size to show as hers, smallest size first; -1 = none. Smallest size that is drawn and not tight. If no
  *  size passes (20 Dec 2026: tape waist 108 got "M, very tight" while the 3XL elastic stretches 9 cm round her): of the
  *  sizes not too tight, with or without a picture, the one with the least room, else the one nearest to having room.
@@ -269,6 +269,7 @@ export function suggestPants(all: Judged[], comfortable = false): number {
   // too tight at her thighs: that size and every smaller one are out (never men: the check is women's only)
   const thigh = all.reduce((n, s, k) => (s?.tightThigh ? k : n), -1);
   if (thigh >= 0) all = all.map((s, k) => (k <= thigh ? null : s));
+  all = all.map(s => (s?.fallsDown ? null : s));   // a size that falls down is never hers (women only: men's is always false)
   // women (25 Dec 2026 reviews): "suggested: Snug" stood beside a "Comfortable" size. A size that says comfortable wins
   if (comfortable) {
     const c = all.findIndex(s => s && !s.hide && !s.looseElastic && s.now?.tone === 'green' && /^Comfortable/.test(s.now.label));
