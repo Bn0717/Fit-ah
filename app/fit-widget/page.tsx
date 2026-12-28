@@ -1094,7 +1094,7 @@ export default function FitWidget() {
             <section key={z} className={`space-y-1 ${big ? 'col-span-2 sm:col-span-1' : ''}`}>
               <div className="flex items-baseline gap-2"><span className="font-semibold">{z}</span>{yours && <span className="text-xs rounded-full px-2" style={{ background: '#1c1917', color: '#fff' }}>suggested</span>}
 </div>
-              {hidden || !pick ? <div className={`w-full flex items-center justify-center p-3 text-center text-sm ${big ? 'aspect-[2/1]' : 'aspect-[3/4]'} sm:aspect-[3/4]`} style={{ background: '#f4efe7', borderRadius: 16, color: herFuller ? '#57534e' : '#b91c1c' }}>{last(z)(st?.reason ?? 'Not available for this body')}</div>
+              {hidden || !pick ? <div className={`w-full flex items-center justify-center p-3 text-center text-sm ${big ? 'aspect-[2/1]' : 'aspect-[3/4]'} sm:aspect-[3/4]`} style={{ background: '#f4efe7', borderRadius: 16, color: herFuller || /^No picture/.test(st?.reason ?? '') ? '#57534e' : '#b91c1c' }}>{last(z)(st?.reason ?? 'Not available for this body')}</div>
                 : <View garment={`${ROOT}/${product}/${mode}/${z}`} side={women ? side : undefined} top={false} look={lookProp} bodyKey={pick.key} centre={meta!.centre} bodyDir={bodyDir} heightM={pick.body.height / 100} />}
               {n && (!hidden || herFuller) && <div className="text-xs space-y-0.5">
                 <div className="font-semibold" style={{ color: TONE[n.tone] }}>{last(z)(n.label)}</div>
@@ -1106,7 +1106,7 @@ export default function FitWidget() {
                 {/* the hips the advice is about: her tape, or the drawn body's */}{women && !!n.chart.hip && <div>Hips: {n.hipEase >= 0 ? `${n.hipEase.toFixed(0)} cm of room` : `${(-n.hipEase).toFixed(0)} cm too small`}</div>}
                 <div>Hem: {(h => h <= 0.5 ? 'rests on the shoes' : `${h.toFixed(0)} cm above the floor${women && h >= 15 ? ' (short on you)' : ''}`)(offH ? hemForHeight(n.hem, pick!.body.height, hUse) : n.hem)}</div>
                 {yours && n.tone === 'amber' && n.waistEase >= 0 && (o => o && <div style={{ opacity: 0.8 }}>The smallest size that closes on you. {o.z} gives {(o.st!.now!.waistEase - n.waistEase).toFixed(1)} cm more room.</div>)(rows.find(r => !r.yours && r.st?.now?.tone === 'green' && r.st.now.waistEase > n.waistEase))}
-                {n.drop > 1 && <div>Slips {n.drop.toFixed(0)} cm without a belt</div>}
+                {/* women: not again when the line above already says how far it slides */}{n.drop > 1 && !(women && /slides \d/i.test(n.label)) && <div>Slips {n.drop.toFixed(0)} cm without a belt</div>}
               </div>}
             </section>
           );
