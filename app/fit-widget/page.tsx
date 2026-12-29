@@ -285,7 +285,9 @@ export default function FitWidget() {
       if (cropped) L.push('Hips: it ends above them.');
       else if (c) {
         const r = Math.round(c * 2 - wh.hip);
-        L.push(r < 0 ? `Hips: ${-r} cm more than the hem; it may ride up.` : r < 4 ? `Hips: ${r} cm of room at the hem; it may sit close.`
+        // 917 simulated tees (28 Dec 2026): over ~12 cm of room the hem hangs free, under ~9 cm it sits about 4 cm higher
+        L.push(r < 0 ? `Hips: ${-r} cm more than the hem; it will likely catch on your hips and ride up.` : r < 4 ? `Hips: ${r === 0 ? 'no room' : `only ${r} cm of room`} at the hem; it may catch on your hips and ride up.`
+          : r < 9 ? `Hips: ${r} cm of room at the hem; it sits close and may end a little higher${dH > 0 ? ' than drawn' : ''}.`
           : `Hips: ${r} cm of room at the hem, ${dH > 0 ? 'closer' : 'looser'} than drawn.`);
       } else L.push(`Hips: ${dH > 0 ? 'closer' : 'looser'} on you than shown.`);
     } else if (tops?.[z]?.chart?.chest && !(n.hem_front_cm != null && n.crotch_cm != null && (n.hem_front_cm - n.crotch_cm) / pick.body.height * 100 >= 9)) {
