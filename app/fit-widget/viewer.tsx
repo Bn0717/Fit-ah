@@ -5,8 +5,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { layerShirtOverPants, pushOutside, pushOutsideLegs } from '../fit-lab/engine';
 import { crashedBefore, lastCrash, note, reloadLighter } from './crashGuard';
 import { beltGroup } from './beltMesh';
-import { hemDistance } from './stitch';
-import { easeOver, uncoveredSkin } from './outfit';
+import { hemDistance, turnBack } from './stitch';
+import { easeOver, overSeat, uncoveredSkin } from './outfit';
 import { SKIN_VERTS, bandOf, drapeTop, paintBand, torsoMask, tuckFeet } from './bandeau';
 import { browColour, HAIR_COLOURS, hairShade, nearHair, paintHairline, headFrame, lashColour, pushHairOut, relaxHands, scalpColour, setHairShade, type LookIndex } from './look';
 import { packMeshes, scalpShell, type LookPack } from './lookMesh';
@@ -254,7 +254,7 @@ function build(THREE: typeof import('three'), L: Loaded, sh: Shape, tex: Map<str
     if (Np) {
       const g = new THREE.BufferGeometry(), { idx, uv } = arrays[pi];
       g.setAttribute('position', new THREE.BufferAttribute(P.subarray(vo * 3, (vo + p.verts) * 3), 3));
-      g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); if (sewn) g.setAttribute('hemD', new THREE.BufferAttribute(sewn.subarray(vo, vo + p.verts), 1)); g.setIndex(new THREE.BufferAttribute(idx, 1));
+      g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); if (sewn) g.setAttribute('hemD', new THREE.BufferAttribute(sewn.subarray(vo, vo + p.verts), 1)); g.setIndex(new THREE.BufferAttribute(sewn ? turnBack(P.subarray(vo * 3, (vo + p.verts) * 3), Np, idx) : idx, 1));
       g.setAttribute('normal', new THREE.BufferAttribute(Np, 3));
       const mat = new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0, side: THREE.DoubleSide, color: p.color ? new THREE.Color(p.color[0], p.color[1], p.color[2]) : 0xffffff });
       const t = p.texture ? tex.get(p.texture) : null; if (t) applyTex(mat, t);
@@ -577,6 +577,8 @@ export function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, fr
       // tee over pants: the tee moves out over the pants as one sheet and the waistband is pressed in under it, as the men's outfits
       const both = teeP && teeL ? shapeCached(`outfit ${garment} ${tee!.garment} ${tee!.key} ${bodyKey}`, () => {
         const T = decode(teeP), D = decode(pantsP), own = T.P.slice(); layerShirtOverPants([T.P], [D.P]); pushOutsideLegs(T.P, D.P); easeOver(own, T.P);
+        let band = 0; for (let i = 1; i < D.P.length; i += 3) band = Math.max(band, D.P[i]);
+        overSeat(T.P, band);
         return { tee: shapeOf(teeL, T, () => false), pants: shapeOf(pantsL, D, () => false), skin: uncoveredSkin(partAt(bodyL, bodyD.P, 0), arraysOf(bodyL)[0].idx, D.P) };
       }) : null;
       const gD = both?.pants ?? shapeCached(`garment ${garment} ${bodyDir} ${bodyKey} ${top}`, () => {

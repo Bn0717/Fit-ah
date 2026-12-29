@@ -73,3 +73,34 @@ export function easeOver(before: ArrayLike<number>, after: Float32Array, reach =
     if (want > now && now > 1e-4) { const k = want / now; after[i] = cx + (after[i] - cx) * k; after[i + 2] = cz + (after[i + 2] - cz) * k; }
   }
 }
+
+/** The tee's back above her seat: cloth resting on the seat slopes into it (at most 0.65 cm out per cm down); some simulated tees
+ *  tuck into the small of the back and jump out like a knob. Back only (70 degrees each side, fading), from the hem up to top (the
+ *  pants' waistband), so sleeves and front stay. Only ever moves out. Changes P. */
+export function overSeat(P: Float32Array, top: number, slope = 0.65) {
+  const A = 28, SPAN = Math.PI * 70 / 180, STEP = 0.01; let lo = Infinity, cx = 0, cz = 0, c = 0;
+  for (let i = 0; i < P.length; i += 3) { lo = Math.min(lo, P[i + 1]); if (P[i + 1] < top) { cx += P[i]; cz += P[i + 2]; c++; } }
+  const H = Math.ceil((top - lo) / STEP) + 1; if (!c || !(H > 8)) return;
+  cx /= c; cz /= c;
+  const turn = (i: number) => Math.atan2(P[i] - cx, cz - P[i + 2]), R = new Float32Array(H * A);   // 0 = straight behind her
+  for (let i = 0; i < P.length; i += 3) {
+    const t = turn(i), h = Math.round((P[i + 1] - lo) / STEP); if (Math.abs(t) >= SPAN || h < 0 || h >= H) continue;
+    const k = h * A + Math.floor((t / SPAN + 1) / 2 * A); R[k] = Math.max(R[k], Math.hypot(P[i] - cx, P[i + 2] - cz));
+  }
+  let M = new Float32Array(H * A);
+  for (let a = 0; a < A; a++) { let w = 0; for (let h = 0; h < H; h++) { const r = R[h * A + a]; w = Math.max(r, w - slope * STEP); if (r) M[h * A + a] = w - r; else if (h) M[h * A + a] = M[(h - 1) * A + a]; } }
+  for (let pass = 0; pass < 3; pass++) {
+    const n = new Float32Array(H * A);
+    for (let h = 0; h < H; h++) for (let a = 0; a < A; a++) {
+      let t = 0, k = 0; for (let y = Math.max(0, h - 1); y <= Math.min(H - 1, h + 1); y++) for (let q = Math.max(0, a - 1); q <= Math.min(A - 1, a + 1); q++) { t += M[y * A + q]; k++; }
+      n[h * A + a] = Math.max(M[h * A + a], t / k);   // softened outwards only: less than needed would leave a nick
+    }
+    M = n;
+  }
+  for (let i = 0; i < P.length; i += 3) {
+    const t = turn(i), y = (P[i + 1] - lo) / STEP; if (Math.abs(t) >= SPAN || y >= H - 1) continue;
+    const h = Math.floor(y), v = y - h, u = Math.min(A - 1.001, Math.max(0, (t / SPAN + 1) / 2 * A - 0.5)), a = Math.floor(u), f = u - a, at = (q: number) => M[q * A + a] * (1 - f) + M[q * A + a + 1] * f;
+    const out = (at(h) * (1 - v) + at(h + 1) * v) * Math.min(1, 2 * Math.cos(t / SPAN * Math.PI / 2)) * Math.min(1, (H - 1 - y) / 6), r = Math.hypot(P[i] - cx, P[i + 2] - cz);
+    if (out > 0 && r > 1e-4) { P[i] += (P[i] - cx) / r * out; P[i + 2] += (P[i + 2] - cz) / r * out; }
+  }
+}

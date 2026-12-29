@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { easeOver, teeBody, uncoveredSkin } from '../app/fit-widget/outfit.ts';
-import { hemDistance } from '../app/fit-widget/stitch.ts';
+import { easeOver, overSeat, teeBody, uncoveredSkin } from '../app/fit-widget/outfit.ts';
+import { hemDistance, turnBack } from '../app/fit-widget/stitch.ts';
 
 // a tube of skin (or cloth) from y0 to y1 round (cx, 0)
 const tube = (cx, r, y0, y1, step = 0.02, n = 12) => {
@@ -39,4 +39,20 @@ test('a tee pushed out over the hips is eased out above them: no step, never inw
 test('hem stitching: distance grows from the bottom edge, the neck (highest open edge) is not a hem', () => {
   const t = tube(0, 0.15, 0.7, 1.4, 0.01, 40), D = hemDistance(t.P, t.I), at = y => D[Math.round((y - 0.7) / 0.01) * 40];
   assert.equal(at(0.7), 0); assert.ok(Math.abs(at(0.72) - 0.02) < 1e-4); assert.ok(Math.abs(at(1.0) - 0.05) < 1e-6 && Math.abs(at(1.4) - 0.05) < 1e-6);
+});
+
+test('the back slopes into the seat: no jump, front and the cloth above the waistband stay', () => {
+  const t = tube(0, 0.15, 0.7, 1.4, 0.01, 72).P, P = Float32Array.from(t);
+  for (let i = 0; i < P.length; i += 3) if (P[i + 2] < 0) P[i + 2] *= (0.15 + Math.min(0.04, Math.max(0, 0.94 - P[i + 1]))) / 0.15;   // out 4 cm within 4 cm of height, as measured
+  const before = P.slice(); overSeat(P, 1.05);
+  const back = y => { let m = 0; for (let i = 0; i < P.length; i += 3) if (Math.abs(P[i + 1] - y) < 0.004) m = Math.min(m, P[i + 2]); return -m; };
+  for (let y = 0.86; y < 1; y += 0.01) assert.ok(back(y) - back(y + 0.01) < 0.0085, `still steep at ${y.toFixed(2)}`);
+  assert.ok(back(0.94) > 0.158 && Math.abs(back(0.8) - 0.19) < 0.001);
+  for (let i = 0; i < P.length; i += 3) if (P[i + 1] > 1.051 || P[i + 2] > 0.06) assert.ok(Math.abs(P[i + 2] - before[i + 2]) < 1e-6);
+});
+
+test('a triangle lying the wrong way round is turned back, a clean cloth is left as it is', () => {
+  const P = [0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0], N = [0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1], good = Uint16Array.from([0, 1, 2, 1, 3, 2]);
+  assert.equal(turnBack(P, N, good), good);
+  assert.deepEqual([...turnBack(P, N, Uint16Array.from([0, 1, 2, 1, 2, 3]))], [...good]);
 });

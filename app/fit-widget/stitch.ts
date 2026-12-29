@@ -33,3 +33,16 @@ export function hemDistance(P: ArrayLike<number>, idx: ArrayLike<number>, far = 
   for (let i = 0; i < n; i++) D[i] = D[same[i]];
   return D;
 }
+
+/** Triangles lying the wrong way round in a fold (seen as a black dot on a white shoulder) are turned back: their two last corners
+ *  change places. N: the smooth normals of the same points. Returns idx itself when there are none. */
+export function turnBack<T extends Uint16Array | Uint32Array>(P: ArrayLike<number>, N: ArrayLike<number>, idx: T): T {
+  let out: T | null = null;
+  for (let t = 0; t < idx.length; t += 3) {
+    const a = idx[t] * 3, b = idx[t + 1] * 3, c = idx[t + 2] * 3;
+    const ux = P[b] - P[a], uy = P[b + 1] - P[a + 1], uz = P[b + 2] - P[a + 2], vx = P[c] - P[a], vy = P[c + 1] - P[a + 1], vz = P[c + 2] - P[a + 2];
+    const s = (uy * vz - uz * vy) * (N[a] + N[b] + N[c]) + (uz * vx - ux * vz) * (N[a + 1] + N[b + 1] + N[c + 1]) + (ux * vy - uy * vx) * (N[a + 2] + N[b + 2] + N[c + 2]);
+    if (s < 0) { out ??= idx.slice() as T; out[t + 1] = idx[t + 2]; out[t + 2] = idx[t + 1]; }
+  }
+  return out ?? idx;
+}
