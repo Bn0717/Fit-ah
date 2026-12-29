@@ -27,7 +27,7 @@ import { applyStaticLayers, refreshStaticNormals, elasticBandColor, blendFitAttr
   type Size, type ViewMode, type GridMeta, withShirt, type ShirtProduct, type Tape, type ShirtNums, type Variant, type ProductWalk, type WalkTrack, type JeansSim, type JeansBody, jeansVarWeights, shirtPose, shirtGrid } from './engine';
 import { guessTape } from './pantsBody';
 import { again } from './download';
-import { useWomenBottoms, useWomenPants, WomenPantsPanel, WomenPantsView } from './WomenPants';
+import { useTeeOver, useWomenBottoms, useWomenPants, useWomenTees, WomenPantsPanel, WomenPantsView } from './WomenPants';
 import { WardrobeGrid, AddItemModal, ItemModal, PantsModal, type PantsChart, type PantsSizeFit, loadStored, storeItem, unstoreItem, type LabItem, type SizeFit } from './Wardrobe';
 import { XIN_GRID_DIR, xinWalkAssets } from './xinAssets';
 import { BODY_GRID_DIR, BODY_WALK_DIR, WOMEN_WALK_DIR, GRID_META_URL, WOMEN_BODY_DIR, WOMEN_ARMSDOWN_DIR, PRODUCTS_INDEX_URL, TOPS_INDEX_URL, GON as GON_FILES, XIN } from './paths';
@@ -844,7 +844,12 @@ function FitLab({ women, startOpen, onBody }: { women: boolean; startOpen: boole
     const j = herPants.judged, z = herPants.info?.sizes; if (!j || !z || !autoSize) return;
     setJeansSize(j.suggested ?? z[Math.max(0, j.states.findLastIndex(s => !!s?.now))]);
   }, [herPants.judged, herPants.info, autoSize]);
-  useEffect(() => { if (women && shirtOn) setJeansSize(null); }, [women, shirtOn]);   // a tee goes on: the pants come off
+  // a tee with light files is worn over them; any other top (the Gon tee, a photo shirt) still takes the pants off
+  const herTees = useWomenTees(women), teeDir = (topProduct && herTees?.[topProduct.id]) || null;
+  const teeHex = topProduct && topColour[topProduct.id] ? currentHex(topProduct, topColour) : null;
+  const herTee = React.useMemo(() => (herPantsOn && shirtOn && teeDir ? { dir: teeDir, size, color: teeHex } : null), [herPantsOn, shirtOn, teeDir, size, teeHex]);
+  const teeOver = useTeeOver(herTee, herPants);
+  useEffect(() => { if (women && shirtOn && herTees && !teeDir) setJeansSize(null); }, [women, shirtOn, herTees, teeDir]);
   useEffect(() => { sceneRef.current.paused = !roomOpen || herPantsOn; }, [roomOpen, herPantsOn]);
   const varDelta = (v: Variant, m: keyof ShirtNums) => {
     const g = meta!.shirt_var_grid?.[size];
@@ -1098,7 +1103,7 @@ function FitLab({ women, startOpen, onBody }: { women: boolean; startOpen: boole
   const bottomOn = !jeansSize ? '' : pantsId === 'xin' ? (pantsSkin ?? 'xin') : pantsId;
   const putOnBottom = (it: LabItem, sz: string) => {
     if (women) { if (!womenList.find(x => x.row.id === it.id)?.info.sizes.includes(sz)) sz = '';   // not a size of these (any more): the suggested one
-      setWalking(false); setMode('fabric'); setShirtOn(false); setAutoSize(!sz); setPantsId(it.id); setJeansSize(sz || '…'); return; }   // '…' = the suggested size, once it is known
+      setWalking(false); setMode('fabric'); if (!teeDir) setShirtOn(false); setAutoSize(!sz); setPantsId(it.id); setJeansSize(sz || '…'); return; }   // '…' = the suggested size, once it is known
     if (pantsItems.some(p => p.id === it.id)) { setPantsSkin(it.id); setPantsId('xin'); }
     else { setPantsSkin(null); setPantsId(it.id); }
     setJeansSize(sz);
@@ -1292,7 +1297,7 @@ function FitLab({ women, startOpen, onBody }: { women: boolean; startOpen: boole
   // women's pants card: straight under the clothes while she wears pants, below the tops when she does not
   const herBottoms = hasBottoms && <section className="rounded-2xl p-5 shadow-sm space-y-3" style={{ background: '#fff' }}>
     <h2 className="font-semibold">Bottoms</h2>
-    <WomenPantsPanel p={herPants} size={herPantsOn ? jeansSize : null} onSize={z => { setAutoSize(false); setJeansSize(z); }} belt={belt} onBelt={setBelt} want={herWant} given={{ ...herGiven, inseam: herLeg }} onTape={t => setHerTape(h => ({ ...h, ...t }))} />
+    <WomenPantsPanel over={teeOver} p={herPants} size={herPantsOn ? jeansSize : null} onSize={z => { setAutoSize(false); setJeansSize(z); }} belt={belt} onBelt={setBelt} want={herWant} given={{ ...herGiven, inseam: herLeg }} onTape={t => setHerTape(h => ({ ...h, ...t }))} />
     {herPantsOn && herPants.info && <SavedSizeControl key={pantsId} itemId={pantsId} name={herPants.info.name} sizes={herPants.info.sizes} recommended={herPants.judged?.suggested ?? null} savedSize={sizeRecords.sizes[pantsId]} previewSize={jeansSize ?? undefined} onSave={sizeRecords.saveSize} syncError={sizeRecords.error} />}
   </section>;
   return (
@@ -1426,7 +1431,7 @@ function FitLab({ women, startOpen, onBody }: { women: boolean; startOpen: boole
           <div className="relative min-h-0 flex-1 overflow-hidden" style={{ background: '#fff' }}>
           {/* absolute: the canvas's own pixel size never feeds back into the layout */}
           <canvas ref={canvasRef} className="absolute inset-0 block h-full w-full touch-none" />
-          {herPantsOn && roomOpen && <WomenPantsView p={herPants} size={jeansSize!} belt={belt} looks={looks} look={look} noLooks={noLooks} tone={skinTone} height={herH} leg={herLeg} />}
+          {herPantsOn && roomOpen && <WomenPantsView over={teeOver} p={herPants} size={jeansSize!} belt={belt} looks={looks} look={look} noLooks={noLooks} tone={skinTone} height={herH} leg={herLeg} />}
             {(loading || error) && (
                 <div className="absolute inset-0 flex items-center justify-center text-sm" style={{ color: error ? C.red : C.navy }}>
                   {error || <ModelSkeleton />}
@@ -1531,7 +1536,7 @@ function FitLab({ women, startOpen, onBody }: { women: boolean; startOpen: boole
                       style={shirtOn && size === s ? { background: C.navy, color: '#fff' } : { background: C.cream }}>{s}</button>
                   ))}
                 </div>
-                {!herPantsOn && (p => p && <div className="mt-3"><ColourSwatches product={p} chosen={topColour} onPick={pickTopColour} /></div>)(topProduct ?? userColourProduct(items.find(i => i.id === activeId)))}
+                {(!herPantsOn || !!teeDir) && (p => p && <div className="mt-3"><ColourSwatches product={p} chosen={topColour} onPick={pickTopColour} /></div>)(topProduct ?? userColourProduct(items.find(i => i.id === activeId)))}
                 {meta?.walk && !topProduct && <div className="mt-2 text-xs" style={{ opacity: 0.6 }}>
                   {SIZES.some(s => !meta.walk!.sizes[s]) && <> · still simulating: {SIZES.filter(s => !meta.walk!.sizes[s]).join(', ')}</>}
                 </div>}

@@ -2,9 +2,10 @@
 // The 3D picture of one garment on one simulated body, as light files (scripts/fitlab/split_bodies.mjs): used by the shop
 // widget (page.tsx) and by the fitting room for women's pants. One WebGL renderer for every view on the page.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { pushOutside, pushOutsideLegs } from '../fit-lab/engine';
+import { layerShirtOverPants, pushOutside, pushOutsideLegs } from '../fit-lab/engine';
 import { crashedBefore, lastCrash, note, reloadLighter } from './crashGuard';
 import { beltGroup } from './beltMesh';
+import { uncoveredSkin } from './outfit';
 import { SKIN_VERTS, bandOf, drapeTop, paintBand, torsoMask, tuckFeet } from './bandeau';
 import { browColour, HAIR_COLOURS, hairShade, nearHair, paintHairline, headFrame, lashColour, pushHairOut, relaxHands, scalpColour, setHairShade, type LookIndex } from './look';
 import { packMeshes, scalpShell, type LookPack } from './lookMesh';
@@ -437,12 +438,17 @@ function setContent(s: Stage, g: import('three').Group | null) {
 // pants (framed neck to floor, the body's basic leggings hidden under them); heightM = the body's height, for framing;
 // dress (fitting room): the whole person fills the box it is in, head to floor, with this look instead
 // belt (women's pants): the belt that holds them up is drawn too
+// over (women's pants): a tee worn over them, simulated on the same body; its folder, and the centre and folder of the bodies it
+// was made on (she is drawn as that body: the arms are where its sleeves are)
 // look (women): hair / brows / skin tone on the body, and the picture framed from the hair down to below the hem
-export function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, frame, side, onReach, dress, belt = false }: { belt?: boolean; dress?: Dress | null; side?: { back: boolean; turn: () => void }; garment: string; top: boolean; bodyKey: string; centre: string; bodyDir: string; heightM: number; look?: LookProp | null; frame?: { bot?: number; r?: number; wide: boolean } | null; onReach?: (bot: number, r: number) => void }) {
+/** key: the tee's own body (outfit.ts); color: the colour she chose (null = the tee's own) */
+export type Over = { garment: string; key: string; centre: string; bodyDir: string; color: string | null };
+export function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, frame, side, onReach, dress, belt = false, over = null }: { over?: Over | null; belt?: boolean; dress?: Dress | null; side?: { back: boolean; turn: () => void }; garment: string; top: boolean; bodyKey: string; centre: string; bodyDir: string; heightM: number; look?: LookProp | null; frame?: { bot?: number; r?: number; wide: boolean } | null; onReach?: (bot: number, r: number) => void }) {
   const ref = useRef<HTMLDivElement>(null); const [err, setErr] = useState(''), [lookErr, setLookErr] = useState(false);
   const stage = useRef<Promise<Stage | null> | null>(null);
   const lookRef = useRef<LookProp | null>(null), dressRef = useRef<Dress | null>(null), full = !!dress;
   const backRef = useRef(!!side?.back);
+  const ownBody = bodyDir, overG = over?.garment, overK = over?.key, overC = over?.centre, overB = over?.bodyDir, overColor = over?.color ?? null;
   const soft = bodyDir.includes('women');   // women: a gentler key light and more fill, so the face has no hard shadows round the nose and mouth
   // the page's shared frame (lowest point and widest reach over every shown card, metres, rounded to mm so a re-report
   // never loops); this card reports its own through onReach (a ref: not a picture dependency)
@@ -505,9 +511,10 @@ export function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, fr
   // the picture: a new size / body loads (from the page's cache when seen before) and replaces the old meshes
   useEffect(() => {
     let dead = false;
-    const ready = stage.current, file = (k: string) => k === centre ? '_base' : k;
+    const ready = stage.current, file = (k: string, c = centre) => k === c ? '_base' : k;
+    const tee = overG ? { garment: overG, key: overK!, centre: overC!, bodyDir: overB! } : null, bodyDir = tee?.bodyDir ?? ownBody;
     // the two files of this body start at once (with the shared files); dropped if the body changes before they arrive
-    const bodyF = wantBody(`${ROOT}/${bodyDir}`, file(bodyKey)), garmentF = wantBody(garment, file(bodyKey));
+    const bodyF = wantBody(`${ROOT}/${bodyDir}`, file(tee?.key ?? bodyKey, tee?.centre)), garmentF = wantBody(garment, file(bodyKey)), teeF = tee && wantBody(tee.garment, file(tee.key, tee.centre));
     const bases = Promise.all([loadBase(`${ROOT}/${bodyDir}`), loadBase(garment)]);   // while three.js loads
     // the product's pictures and the body's skin start downloading as soon as their names are known (not after three.js)
     const early: string[] = [];
@@ -517,6 +524,7 @@ export function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, fr
       if (b.base.parts[0].texture) urls.push(`${b.dir}/${b.base.parts[0].texture}`);
       for (const u of urls) { const v = prefetchTex(u); if (v) early.push(v); }
     }).catch(() => {});
+    const teeBase = tee && loadBase(tee.garment); teeBase?.catch(() => {});
     (async () => {
       const s = await ready; if (!s || dead) return;
       setErr('');   // the size before may have failed
@@ -526,20 +534,25 @@ export function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, fr
       // the product's textures and the body's skin (always in the picture) start now; the body's other textures wait
       // until the framing is known (a part that is hidden or never in the picture is not downloaded)
       const pantsTP = loadTextures(THREE, pantsL); void loadTextures(THREE, bodyL, i => i === 0);
-      const [bodyP, pantsP] = await Promise.all([bodyF.p, garmentF.p]);
+      const [bodyP, pantsP, teeP, teeL] = await Promise.all([bodyF.p, garmentF.p, teeF?.p, teeBase]);
       if (dead) return;
       const L = lookRef.current, hidden = new Set(L ? L.idx.hide_parts : []);
       // the body's basic layer is under the product; with a look, the body's own (men's) hair is not drawn
-      const hide = (p: Part) => p.mesh === (top ? 'Top' : 'Pants') || hidden.has(p.mesh);
+      const hide = (p: Part) => p.mesh === (top ? 'Top' : 'Pants') || (!!tee && p.mesh === 'Top') || hidden.has(p.mesh);
       // the body's shape is made once per body and shared by every size card (and kept for going back to it)
       const relax = HANDS && top && !bodyDir.endsWith('_apose');
-      const bodyD = shapeCached(`body ${bodyDir} ${bodyKey} ${top} ${relax} ${[...hidden].join(',')}`, () => {
+      const bodyD = shapeCached(`body ${bodyDir} ${tee?.key ?? bodyKey} ${top} ${!!tee} ${relax} ${[...hidden].join(',')}`, () => {
         const D = decode(bodyP);
         // relaxed hands (round 4: on; ?hands=0 shows them as simulated): arms-down bodies, body vertices past the knuckles only
         if (relax) relaxHands(partOf(bodyL, D.P, bodyL.base.parts[0].mesh)!, arraysOf(bodyL)[0].idx, heightM, soft ? 0.6 : 1.0);
         return shapeOf(bodyL, D, hide);
       });
-      const gD = shapeCached(`garment ${garment} ${bodyDir} ${bodyKey} ${top}`, () => {
+      // tee over pants: the tee moves out over the pants as one sheet and the waistband is pressed in under it, as the men's outfits
+      const both = teeP && teeL ? shapeCached(`outfit ${garment} ${tee!.garment} ${tee!.key} ${bodyKey}`, () => {
+        const T = decode(teeP), D = decode(pantsP); layerShirtOverPants([T.P], [D.P]); pushOutsideLegs(T.P, D.P);
+        return { tee: shapeOf(teeL, T, () => false), pants: shapeOf(pantsL, D, () => false), skin: uncoveredSkin(partAt(bodyL, bodyD.P, 0), arraysOf(bodyL)[0].idx, D.P) };
+      }) : null;
+      const gD = both?.pants ?? shapeCached(`garment ${garment} ${bodyDir} ${bodyKey} ${top}`, () => {
         const D = decode(pantsP);
         // a top was simulated on the skin: it is moved out over the body's basic leggings (engine.ts pushOutside), or
         // they poke through its hem. Only the shirt moves: the leggings are painted on the skin, so pressing them in
@@ -588,11 +601,15 @@ export function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, fr
         return false;
       };
       const v0 = view(), parts = bodyL.base.parts;
-      const [bodyT, pantsT] = await Promise.all([loadTextures(THREE, bodyL, i => i === 0 || (!hide(parts[i]) && !own(parts[i]) && inPicture(partAt(bodyL, bodyD.P, i), v0))), pantsTP]);
+      const [bodyT, pantsT, teeT] = await Promise.all([loadTextures(THREE, bodyL, i => i === 0 || (!hide(parts[i]) && !own(parts[i]) && inPicture(partAt(bodyL, bodyD.P, i), v0))), pantsTP, teeL ? loadTextures(THREE, teeL) : null]);
       if (dead) return;
       const g = new THREE.Group();
       const bodyG = build(THREE, bodyL, bodyD, bodyT);
-      const topAt = top ? -1 : parts.findIndex(p => p.mesh === 'Top');
+      const feetIn = (pos: Float32Array, nor: Float32Array) => {
+        const shoes = parts.findIndex(p => p.mesh.startsWith('shoes')); if (shoes < 0) return;
+        const S = partAt(bodyL, bodyD.P, shoes); let hi = 0; for (let i = 1; i < S.length; i += 3) hi = Math.max(hi, S[i]); tuckFeet(pos, nor, hi);
+      };
+      const topAt = top || tee ? -1 : parts.findIndex(p => p.mesh === 'Top');
       if (topAt >= 0 && parts[0].verts === SKIN_VERTS) {   // pants pages, women: her basic top with straight edges
         const band = bandOf(partAt(bodyL, bodyD.P, topAt)), of = (i: number) => bodyG.children.find(o => o.userData.part === i) as import('three').Mesh;
         // long enough to tuck into the pants (a sliver of skin showed above some waistbands), up to 6 cm lower than the patch
@@ -602,13 +619,18 @@ export function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, fr
         paintBand(skin.material as import('three').MeshStandardMaterial, skin.geometry, new THREE.BufferAttribute(torso, 1), band, (topM.material as import('three').MeshStandardMaterial).color);
         // the skin itself becomes the fabric, evened out as a knit top is; the top's own layer copied every detail of the chest and hid parts of a close waistband
         const d = drapeTop(partAt(bodyL, bodyD.P, 0), arraysOf(bodyL)[0].idx, bodyD.N[0]!, torso, band, Math.max(band.lo, waist));
-        const shoes = parts.findIndex(p => p.mesh.startsWith('shoes'));
-        if (shoes >= 0) { const S = partAt(bodyL, bodyD.P, shoes); let hi = 0; for (let i = 1; i < S.length; i += 3) hi = Math.max(hi, S[i]); tuckFeet(d.pos, d.nor, hi); }
+        feetIn(d.pos, d.nor);
         skin.geometry.setAttribute('position', new THREE.BufferAttribute(d.pos, 3)); skin.geometry.setAttribute('normal', new THREE.BufferAttribute(d.nor, 3));
         topM.visible = false;
       }
       g.add(bodyG); g.add(build(THREE, pantsL, gD, pantsT, INSIDE[soft && top ? 'shaded' : 'lit'], top ? OVER : 0, soft && !top ? SHEEN : 0));
-      if (belt) { const b = beltGroup(THREE, gD.P); if (b) g.add(b); }
+      if (both) {
+        const T = build(THREE, teeL!, both.tee, teeT!, INSIDE[soft ? 'shaded' : 'lit'], OVER, overColor ? SHEEN : 0); g.add(T);
+        if (overColor) for (const o of T.children) { const m = (o as import('three').Mesh).material as import('three').MeshStandardMaterial; m.map = null; m.color.set(overColor); }
+        const skin = bodyG.children.find(o => o.userData.part === 0) as import('three').Mesh; skin.geometry.setIndex(new THREE.BufferAttribute(both.skin, 1));
+        const pos = partAt(bodyL, bodyD.P, 0).slice(); feetIn(pos, bodyD.N[0]!); skin.geometry.setAttribute('position', new THREE.BufferAttribute(pos, 3));   // a copy: the body is shared
+      }
+      else if (belt) { const b = beltGroup(THREE, gD.P); if (b) g.add(b); }
       // shaders compiled (in parallel where the GPU driver can) before the swap: the first draw of a new product used
       // to stall the page while ~8 shader variants compiled on the main thread
       // bounded: on a context lost meanwhile, three's readiness poll never settles (the card would stay blank). That
@@ -641,11 +663,11 @@ export function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, fr
       if (!dead) setLookErr(false);
     })().catch(e => { if (!dead) setErr(String(e)); });
     return () => {
-      dead = true; bodyF.drop(); garmentF.drop();
+      dead = true; bodyF.drop(); garmentF.drop(); teeF?.drop();
       // early pictures this picture never made: their bytes are let go (a later load downloads them again)
       for (const u of early) if (!cache.has(`tex ${u}`)) cache.delete(`texfile ${u}`);
     };
-  }, [garment, top, bodyKey, centre, bodyDir, heightM, soft, full, belt]);
+  }, [garment, top, bodyKey, centre, ownBody, heightM, soft, full, belt, overG, overK, overC, overB, overColor]);
   // the page's shared frame changed (another card reported its reach): only the camera moves
   useEffect(() => { stage.current?.then(s => s?.ctx?.reframe()).catch(() => {}); }, [fb, fr, fw]);
   // a new look on the same picture: only the hair / skin change
