@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { easeOver, teeBody, uncoveredSkin } from '../app/fit-widget/outfit.ts';
+import { hemDistance } from '../app/fit-widget/stitch.ts';
 
 // a tube of skin (or cloth) from y0 to y1 round (cx, 0)
 const tube = (cx, r, y0, y1, step = 0.02, n = 12) => {
@@ -33,4 +34,9 @@ test('a tee pushed out over the hips is eased out above them: no step, never inw
   const r = y => { let m = 0, c = 0; for (let i = 0; i < tee.length; i += 3) if (Math.abs(tee[i + 1] - y) < 0.004) { m += Math.hypot(over[i], over[i + 2]); c++; } return m / c; };
   for (let y = 0.72; y < 1.3; y += 0.01) assert.ok(r(y) - r(y + 0.01) < 0.004, `step at ${y.toFixed(2)}`);
   assert.ok(r(1.0) > 0.155 && Math.abs(r(1.3) - 0.15) < 1e-4 && r(0.8) >= 0.1699);
+});
+
+test('hem stitching: distance grows from the bottom edge, the neck (highest open edge) is not a hem', () => {
+  const t = tube(0, 0.15, 0.7, 1.4, 0.01, 40), D = hemDistance(t.P, t.I), at = y => D[Math.round((y - 0.7) / 0.01) * 40];
+  assert.equal(at(0.7), 0); assert.ok(Math.abs(at(0.72) - 0.02) < 1e-4); assert.ok(Math.abs(at(1.0) - 0.05) < 1e-6 && Math.abs(at(1.4) - 0.05) < 1e-6);
 });

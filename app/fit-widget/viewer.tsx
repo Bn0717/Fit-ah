@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { layerShirtOverPants, pushOutside, pushOutsideLegs } from '../fit-lab/engine';
 import { crashedBefore, lastCrash, note, reloadLighter } from './crashGuard';
 import { beltGroup } from './beltMesh';
+import { hemDistance } from './stitch';
 import { easeOver, uncoveredSkin } from './outfit';
 import { SKIN_VERTS, bandOf, drapeTop, paintBand, torsoMask, tuckFeet } from './bandeau';
 import { browColour, HAIR_COLOURS, hairShade, nearHair, paintHairline, headFrame, lashColour, pushHairOut, relaxHands, scalpColour, setHairShade, type LookIndex } from './look';
@@ -245,7 +246,7 @@ const SHEEN = 0.04;
 // a tee in a dark colour was one flat shape: cotton's shine, on the side of the folds turned to the window. None on light cloth
 const FOLDS = 0.04;
 const OVER = 0.005;   // 5 mm: the leggings were up to 4 mm outside (XS on 145 cm / bust 80); 3 mm left specks
-function build(THREE: typeof import('three'), L: Loaded, sh: Shape, tex: Map<string, Tex | null>, inside: { glow: number; shade: number } | null = null, overM = 0, sheen = 0, folds = 0) {
+function build(THREE: typeof import('three'), L: Loaded, sh: Shape, tex: Map<string, Tex | null>, inside: { glow: number; shade: number } | null = null, overM = 0, sheen = 0, folds = 0, sewn: Float32Array | null = null) {
   const { P, N } = sh, arrays = arraysOf(L);
   const group = new THREE.Group(); let vo = 0;
   L.base.parts.forEach((p, pi) => {
@@ -253,17 +254,23 @@ function build(THREE: typeof import('three'), L: Loaded, sh: Shape, tex: Map<str
     if (Np) {
       const g = new THREE.BufferGeometry(), { idx, uv } = arrays[pi];
       g.setAttribute('position', new THREE.BufferAttribute(P.subarray(vo * 3, (vo + p.verts) * 3), 3));
-      g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setIndex(new THREE.BufferAttribute(idx, 1));
+      g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); if (sewn) g.setAttribute('hemD', new THREE.BufferAttribute(sewn.subarray(vo, vo + p.verts), 1)); g.setIndex(new THREE.BufferAttribute(idx, 1));
       g.setAttribute('normal', new THREE.BufferAttribute(Np, 3));
       const mat = new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0, side: THREE.DoubleSide, color: p.color ? new THREE.Color(p.color[0], p.color[1], p.color[2]) : 0xffffff });
       const t = p.texture ? tex.get(p.texture) : null; if (t) applyTex(mat, t);
       if (inside) {
         mat.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n\tif (!gl_FrontFacing) { diffuseColor.rgb *= ${inside.shade.toFixed(2)}; totalEmissiveRadiance += diffuseColor.rgb * ${inside.glow.toFixed(2)}; }${sheen ? `\n\ttotalEmissiveRadiance += vec3(${sheen.toFixed(3)});` : ''}${folds ? `\n\ttotalEmissiveRadiance += vec3(${folds.toFixed(3)}) * (1.0 - min(1.0, 2.0 * dot(diffuseColor.rgb, vec3(0.33)))) * (0.25 + pow(max(dot(normal, vec3(0.51, 0.56, 0.65)), 0.0), 3.0));` : ''}`);
+          if (sewn) {   // the sewn hem: a thin darker line 2 cm above the edge, softer the smaller the picture (a line under one pixel would flicker)
+            sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float hemD;\nvarying float vHem;').replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvHem = hemD;');
+            sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vHem;').replace('#include <map_fragment>', `#include <map_fragment>
+\tfloat px = max(fwidth(vHem), 1e-5), line = 1.0 - smoothstep(0.0, max(px, 0.0009), abs(vHem - 0.02));
+\tdiffuseColor.rgb *= 1.0 - 0.3 * line * clamp(0.0022 / px, 0.4, 1.0);`);
+          }
           if (overM) sh.vertexShader = sh.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
 \tvec4 nearer = projectionMatrix * (mvPosition + vec4(0.0, 0.0, ${overM.toFixed(4)}, 0.0));
 \tgl_Position.z = nearer.z / nearer.w * gl_Position.w;`);
         };
-        mat.customProgramCacheKey = () => `fitah-inside ${inside.glow} ${inside.shade} ${overM} ${sheen} ${folds}`;
+        mat.customProgramCacheKey = () => `fitah-inside ${inside.glow} ${inside.shade} ${overM} ${sheen} ${folds} ${!!sewn}`;
       }
       const m = new THREE.Mesh(g, mat); m.name = p.mesh; m.userData.part = pi; m.userData.material = p.material; m.userData.texture = p.texture;
       group.add(m);
@@ -271,6 +278,14 @@ function build(THREE: typeof import('three'), L: Loaded, sh: Shape, tex: Map<str
     vo += p.verts;
   });
   return group;
+}
+
+const sewnOf = new WeakMap<Float32Array, Float32Array>();
+/** The distance to the sewn edges for a tee's points (all its parts are one piece of cloth). */
+function sewn(L: Loaded, P: Float32Array) {
+  let d = sewnOf.get(P);
+  if (!d) { const idx: number[] = []; let vo = 0; arraysOf(L).forEach((a, i) => { for (const v of a.idx) idx.push(v + vo); vo += L.base.parts[i].verts; }); sewnOf.set(P, d = hemDistance(P, idx)); }
+  return d;
 }
 
 // the tee in the colour she chose (null = as photographed / simulated); the shared texture itself is never changed
@@ -635,9 +650,9 @@ export function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, fr
         skin.geometry.setAttribute('position', new THREE.BufferAttribute(d.pos, 3)); skin.geometry.setAttribute('normal', new THREE.BufferAttribute(d.nor, 3));
         topM.visible = false;
       }
-      g.add(bodyG); g.add(build(THREE, pantsL, gD, pantsT, INSIDE[soft && top ? 'shaded' : 'lit'], top ? OVER : 0, soft && !top ? SHEEN : 0));
+      g.add(bodyG); g.add(build(THREE, pantsL, gD, pantsT, INSIDE[soft && top ? 'shaded' : 'lit'], top ? OVER : 0, soft && !top ? SHEEN : 0, 0, soft && top ? sewn(pantsL, gD.P) : null));
       if (both) {
-        const T = build(THREE, teeL!, both.tee, teeT!, INSIDE[soft ? 'shaded' : 'lit'], OVER, 0, FOLDS); T.name = 'tee'; dye(T, colourRef.current); g.add(T);
+        const T = build(THREE, teeL!, both.tee, teeT!, INSIDE[soft ? 'shaded' : 'lit'], OVER, 0, FOLDS, sewn(teeL!, both.tee.P)); T.name = 'tee'; dye(T, colourRef.current); g.add(T);
         const skin = bodyG.children.find(o => o.userData.part === 0) as import('three').Mesh; skin.geometry.setIndex(new THREE.BufferAttribute(both.skin, 1));
         const pos = partAt(bodyL, bodyD.P, 0).slice(); feetIn(pos, bodyD.N[0]!); skin.geometry.setAttribute('position', new THREE.BufferAttribute(pos, 3));   // a copy: the body is shared
       }
