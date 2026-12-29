@@ -17,6 +17,8 @@ import { atLargest, noLarger, hemForHeight, hemText, spareForHeight, typicalWais
 import { backHigher, bustFromBra, frontBackWords, chartTooSmall, lengthWords, ridesUp, suggestTop, type GridMeta } from '../fit-lab/engine';
 import { guessTape, pickPantsBody } from '../fit-lab/pantsBody';
 import { startGuard } from './crashGuard';
+import { fit, json } from '../fit-lab/download';
+import { pantsAsk } from './pantsInput';
 import WomenInputs, { INPUT, bustOf, rangesOf, readIn, saveIn, waistHipOf, type WomenIn } from './WomenInputs';
 import { HAIR_COLOURS, readLook, saveLook, type LookChoice, type LookIndex } from './look';
 import { DEBUG, DebugBox, LOOK, ROOT, TOUCH, View, loadLookIndex, prefetchLook } from './viewer';
@@ -143,26 +145,27 @@ export default function FitWidget() {
   const lookProp = useMemo(() => (women && lookIdx && look ? { idx: lookIdx, ...look } : null), [women, lookIdx, look]);
   useEffect(() => { if (isTop) prefetchLook(lookProp); }, [isTop, lookProp]);
   const [tops, setTops] = useState<Record<string, TopFit> | null>(null);
-  const [hasDrop, setHasDrop] = useState(true);
+  const [hasDrop, setHasDrop] = useState(true), [failed, setFailed] = useState(false), [tryNo, setTryNo] = useState(0);
   useEffect(() => {
     if (!product || !info) return;
+    let live = true;
     fetch(`${ROOT}/${product}/off.json`).then(r => setOff(r.ok)).catch(() => {});
     (async () => {
       // the body list and every size's numbers at the same time (they waited on each other: one round trip more)
-      const mP: Promise<GridMeta> = fetch(info.meta ?? MEN_META).then(r => r.json());
+      const mP: Promise<GridMeta> = json(info.meta ?? MEN_META);
       if (info.kind === 'top') {
-        const [m, t] = await Promise.all([mP, Promise.all(info.sizes.map(async z => [z, await (await fetch(`${ROOT}/${product}/${z}/fit.json`)).json()]))]);
-        setMeta(m); setTops(Object.fromEntries(t)); return;
+        const [m, t] = await Promise.all([mP, Promise.all(info.sizes.map(async z => [z, await fit(`${ROOT}/${product}/${z}/fit.json`)]))]);
+        if (live) { setMeta(m); setTops(Object.fromEntries(t)); } return;
       }
-      const ld = async (mode: string) => Object.fromEntries(await Promise.all(info.sizes.map(async z => {
-        const r = await fetch(`${ROOT}/${product}/${mode}/${z}/fit.json`); return [z, r.ok ? await r.json() : null];
-      })));
+      const ld = async (mode: string) => Object.fromEntries(await Promise.all(info.sizes.map(async z => [z, await fit(`${ROOT}/${product}/${mode}/${z}/fit.json`)])));
       // elastic-waist pants are simulated once (the elastic holds them up): no "without a belt" version
       const [m, b, d0] = await Promise.all([mP, ld('belt'), ld('drop')]), noDrop = Object.values(d0).every(v => !v);
+      if (!live) return;
       setHasDrop(!noDrop);
       setMeta(m); setPants({ name: info.name, sizes: b, belt: b, drop: noDrop ? b : d0 } as PantsData);
-    })().catch(() => {});
-  }, [product, info]);
+    })().catch(() => { if (live) setFailed(true); });
+    return () => { live = false; };
+  }, [product, info, tryNo]);
 
   // the nearest simulated body: by height + the tape numbers given (waist and / or hips: pants fit there), else
   // height + chest (bust)
@@ -184,19 +187,23 @@ export default function FitWidget() {
     return g && { waist: Math.round(g.waist), hip: Math.round(g.hip) };
   }, [women, isTop, meta, pantsKeys, waistUse, hipUse, hUse, cUse]);
   const waistFor = +waistUse > 0 ? +waistUse : typical?.waist ?? guessW, hipFor = +hipUse > 0 ? +hipUse : typical?.hip ?? null;
+  const ask = women && !isTop ? pantsAsk(hUse, cUse, waistUse, hipUse) : null;   // no size from a blank or impossible number
   const pick = useMemo(() => {
-    if (!meta || !info || !(isTop ? tops : pants)) return null;
+    if (ask || !meta || !info || !(isTop ? tops : pants)) return null;
     // a top fits at the chest: the tape waist / hips are not used for it
     const keys = isTop ? topKeys : pantsKeys;
     const w = !isTop ? waistFor : null, hp = !isTop ? hipFor : null;
     const key = pickPantsBody(meta, keys, { height: hUse, bust: cUse, waist: w, hip: hp });
     return key ? { key, body: meta.body[key], byTape: !isTop && (+waistUse > 0 || +hipUse > 0) } : null;
-  }, [meta, pants, tops, isTop, hUse, cUse, waistUse, waistFor, hipUse, hipFor, info, topKeys, pantsKeys]);
+  }, [meta, pants, tops, isTop, hUse, cUse, waistUse, waistFor, hipUse, hipFor, info, topKeys, pantsKeys, ask]);
 
-  const rows = useMemo(() => {
+  const all = useMemo(() => {
     if (!meta || !pants || !pick || !info) return [];
     const st = (z: string) => jeansState(meta, pants, z, belt, pick.body.height, pick.body.chest, null, null, 0, { waist: waistFor, hip: hipFor, atBand: women, body: pick.body.by_tape ? pick.key : undefined });
-    const all = info.sizes.map(z => ({ z, st: st(z) }));
+    return info.sizes.map(z => ({ z, st: st(z) }));
+  }, [meta, pants, pick, belt, waistFor, hipFor, info, women]);
+  const rows = useMemo(() => {
+    if (!pick || !info || !all.length) return [];
     // "your size" (jeansFit.ts suggestPants), shown with the next size up (or down at the top)
     const i = suggestPants(all.map(r => r.st), women);
     // no size to suggest: women see the two largest (the smaller ones are tighter still)
@@ -211,7 +218,7 @@ export default function FitWidget() {
     // no "suggested" on a size that does not fit her (every size too small: the largest is shown, said in a note)
     const ok = !!all[i].st?.now && all[i].st!.now!.tone !== 'red' && !all[i].st!.looseElastic;
     return [{ ...all[i], yours: ok }, ...(j >= 0 ? [{ ...all[j], yours: false }] : [])].sort((a, b) => info.sizes.indexOf(a.z) - info.sizes.indexOf(b.z));
-  }, [meta, pants, pick, belt, waistFor, hipFor, info, women, cmpPick]);
+  }, [all, pick, waistFor, info, women, cmpPick]);
 
   // a top: chest room on this body -> the fit tier (engine.ts fitTier, the same words as the fitting room); suggested =
   // the brand's size for this chest (its body size chart, info.body_size), or the next size up if that one is stretched
@@ -336,7 +343,7 @@ export default function FitWidget() {
   const maxW = pB.length ? Math.max(...pB.map(b => b.waist ?? 0)) : 0, maxC = pB.length ? Math.max(...pB.map(b => b.chest)) : 0;
   const tapeW = +waistUse > 0 ? +waistUse : null;
   const drawn = isTop || !women || rows.some(r => r.st && !r.st.hide);   // women: no words about a model when no size has a picture
-  const pantsNote = !pB.length ? null
+  const pantsNote = !pB.length || ask ? null
     : typical ? `Sizes are read from a typical ${+waistUse > 0 ? `hip size for your waist, about ${typical.hip} cm. Add your own hips` : +hipUse > 0 ? `waist for your hips, about ${typical.waist} cm. Add your own waist` : `waist and hips for your height and bust, about ${typical.waist} and ${typical.hip} cm. Add your own`} to be sure.`
     : guessW !== null ? `Sizes are read from a typical waist for your height and bust, about ${guessW.toFixed(0)} cm. Add your own waist to be sure.${drawn ? ' The closest model is shown.' : ''}`
     : tapeW !== null && tapeW > maxW + 3 ? `Your waist is fuller than the models these were simulated on (up to ${maxW.toFixed(0)} cm): the closest is shown, and sizes are read from your waist.`
@@ -350,6 +357,8 @@ export default function FitWidget() {
     : `${brandNm}'s own size chart gives ${info.sizes[brandIx]} for a ${herW.toFixed(0)} cm waist: ${brandIx > oursIx ? 'a looser fit' : 'a closer fit'} than our suggestion.`;
   // every size shown is short of room at the waist (the largest are shown): one note says it all
   const noneFits = !isTop && rows.some(r => r.st?.now) && !rows.some(r => r.yours) && rows.every(r => !r.st?.now || r.st.now.waistEase < 0);
+  // women: no size with a picture fits, but one never simulated on her has room by the size chart (the fitting room says the same)
+  const byChart = women && !isTop && rows.length > 0 && !rows.some(r => r.yours) ? all.filter(r => r.st?.roomByChart).map(r => r.z).slice(0, 2) : [];
   // the closest model is 3+ cm taller or shorter than her (heights in between, e.g. 175): said plainly (women, 25 Dec 2026
   // review); pants hems are then worked out for her height, a tee's hem moves with her torso (about a third of the gap)
   const offH = women && pick && Math.abs(hUse - pick.body.height) >= 3 && hUse >= INPUT.h[0] && hUse <= INPUT.h[1] ? Math.round(hUse - pick.body.height) : 0;
@@ -383,7 +392,11 @@ export default function FitWidget() {
       </div>)(bustFromBra(bra))}
       {pick && drawn && <p className="text-xs" style={{ opacity: 0.7 }}>Model: {pick.body.height.toFixed(0)} cm, {bustWord.toLowerCase()} {pick.body.chest.toFixed(0)}, hips {(pick.body.hip ?? 0).toFixed(0)}, waist {(pick.body.waist ?? 0).toFixed(0)} cm{pick.byTape ? (women && !nearTape(pick.body, waistFor, hipFor) ? ' (the closest model we have; the numbers below use your own tape)' : (women && +hipUse > 0 && +waistUse > 0 ? (Math.abs(pick.body.chest - cUse) > 2 ? " (waist and hips matched to your tape; the bust is the model's own and does not change how pants fit)" : ' (matched to your tape numbers)') : ' (matched to your tape numbers)')) : ''}. {wIn ? ' Picked by your height and bust.' : ' Your numbers stay on this page.'}</p>}
       {brandNote && !noneFits && <p className="rounded-xl px-3 py-2 text-xs" style={{ background: '#fdf6e7', color: '#78350f' }}>{brandNote}</p>}
-      {noneFits && <p className="rounded-xl px-3 py-2 text-xs" style={{ background: '#fdf6e7', color: '#78350f' }}>None of these sizes is big enough at the waist{waistFor !== null ? ' for you' : ''}. {drawn ? 'Shown: the largest,' : 'The largest are'} {rows.map(r => r.z).join(' and ')}.</p>}
+      {ask && <p role="status" className="rounded-xl px-3 py-2 text-xs" style={{ background: '#fdf6e7', color: '#78350f' }}>{ask}</p>}
+      {failed && <p role="alert" className="flex flex-wrap items-center gap-2 rounded-xl px-3 py-2 text-xs" style={{ background: '#fdf6e7', color: '#78350f' }}>The sizes could not be loaded. Check your connection.
+        <button type="button" onClick={() => { setFailed(false); setTryNo(n => n + 1); }} className="rounded-lg border px-2 py-1">Try again</button></p>}
+      {byChart.length > 0 && <p className="rounded-xl px-3 py-2 text-xs" style={{ background: '#fdf6e7', color: '#78350f' }}>None of the sizes we have a picture for fits you well. By the size chart, {byChart.join(' or ')} may.</p>}
+      {noneFits && !byChart.length && <p className="rounded-xl px-3 py-2 text-xs" style={{ background: '#fdf6e7', color: '#78350f' }}>None of these sizes is big enough at the waist{waistFor !== null ? ' for you' : ''}. {drawn ? 'Shown: the largest,' : 'The largest are'} {rows.map(r => r.z).join(' and ')}.</p>}
       {pantsNote && (!noneFits || guessW !== null || typical) && <p className="rounded-xl px-3 py-2 text-xs" style={{ background: '#fdf6e7', color: '#78350f' }}>{pantsNote}</p>}
       {heightNote && <p className="rounded-xl px-3 py-2 text-xs" style={{ background: '#fdf6e7', color: '#78350f' }}>{heightNote}</p>}
       {isTop && notes.length > 0 && <div className="space-y-1 rounded-xl px-3 py-2 text-xs" style={{ background: '#fdf6e7', color: '#78350f' }}>{notes.map(t => <p key={t}>{t}</p>)}</div>}

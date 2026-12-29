@@ -57,7 +57,7 @@ const CUPS = { EU: ['AA', 'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'], US: ['AA', 'A
 // the bust in cm: from the bra size (engine.ts bustFromBra; brands vary, so it is a range) or typed in cm
 export function bustOf(v: WomenIn) {
   if (v.mode === 'cm') return { bust: v.bust, low: v.bust, high: v.bust };
-  return bustFromBra(`${v.band}${v.cup}`);
+  return bustFromBra(`${v.band}${v.cup}`, v.sys === 'EU' ? undefined : v.sys);
 }
 
 // a shape picture's waist / hips as offsets from the bust: rough starting points the sliders fine-tune (the grid's own
@@ -153,8 +153,8 @@ export default function WomenInputs({ value: v, onChange, shownWaist, shownHip }
         {v.unit === 'cm'
           ? <label className="flex items-center gap-1">or type<NumBox value={v.h} range={R.h} onCommit={h => set({ h })} label="Height in cm" w={64} />cm</label>
           : <span className="flex items-center gap-1">or type
-            <input type="number" inputMode="numeric" min={4} max={6} value={ft(v.h).f} onChange={e => set({ h: clamp((+e.target.value * 12 + ft(v.h).i) * 2.54, R.h) })} className={`${sel} w-12 py-1`} aria-label="Height feet" />ft
-            <input type="number" inputMode="numeric" min={0} max={11} value={ft(v.h).i} onChange={e => set({ h: clamp((ft(v.h).f * 12 + +e.target.value) * 2.54, R.h) })} className={`${sel} w-12 py-1`} aria-label="Height inches" />in</span>}
+            <NumBox value={ft(v.h).f} range={[4, 6]} onCommit={f => set({ h: clamp((f * 12 + ft(v.h).i) * 2.54, R.h) })} label="Height feet" w={48} />ft
+            <NumBox value={ft(v.h).i} range={[0, 11]} onCommit={i => set({ h: clamp((ft(v.h).f * 12 + i) * 2.54, R.h) })} label="Height inches" w={48} />in</span>}
       </div>
 
       <div className="space-y-2">
@@ -184,7 +184,7 @@ export default function WomenInputs({ value: v, onChange, shownWaist, shownHip }
             const on = v.shape === s.id;
             return (
               <button key={s.id} type="button" role="radio" aria-checked={on} onClick={() => set({ shape: on ? null : s.id, waist: null, hip: null })}
-                className="flex flex-col items-center gap-0.5 rounded-lg border px-0.5 py-1 text-xs leading-tight" style={{ borderColor: on ? '#1c1917' : '#e7e1d8', borderWidth: on ? 2 : 1, background: on ? '#f4efe7' : '#fff', color: on ? '#1c1917' : '#a8a29e' }}>
+                className="flex flex-col items-center gap-0.5 rounded-lg border px-0.5 py-1 text-xs leading-tight" style={{ borderColor: on ? '#1c1917' : '#e7e1d8', borderWidth: on ? 2 : 1, background: on ? '#f4efe7' : '#fff', color: on ? '#1c1917' : '#6b6560' }}>
                 <Silhouette sil={s.sil} /><span className="text-center" style={{ fontSize: 11 }}>{s.id === 'inverted' ? <>Inverted<br />triangle</> : s.label}</span>
               </button>);
           })}

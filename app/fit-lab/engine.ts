@@ -1139,7 +1139,7 @@ export function loadPacked(THREE: any, loader: any, url: string, onLoad: (g: any
 const CUP_UK: Record<string, number> = { AA: 0, A: 1, B: 2, C: 3, D: 4, DD: 5, E: 6, F: 7, FF: 8, G: 9, GG: 10, H: 11, HH: 12, J: 13 };
 const CUP_US: Record<string, number> = { AA: 0, A: 1, B: 2, C: 3, D: 4, DD: 5, E: 5, DDD: 6, F: 6, G: 7, H: 8, I: 9, J: 10 };
 const CUP_EU = ['AA', 'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J'];
-export function bustFromBra(text: string): { low: number; high: number; bust: number } | null {
+export function bustFromBra(text: string, sys?: 'UK' | 'US'): { low: number; high: number; bust: number } | null {
   const m = /^\s*(\d{2,3})\s*([a-z]{1,3})\s*$/i.exec(text);
   if (!m) return null;
   const band = +m[1], cup = m[2].toUpperCase();
@@ -1149,7 +1149,8 @@ export function bustFromBra(text: string): { low: number; high: number; bust: nu
     if (i < 0) return null;
     low = band + 10 + 2 * i; high = band + 12 + 2 * i;              // EN 13402: cup = bust - underbust in 2 cm steps, AA 10-12
   } else if (band >= 28 && band <= 48) {
-    const v = [CUP_UK[cup], CUP_US[cup]].filter((x): x is number => x !== undefined);
+    // the same letter is a different cup in the UK and the US (34F: 7 or 6 inches): only hers once she said which
+    const v = [sys === 'US' ? undefined : CUP_UK[cup], sys === 'UK' ? undefined : CUP_US[cup]].filter((x): x is number => x !== undefined);
     if (!v.length) return null;
     low = (band + Math.min(...v)) * 2.54; high = (band + Math.max(...v)) * 2.54;
   } else return null;

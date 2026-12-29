@@ -437,7 +437,7 @@ function setContent(s: Stage, g: import('three').Group | null) {
 // dress (fitting room): the whole person fills the box it is in, head to floor, with this look instead
 // look (women): hair / brows / skin tone on the body, and the picture framed from the hair down to below the hem
 export function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, frame, side, onReach, dress }: { dress?: Dress | null; side?: { back: boolean; turn: () => void }; garment: string; top: boolean; bodyKey: string; centre: string; bodyDir: string; heightM: number; look?: LookProp | null; frame?: { bot?: number; r?: number; wide: boolean } | null; onReach?: (bot: number, r: number) => void }) {
-  const ref = useRef<HTMLDivElement>(null); const [err, setErr] = useState('');
+  const ref = useRef<HTMLDivElement>(null); const [err, setErr] = useState(''), [lookErr, setLookErr] = useState(false);
   const stage = useRef<Promise<Stage | null> | null>(null);
   const lookRef = useRef<LookProp | null>(null), dressRef = useRef<Dress | null>(null), full = !!dress;
   const backRef = useRef(!!side?.back);
@@ -635,6 +635,7 @@ export function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, fr
         reframe: () => { if (dead) return; const o = s.cam.position.clone().sub(s.ctl.target); aim(Math.atan2(o.x, o.z)); } };
       aim(backRef.current ? Math.PI : 0);   // keeps a turn-around asked before the picture came
       await applyLook(s, L, () => !dead, dressRef.current);
+      if (!dead) setLookErr(false);
     })().catch(e => { if (!dead) setErr(String(e)); });
     return () => {
       dead = true; bodyF.drop(); garmentF.drop();
@@ -649,7 +650,9 @@ export function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, fr
   useEffect(() => {
     if (!lookOn) return;
     let dead = false;
-    stage.current?.then(s => (s ? applyLook(s, lookRef.current, () => !dead, dressRef.current) : undefined)).catch(e => { if (!dead) setErr(String(e)); });
+    stage.current?.then(s => (s ? applyLook(s, lookRef.current, () => !dead, dressRef.current) : undefined))
+      // a hairstyle that did not arrive is said in a corner (the picture itself is fine), until one that does
+      .then(() => { if (!dead) setLookErr(false); }, () => { if (!dead) setLookErr(true); });
     return () => { dead = true; };
   }, [lookOn, hair, skinId, hairColor, dressKey]);
   // turn the model half way round (front <-> back), for shoppers who do not find drag-to-turn
@@ -667,6 +670,7 @@ export function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, fr
   return <div className={full ? 'absolute inset-0' : 'relative'}>
     <div ref={ref} className={full ? 'h-full w-full' : 'w-full'} style={full ? { overflow: 'hidden' } : { aspectRatio: '3 / 4', background: '#f4efe7', borderRadius: 16, overflow: 'hidden' }}></div>
     {err && <p role="alert" className="absolute inset-0 flex items-center justify-center rounded-2xl p-6 text-center text-xs" style={{ background: '#f4efe7', color: '#b91c1c' }}>This picture could not be loaded. Check your connection and try again.</p>}
+    {!err && lookErr && <p role="status" className="absolute left-2 top-2 rounded-lg px-2 py-1 text-[11px]" style={{ background: 'rgba(255,255,255,.92)', color: '#b91c1c' }}>That look could not be loaded. Try again.</p>}
     {!err && <button type="button" onClick={turn} aria-label={side ? 'Turn every size around' : `Turn size ${garment.split('/').pop()} around`} className="absolute bottom-2 right-2 rounded-full px-2.5 py-1 text-xs before:absolute before:-inset-2.5 before:content-['']"
       style={{ background: 'rgba(255,255,255,.85)', boxShadow: '0 1px 3px rgba(0,0,0,.15)' }}>↻{/* phone, women's page: the words covered the hem and a shoe */}<span className={bodyDir.includes('women') ? 'hidden sm:inline' : ''}> Turn around</span></button>}
     {paused && <button type="button" onClick={reloadLighter} className="absolute inset-0 flex items-center justify-center p-4 text-center text-sm"

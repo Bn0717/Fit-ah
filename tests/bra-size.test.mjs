@@ -26,3 +26,8 @@ test('EU and UK labels for the same bra land close (75B ~ 34B)', () => {
 test('not a bra size: null', () => {
   for (const s of ['', 'abc', '34', '34Z', '50C', '200B', '34 C D']) assert.equal(bustFromBra(s), null, s);
 });
+
+test('UK or US chosen: only that cup table (34F is 7 inches in the UK, 6 in the US)', () => {
+  assert.equal(bustFromBra('34F', 'UK').bust, 104); assert.equal(bustFromBra('34F', 'US').bust, 102);
+  assert.equal(bustFromBra('34FF', 'US'), null);   // no such US cup
+});

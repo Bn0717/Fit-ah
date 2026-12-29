@@ -26,7 +26,8 @@ import { makePantsTexture, loadPantsRef, type PantsResult, type PantsOutline } f
 import { applyStaticLayers, refreshStaticNormals, elasticBandColor, blendFitAttribute, selectWalk, loadPacked, fetchBin, cpuMorphed, pushOutside, pushOutsideLegs, shirtShapeOk, fitColor, fitTier, FIT_LEGEND, applyColourway, applyPantsSkin, SIZES, VARIANTS, gridWeights, blend, clamp, makeTrack, solveBody,
   type Size, type ViewMode, type GridMeta, withShirt, type ShirtProduct, type Tape, type ShirtNums, type Variant, type ProductWalk, type WalkTrack, type JeansSim, type JeansBody, jeansVarWeights, shirtPose, shirtGrid } from './engine';
 import { guessTape } from './pantsBody';
-import { again, useWomenBottoms, useWomenPants, WomenPantsPanel, WomenPantsView } from './WomenPants';
+import { again } from './download';
+import { useWomenBottoms, useWomenPants, WomenPantsPanel, WomenPantsView } from './WomenPants';
 import { WardrobeGrid, AddItemModal, ItemModal, PantsModal, type PantsChart, type PantsSizeFit, loadStored, storeItem, unstoreItem, type LabItem, type SizeFit } from './Wardrobe';
 import { XIN_GRID_DIR, xinWalkAssets } from './xinAssets';
 import { BODY_GRID_DIR, BODY_WALK_DIR, WOMEN_WALK_DIR, GRID_META_URL, WOMEN_BODY_DIR, WOMEN_ARMSDOWN_DIR, PRODUCTS_INDEX_URL, TOPS_INDEX_URL, GON as GON_FILES, XIN } from './paths';
@@ -166,6 +167,7 @@ function FitLab({ women, startOpen, onBody }: { women: boolean; startOpen: boole
   // the shopper's own tape measurements (Profile page), when given: the pants advice uses them (jeansFit.ts)
   const [tapeM, setTapeM] = useState<TapeMeasures>({});
   const preWalkBody = useRef<{ height: number; chest: number; shoulder: number | null; waist: number | null } | null>(null);
+  const [profileH, setProfileH] = useState<number | null>(null);   // her real height when it is past the women's bodies (145-180)
   const savedBody = useRef<{ height: number; chest: number; shoulder: number; waist: number } | null>(null);
   const [walking, setWalking] = useState(false);
   const [walkStatus, setWalkStatus] = useState<string | null>(null);
@@ -270,7 +272,7 @@ function FitLab({ women, startOpen, onBody }: { women: boolean; startOpen: boole
       savedBody.current = saved;
       const fits = women ? { height: clamp(saved.height, 145, 180), chest: clamp(saved.chest, 76, 124), shoulder: null, waist: null } : saved;   // the women's grid range
       if (preWalkBody.current) preWalkBody.current = fits;   // already walking (on the walk's own body): for when it stops
-      else if (women) { setHeight(fits.height); setChest(fits.chest); }
+      else if (women) { setHeight(fits.height); setChest(fits.chest); setProfileH(saved.height > 0 && fits.height !== saved.height ? saved.height : null); }
       else { setHeight(saved.height); setChest(saved.chest); setWaist(saved.waist); setShoulder(saved.shoulder); }
       setHasProfile(true);
       if (profile.tape) setTapeM(profile.tape);
@@ -827,11 +829,13 @@ function FitLab({ women, startOpen, onBody }: { women: boolean; startOpen: boole
   // women's pants (WomenPants.tsx): their own bodies and picture, worn instead of a tee; the size follows the suggestion
   // until she picks one herself. Her waist and hips: typed here or on the Profile page, else guessed from height + bust
   const womenList = useWomenBottoms(women);
-  const [herTape, setHerTape] = useStored<{ waist?: number | null; hip?: number | null }>('fitlab_women_tape', {});
+  const [herTape, setHerTape] = useStored<{ waist?: number | null; hip?: number | null }>(`fitlab_women_tape_${userId}`, {});
+  // 186 cm on her Profile: the slider stops at 180, the hem in words is worked out for 186 (until she moves the slider)
+  const herH = profileH !== null && height === clamp(profileH, 145, 180) ? profileH : height;
   const herGiven = { waist: herTape.waist ?? tapeM.waist ?? null, hip: herTape.hip ?? tapeM.hip ?? null };
   // she gave one of the two: the other is read from it, not from her bust
-  const herGuess = meta && (herGiven.waist !== null || herGiven.hip !== null) ? guessTape(meta, { height, bust: chest, ...herGiven }) : bodyNow;
-  const herWant = { height, bust: chest, waist: herGiven.waist ?? (herGuess ? Math.round(herGuess.waist) : null), hip: herGiven.hip ?? (herGuess ? Math.round(herGuess.hip) : null) };
+  const herGuess = meta && (herGiven.waist !== null || herGiven.hip !== null) ? guessTape(meta, { height: herH, bust: chest, ...herGiven }) : bodyNow;
+  const herWant = { height: herH, bust: chest, waist: herGiven.waist ?? (herGuess ? Math.round(herGuess.waist) : null), hip: herGiven.hip ?? (herGuess ? Math.round(herGuess.hip) : null) };
   const herPants = useWomenPants(womenList, women && jeansSize ? pantsId : null, belt, herWant), herPantsOn = women && !!jeansSize && !!herPants.item;
   const [autoSize, setAutoSize] = useState(true);
   useEffect(() => {
@@ -1420,7 +1424,7 @@ function FitLab({ women, startOpen, onBody }: { women: boolean; startOpen: boole
           <div className="relative min-h-0 flex-1 overflow-hidden" style={{ background: '#fff' }}>
           {/* absolute: the canvas's own pixel size never feeds back into the layout */}
           <canvas ref={canvasRef} className="absolute inset-0 block h-full w-full touch-none" />
-          {herPantsOn && roomOpen && <WomenPantsView p={herPants} size={jeansSize!} belt={belt} looks={looks} look={look} noLooks={noLooks} tone={skinTone} height={height} />}
+          {herPantsOn && roomOpen && <WomenPantsView p={herPants} size={jeansSize!} belt={belt} looks={looks} look={look} noLooks={noLooks} tone={skinTone} height={herH} />}
             {(loading || error) && (
                 <div className="absolute inset-0 flex items-center justify-center text-sm" style={{ color: error ? C.red : C.navy }}>
                   {error || <ModelSkeleton />}

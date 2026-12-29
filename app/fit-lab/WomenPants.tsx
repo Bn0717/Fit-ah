@@ -4,9 +4,10 @@
 // shop page's viewer, laid over the room's own 3D. The list (widget/women_pants.json) is a local file: a site without it
 // simply has no bottoms for women.
 'use client';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import type { GridMeta } from './engine';
 import { atLargest, hemForHeight, hemText, jeansState, spareForHeight, suggestPants, type PantsData } from './jeansFit';
+import { fit, json } from './download';
 import { bodyCloseness, pickPantsBody, type PantsWant } from './pantsBody';
 import { lookFor, type LabLook } from './look3d';
 import { hexToLinear, toneHex, TEXTURE_AVG, type SkinToneId } from './skinTone';
@@ -18,15 +19,6 @@ type Row = { id: string; product: string; front: string; back: string };
 type Info = { name: string; brand: string; sizes: string[]; body: string; meta: string };
 type Loaded = { info: Info; meta: GridMeta; pants: PantsData; hasDrop: boolean };
 const TONE: Record<string, string> = { green: '#15803d', amber: '#b45309', red: '#b91c1c', blue: '#1d4ed8' };
-/** A download asked again after 1, 3 and 9 seconds before it counts as failed. A missing file (404) is an answer, not a failure. */
-export async function again<T>(ask: () => Promise<T>, waits = [1000, 3000, 9000]): Promise<T> {
-  for (const ms of waits) { try { return await ask(); } catch (e) { if (e instanceof Missing) throw e; await new Promise(r => setTimeout(r, ms)); } }
-  return ask();
-}
-class Missing extends Error {}
-const json = (u: string) => again(() => fetch(u).then(r => { if (r.status === 404) throw new Missing(u); if (!r.ok) throw new Error(`${r.status} ${u}`); return r.json(); }));
-const fit = (u: string) => json(u).catch(e => { if (e instanceof Missing) return null; throw e; });   // a size without a file was not simulated
-
 /** The bottoms she can choose from (empty for men, or when the list is not on this site). */
 export function useWomenBottoms(women: boolean) {
   const [list, setList] = useState<{ row: Row; info: Info; item: LabItem }[]>([]);
@@ -157,7 +149,7 @@ export function WomenPantsPanel({ p, size, onSize, belt, onBelt, want, given, on
 
 // her own number, or our guess in grey until she types one
 function TapeBox({ label, value, guess, min, max, onChange }: { label: string; value: number | null; guess: number | null; min: number; max: number; onChange: (v: number | null) => void }) {
-  const [text, setText] = useState<string | null>(null), [bad, setBad] = useState(false);
+  const [text, setText] = useState<string | null>(null), [bad, setBad] = useState(false), errId = useId();
   const done = () => {
     if (text === null) return;
     const t = text.trim().replace(',', '.'), v = parseFloat(t);
@@ -165,8 +157,8 @@ function TapeBox({ label, value, guess, min, max, onChange }: { label: string; v
     setBad(false); setText(null); onChange(t ? Math.round(v * 2) / 2 : null);
   };
   return <label className="block text-xs font-semibold">{label} (cm)
-    <input inputMode="decimal" value={text ?? (value === null ? '' : String(value))} placeholder={guess === null ? '' : `about ${guess.toFixed(0)}`} onChange={e => setText(e.target.value)} onBlur={done}
+    <input inputMode="decimal" value={text ?? (value === null ? '' : String(value))} aria-describedby={bad ? errId : undefined} placeholder={guess === null ? '' : `about ${guess.toFixed(0)}`} onChange={e => setText(e.target.value)} onBlur={done}
       onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); }} aria-invalid={bad} className="mt-1 h-11 w-full rounded-lg border px-3 text-base font-normal" style={{ borderColor: bad ? '#b91c1c' : '#e7e1d8' }} />
-    {bad && <span className="mt-0.5 block text-[10px] font-normal" style={{ color: '#b91c1c' }}>Between {min} and {max} cm, please.</span>}
+    {bad && <span id={errId} role="alert" className="mt-0.5 block text-[10px] font-normal" style={{ color: '#b91c1c' }}>Between {min} and {max} cm, please.</span>}
   </label>;
 }
