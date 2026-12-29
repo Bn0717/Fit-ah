@@ -324,6 +324,9 @@ export const hemText = (hem: number, spare: number | null = null) => (hem > 0.5 
   : `rests on the shoes${spare === null || spare < 3 ? '' : spare < 6 ? `, about ${spare.toFixed(0)} cm long for you` : `, about ${spare.toFixed(0)} cm too long for you (hem or cuff them)`}`);
 
 /** Room at the hips, in words. Under 2 cm is snug in cloth that hardly stretches: never rounded up (0.5 read as "1 cm of room"). */
+/** The waist's verdict, with the hips in it when they are the tight spot (a green word above "0.5 cm at the hips" misled, 29 Dec 2026). */
+export const waistAndHips = (n: { label: string; hipEase: number; chart: { hip?: number | null } }) =>
+  n.chart.hip && n.hipEase >= 0 && n.hipEase < 1 && n.label === 'Comfortable at the waist' ? 'Comfortable at the waist, snug at the hips' : n.label;
 export const hipText = (ease: number) => {
   const cm = +Math.abs(ease).toFixed(Math.abs(ease) < 2 ? 1 : 0);
   return cm === 0 ? 'no room, snug at the hips' : ease < 0 ? `${cm} cm too small` : ease < 2 ? `only ${cm} cm of room, snug` : `${cm} cm of room`;

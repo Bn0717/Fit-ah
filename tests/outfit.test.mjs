@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { teeBody, uncoveredSkin } from '../app/fit-widget/outfit.ts';
+import { easeOver, teeBody, uncoveredSkin } from '../app/fit-widget/outfit.ts';
 
 // a tube of skin (or cloth) from y0 to y1 round (cx, 0)
 const tube = (cx, r, y0, y1, step = 0.02, n = 12) => {
@@ -19,8 +19,18 @@ test('skin under both garments is left out; ankles, the part above the waistband
   assert.equal([...kept].filter(i => i >= off).length, hand.I.length, 'the hand is whole');
 });
 
-test('the tee comes from the same height and bust, or there is none', () => {
-  const has = k => ['h160_c94', 'h160_c100'].includes(k);
-  assert.equal(teeBody({ height: 160, chest: 100 }, has), 'h160_c100');
-  assert.equal(teeBody({ height: 170, chest: 100 }, has), null);
+test('the tee is the one for HER bust at the pants body\'s height, not the pants body\'s own bust', () => {
+  const keys = ['h160_c84', 'h160_c94', 'h160_c100', 'h170_c84', 'h160_c78096'];
+  assert.deepEqual(teeBody(160, 84, keys), { key: 'h160_c84', off: 0 });
+  assert.deepEqual(teeBody(160, 98, keys), { key: 'h160_c100', off: 2 });
+  assert.equal(teeBody(150, 84, keys), null);
+});
+
+test('a tee pushed out over the hips is eased out above them: no step, never inwards, far cloth keeps its place', () => {
+  const tee = tube(0, 0.15, 0.7, 1.4, 0.01, 72).P, over = Float32Array.from(tee);
+  for (let i = 0; i < over.length; i += 3) if (tee[i + 1] < 0.9) { over[i] *= 0.17 / 0.15; over[i + 2] *= 0.17 / 0.15; }
+  easeOver(tee, over);
+  const r = y => { let m = 0, c = 0; for (let i = 0; i < tee.length; i += 3) if (Math.abs(tee[i + 1] - y) < 0.004) { m += Math.hypot(over[i], over[i + 2]); c++; } return m / c; };
+  for (let y = 0.72; y < 1.3; y += 0.01) assert.ok(r(y) - r(y + 0.01) < 0.004, `step at ${y.toFixed(2)}`);
+  assert.ok(r(1.0) > 0.155 && Math.abs(r(1.3) - 0.15) < 1e-4 && r(0.8) >= 0.1699);
 });

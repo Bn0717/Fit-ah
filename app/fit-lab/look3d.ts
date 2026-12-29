@@ -272,9 +272,9 @@ function dressHead(THREE: any, own: Head, P: Float32Array, E: Float32Array | nul
   return g;
 }
 /** The look for a body drawn by another view (the pants view of the fitting room): its own head parts are given. */
-export async function lookFor(THREE: any, own: Head, P: Float32Array, E: Float32Array | null, L: LabLook, women: boolean, tone: string | null, still: () => boolean) {
+export async function lookFor(THREE: any, own: Head, P: Float32Array, E: Float32Array | null, L: LabLook, women: boolean, tone: string | null, still: () => boolean, shirt: Float32Array | null = null) {
   const parts = await lookParts(THREE, L, women);
-  return still() ? dressHead(THREE, own, P, E, L, women, tone, null, parts) : null;   // it paints the skin too: never for a look no longer wanted
+  return still() ? dressHead(THREE, own, P, E, L, women, tone, shirt, parts) : null;   // it paints the skin too: never for a look no longer wanted
 }
 const basePos = (m: any): Float32Array => (m.userData.basePos ??= (m.geometry.attributes.position.array as Float32Array).slice());
 

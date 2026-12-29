@@ -7,14 +7,14 @@
 'use client';
 import { useEffect, useId, useMemo, useState } from 'react';
 import type { GridMeta } from './engine';
-import { atLargest, herHem, hemText, hipText, jeansState, suggestPants, type PantsData } from './jeansFit';
+import { atLargest, herHem, hemText, hipText, waistAndHips, jeansState, suggestPants, type PantsData } from './jeansFit';
 import { fit, json } from './download';
 import { bodyCloseness, pickPantsBody, type PantsWant } from './pantsBody';
 import { lookFor, type LabLook } from './look3d';
 import { hexToLinear, toneHex, TEXTURE_AVG, type SkinToneId } from './skinTone';
 import type { LabItem } from './Wardrobe';
 import type { LookIndex } from '../fit-widget/look';
-import { teeBody } from '../fit-widget/outfit';
+import { KNIT_STRETCH_MAX, teeBody } from '../fit-widget/outfit';
 import { ROOT, View, type Dress, type Over } from '../fit-widget/viewer';
 
 type Row = { id: string; product: string; front: string; back: string };
@@ -47,26 +47,39 @@ export function useWomenTees(women: boolean) {
   return map;
 }
 type Tee = { dir: string; size: string; color: string | null } | null;
-/** Her tee over these pants: the picture's tee, 'none' when this size was not simulated for her height and bust, null = loading or no tee. */
-export function useTeeOver(tee: Tee, p: WomenPants): Over | 'none' | null {
-  const [got, setGot] = useState<Record<string, { bodies: Record<string, { pose?: string } | undefined>; centre: string; body: string } | 'none'>>({});
+/** Her tee over these pants. on = the tee made for her height and bust (off = how far that bust is from hers, cm); loading keeps the
+ *  last tee in the picture; small = the knit would have to stretch too far to go on; none = never simulated; failed = no connection. */
+export type TeeOver = { state: 'on'; over: Over; off: number } | { state: 'loading' | 'small' | 'none' | 'failed'; over: Over | null } | null;
+type TeeFit = { bodies: Record<string, { pose?: string; stretch_p95?: number }>; centre: string; body: string };
+export function useTeeOver(tee: Tee, p: WomenPants, bust: number): TeeOver {
+  const [got, setGot] = useState<Record<string, TeeFit | 'none'>>({}), [failed, setFailed] = useState<string | null>(null);
   const id = tee && `${tee.dir}/${tee.size}`;
   useEffect(() => {
     if (!tee || !id || got[id]) return;
     let live = true;
     (async () => {
+      setFailed(null);
       const [info, f] = await Promise.all([json(`${ROOT}/${tee.dir}/info.json`), fit(`${ROOT}/${id}/fit.json`)]), meta: GridMeta = await json(info.meta);
-      return f?.bodies ? { bodies: f.bodies as Record<string, { pose?: string }>, centre: meta.centre, body: info.body as string } : 'none' as const;
-    })().catch(() => 'none' as const).then(v => { if (live) setGot(g => ({ ...g, [id]: v })); });
+      const v = f?.bodies ? { bodies: f.bodies as TeeFit['bodies'], centre: meta.centre, body: info.body as string } : 'none' as const;
+      if (live) setGot(g => ({ ...g, [id]: v }));
+    })().catch(() => { if (live) setFailed(id); });
     return () => { live = false; };
   }, [tee, id, got]);
-  const t = id ? got[id] : null, body = p.judged?.body, color = tee?.color ?? null;
-  return useMemo(() => {
-    if (!t || !body) return null;
-    const key = t === 'none' ? null : teeBody(body, k => !!t.bodies[k]);
-    return t === 'none' || !key ? 'none' : { garment: `${ROOT}/${id}`, key, centre: t.centre, bodyDir: t.bodies[key]!.pose === 'apose' ? `${t.body}_apose` : t.body, color };
-  }, [t, body, id, color]);
+  const t = id ? got[id] : null, height = p.judged?.body.height ?? null, color = tee?.color ?? null;
+  const now = useMemo<TeeOver>(() => {
+    if (!id || height === null) return null;
+    if (!t) return { state: failed === id ? 'failed' : 'loading', over: null };
+    const at = t === 'none' ? null : teeBody(height, bust, Object.keys(t.bodies));
+    if (t === 'none' || !at) return { state: 'none', over: null };
+    if ((t.bodies[at.key].stretch_p95 ?? 0) > KNIT_STRETCH_MAX) return { state: 'small', over: null };
+    return { state: 'on', off: at.off, over: { garment: `${ROOT}/${id}`, key: at.key, centre: t.centre, bodyDir: t.bodies[at.key].pose === 'apose' ? `${t.body}_apose` : t.body, color } };
+  }, [t, height, bust, id, color, failed]);
+  const [kept, setKept] = useState<Over | null>(null);
+  if (now?.state === 'on' && now.over !== kept) setKept(now.over);
+  return now?.state === 'loading' && kept?.key.startsWith(`h${height}_`) ? { state: 'loading', over: kept } : now;
 }
+const TEE_NOTE = { loading: 'Putting the tee on…', small: 'This tee size is too small to put on, so the pants are shown with a basic top.',
+  none: 'This tee was not simulated for the body you see, so the pants are shown with a basic top.', failed: 'The tee could not be loaded, so the pants are shown with a basic top. Check your connection, then tap another size and back.' };
 
 /** The chosen pants with every size judged on the body nearest to hers. */
 export function useWomenPants(list: ReturnType<typeof useWomenBottoms>, id: string | null, belt: boolean, want: PantsWant) {
@@ -111,31 +124,34 @@ function skinTint(ix: LookIndex, tone: SkinToneId | null): [number, number, numb
 }
 
 /** The picture: her body in this size, over the room's own 3D. */
-export function WomenPantsView({ over, p, size, belt, looks, look, noLooks, tone, height, leg }: { over: Over | 'none' | null; noLooks: boolean; height: number; leg: number | null; p: WomenPants; size: string; belt: boolean; looks: LookIndex | null; look: LabLook | null; tone: SkinToneId | null }) {
+export function WomenPantsView({ tee, p, size, belt, looks, look, noLooks, tone, height, leg }: { tee: TeeOver; noLooks: boolean; height: number; leg: number | null; p: WomenPants; size: string; belt: boolean; looks: LookIndex | null; look: LabLook | null; tone: SkinToneId | null }) {
   // her hair or the list of looks could not be downloaded: the pants are shown the shop page's way, from the chin down
   const [lost, setLost] = useState<string | null>(null), lookKey = JSON.stringify([look, tone]), bare = noLooks || lost === lookKey;
   const dress = useMemo<Dress | null>(() => looks && look && !bare ? { key: lookKey, tint: skinTint(looks, tone),
-    put: (T, own, P, E, still) => lookFor(T, own, P, E, look, true, tone, still).catch(e => { if (still()) setLost(lookKey); throw e; }) } : null, [looks, look, tone, lookKey, bare]);
+    put: (T, own, P, E, still, shirt) => lookFor(T, own, P, E, look, true, tone, still, shirt).catch(e => { if (still()) setLost(lookKey); throw e; }) } : null, [looks, look, tone, lookKey, bare]);
   const lookProp = useMemo(() => looks && look ? { idx: looks, hair: look.hair, hairColor: look.hairColor, skin: looks.default.skin } : null, [looks, look]);
   const j = p.judged, st = j && p.info ? j.states[p.info.sizes.indexOf(size)] : null;
   if (p.failed) return <Note text="These pants could not be loaded. Check your connection and try again." />;
   if (p.meta && !j) return <Note text="Not simulated for a body like yours yet, so it is not shown." />;
   if (!j || !p.info || !p.meta || !(dress || bare) || !p.info.sizes.includes(size)) return <Note text="Putting them on…" />;
   if (!st || st.hide) return <Note text={last(p, size)(st?.reason ?? 'Not simulated for a body like yours yet, so it is not shown.')} />;
+  if (tee?.state === 'loading' && !tee.over) return <Note text="Putting the tee on…" />;
   // she is taller or shorter than the body shown: said on the picture, not only in the words beside it
   const her = st.now ? herHem(st.now, j.body, height, leg) : null;
-  const picture = <View key={bare ? 'card' : 'room'} garment={`${ROOT}/${p.product}/${belt || !p.hasDrop ? 'belt' : 'drop'}/${size}`} top={false} over={over === 'none' ? null : over} belt={belt && p.hasDrop} dress={dress} look={lookProp} bodyKey={j.key} centre={p.meta.centre} bodyDir={p.info.body} heightM={j.body.height / 100} />;
+  const picture = <View key={bare ? 'card' : 'room'} garment={`${ROOT}/${p.product}/${belt || !p.hasDrop ? 'belt' : 'drop'}/${size}`} top={false} over={tee?.over ?? null} belt={belt && p.hasDrop} dress={dress} look={lookProp} bodyKey={j.key} centre={p.meta.centre} bodyDir={p.info.body} heightM={j.body.height / 100} />;
   return <>{bare ? <div className="absolute inset-0 flex items-center justify-center" style={{ background: '#F8F3EA' }}><div className="aspect-[3/4] h-full max-w-full">{picture}</div></div> : picture}
     {her?.how && <p className="absolute left-3 top-3 max-w-[calc(50%-4.5rem)] rounded-lg px-2 py-1.5 text-[10px] leading-snug shadow-sm sm:px-3 sm:py-2 sm:text-xs" style={{ background: '#fff', color: '#0B1957' }}>Shown on a {j.body.height} cm body. On you ({height} cm{her.how === 'legs' && `, inside leg ${leg} cm`}): {hemWords(her.hem, her.spare)}.</p>}</>;
 }
+// a size too small at her hips: measured, or by the chart alone when it was never simulated on her
+const tightHips = (st: ReturnType<typeof jeansState> | undefined) => !!st && (!!st.now && !!st.now.chart.hip && st.now.hipEase < 0 || /too small at your hips/.test(st.reason ?? ''));
 const hemWords = (hem: number, spare: number | null = null) => `hem ${hemText(hem, spare)}`;
 // no "try a larger size" on the largest one
 const last = (p: WomenPants, z: string | null) => (z === p.info?.sizes.at(-1) ? atLargest : (t: string) => t);
 const Note = ({ text }: { text: string }) => <div role="status" className="absolute inset-0 flex items-center justify-center p-8 text-center text-sm" style={{ background: '#F8F3EA', color: '#57534e' }}><p className="max-w-xs">{text}</p></div>;
 
 /** Sizes, belt, her waist and hips, and the fit in words. */
-export function WomenPantsPanel({ over, p, size, onSize, belt, onBelt, want, given, onTape }: {
-  over: Over | 'none' | null; p: WomenPants; size: string | null; onSize: (z: string | null) => void; belt: boolean; onBelt: (b: boolean) => void;
+export function WomenPantsPanel({ tee, p, size, onSize, belt, onBelt, want, given, onTape }: {
+  tee: TeeOver; p: WomenPants; size: string | null; onSize: (z: string | null) => void; belt: boolean; onBelt: (b: boolean) => void;
   want: PantsWant; given: { waist: number | null; hip: number | null; inseam: number | null }; onTape: (t: { waist?: number | null; hip?: number | null; inseam?: number | null }) => void;
 }) {
   const NAVY = '#0B1957', CREAM = '#faf6ee', j = p.judged, sizes = p.info?.sizes ?? [];
@@ -164,7 +180,8 @@ export function WomenPantsPanel({ over, p, size, onSize, belt, onBelt, want, giv
         {p.hasDrop && <button onClick={() => onBelt(!belt)} aria-pressed={belt} className="min-h-[40px] w-full rounded-lg text-xs font-semibold" style={belt ? { background: NAVY, color: '#fff' } : { background: CREAM }}>{belt ? 'Belt on: it holds the waistband at your waist' : 'Add a belt'}</button>}
         {j && !j.suggested && <p className="text-sm" style={{ color: '#b91c1c' }}>{bigger.length ? `None of the sizes we have a picture for fits you well. By the size chart, ${bigger.join(' or ')} may.` : 'No size of these pants fits you well.'}</p>}
         {n && <div className="space-y-1 text-sm">
-          <div>Fit: <span className="font-semibold" style={{ color: TONE[n.tone] }}>{last(p, size)(n.label)}</span></div>
+          <div>Fit: <span className="font-semibold" style={{ color: TONE[n.tone] }}>{last(p, size)(waistAndHips(n))}</span></div>
+          {j?.suggested === size && n.tone === 'blue' && tightHips(j.states[sizes.indexOf(size!) - 1]) && <div className="text-xs">Suggested for your hips: {sizes[sizes.indexOf(size!) - 1].replace('inch', '"')} is too tight there.</div>}
           <div className="text-xs" style={{ opacity: 0.75 }}>
             Waist {n.waistEase >= 0 ? `${+n.waistEase.toFixed(1)} cm of room` : `${(-n.waistEase).toFixed(1)} cm too small`}
             {!!n.chart.hip && <> · hips {hipText(n.hipEase)}</>}
@@ -176,8 +193,8 @@ export function WomenPantsPanel({ over, p, size, onSize, belt, onBelt, want, giv
             ? `You are ${want.height} cm tall. These pants are only simulated on a ${j.body.height} cm body so far, so the picture is not your length: on you the hem ${hem > 0.5 ? 'ends ' : ''}${hemText(hem)}${j.shapeFar ? '. Its waist or hips are also over 6 cm from yours: trust the size advice more than the picture' : ''}`
             : 'We have no body closer to yours yet. Trust the size advice more than the picture'}. Shown: {j.body.height} cm tall, waist {j.body.waist?.toFixed(0)}, hips {j.body.hip?.toFixed(0)} cm.
         </p>}
-        {n && !st?.hide && <p className="text-[11px]" style={{ opacity: 0.6 }}>{over === 'none' ? 'This tee was not simulated for the body you see, so the pants are shown with a basic top.'
-          : over ? 'The tee is the one made for this height and bust, laid over the pants. Its hem can be up to about 3 cm off when your hips are slim or full for your bust.' : 'Shown with a basic top. Tap a tee to see them together.'}</p>}
+        {n && !st?.hide && <p className="text-[11px]" style={{ opacity: 0.6 }}>{!tee ? 'Shown with a basic top. Tap a tee to see them together.' : tee.state !== 'on' ? TEE_NOTE[tee.state]
+          : `The tee was simulated for ${Math.abs(tee.off) > 3 ? `a bust ${Math.abs(tee.off).toFixed(0)} cm ${tee.off > 0 ? 'bigger' : 'smaller'} than yours, the closest we have,` : Math.abs(tee.off) > 1 ? 'a bust close to yours' : 'your bust'} and laid over the pants. On you its hem may sit a few cm higher or lower.`}</p>}
       </>}
     </div>
   );

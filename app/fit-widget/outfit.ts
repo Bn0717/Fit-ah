@@ -4,10 +4,18 @@
 // sleeves are). Checked against two tees simulated on the pants' own bodies (hips 96 and 112, 29 Dec 2026): the outline
 // differs about 1 cm (median), the hem 0.4 and 2.7 cm. No imports with side effects here: tests load this file on its own.
 
-/** The tee's body for this pants body: the same height, and the bust it was made with (null = the tee has none). */
-export function teeBody(b: { height: number; chest: number }, has: (key: string) => boolean): string | null {
-  const k = `h${Math.round(b.height)}_c${Math.round(b.chest)}`;
-  return has(k) ? k : null;
+/** Most fabric stretch (95th percentile, %) a knit top can show and still be put on (see page.tsx SHIRT_STRETCH_MAX). */
+export const KNIT_STRETCH_MAX = 25;
+
+/** The tee's body: the height of the pants' body, and the simulated bust closest to HER bust (the pants' body was picked by her
+ *  waist and hips, its bust can be 10 cm from hers). off = how far that bust is from hers; null = no tee at this height. */
+export function teeBody(height: number, bust: number, keys: string[]): { key: string; off: number } | null {
+  let best: { key: string; off: number } | null = null;
+  for (const key of keys) {
+    const m = /^h(\d+)_c(\d{2,3})$/.exec(key); if (!m || +m[1] !== Math.round(height)) continue;
+    const off = +m[2] - bust; if (!best || Math.abs(off) < Math.abs(best.off)) best = { key, off };
+  }
+  return best;
 }
 
 /** Her skin without the part both garments cover: the legs and hips from 8 cm above the pants' hem up to 4 cm under their
@@ -35,4 +43,33 @@ export function uncoveredSkin(P: ArrayLike<number>, idx: ArrayLike<number>, pant
   const under = (i: number) => P[i * 3 + 1] > lo && P[i * 3 + 1] <= hi && legs.has(root(i)), keep: number[] = [];
   for (let t = 0; t < idx.length; t += 3) if (!(under(idx[t]) && under(idx[t + 1]) && under(idx[t + 2]))) keep.push(idx[t], idx[t + 1], idx[t + 2]);
   return Uint32Array.from(keep);
+}
+
+/** The tee was moved out over the pants (before -> after): cloth above the hips follows, less and less over 20 cm, as a hanging
+ *  tee does. Without it the outline steps out like a shelf where the pants begin to fill. Only ever moves out. Changes after. */
+export function easeOver(before: ArrayLike<number>, after: Float32Array, reach = 0.2) {
+  const A = 72, STEP = 0.01; let lo = Infinity, hi = -Infinity, cx = 0, cz = 0;
+  for (let i = 0; i < before.length; i += 3) { lo = Math.min(lo, before[i + 1]); hi = Math.max(hi, before[i + 1]); cx += before[i]; cz += before[i + 2]; }
+  cx /= before.length / 3; cz /= before.length / 3;
+  const H = Math.ceil((hi - lo) / STEP) + 2, K = Math.round(reach / STEP), out = (P: ArrayLike<number>, i: number) => Math.hypot(P[i] - cx, P[i + 2] - cz);
+  const row = (i: number) => (before[i + 1] - lo) / STEP, col = (i: number) => (Math.atan2(before[i + 2] - cz, before[i] - cx) / (2 * Math.PI) + 0.5) * A;
+  let T = new Float32Array(H * A);   // how far the cloth moved, per cm of height and 5 degrees
+  for (let i = 0; i < before.length; i += 3) { const k = Math.round(row(i)) * A + Math.floor(col(i)) % A; T[k] = Math.max(T[k], out(after, i) - out(before, i)); }
+  const up = new Float32Array(H * A);
+  for (let h = 0; h < H; h++) for (let a = 0; a < A; a++) for (let d = 0; d <= Math.min(K, h); d++) up[h * A + a] = Math.max(up[h * A + a], T[(h - d) * A + a] * (1 + Math.cos(Math.PI * d / K)) / 2);
+  T = up;
+  for (let pass = 0; pass < 3; pass++) {
+    const n = new Float32Array(H * A);
+    for (let h = 0; h < H; h++) for (let a = 0; a < A; a++) {
+      let t = 0, c = 0;
+      for (let y = Math.max(0, h - 1); y <= Math.min(H - 1, h + 1); y++) for (let q = -2; q <= 2; q++) { t += T[y * A + (a + q + A) % A]; c++; }
+      n[h * A + a] = t / c;
+    }
+    T = n;
+  }
+  for (let i = 0; i < before.length; i += 3) {
+    const y = row(i), h = Math.floor(y), v = y - h, c = col(i) - 0.5, a = Math.floor(c), u = c - a, at = (q: number) => T[q * A + (a + A) % A] * (1 - u) + T[q * A + (a + 1 + A) % A] * u;
+    const r = out(before, i), now = out(after, i), want = r + at(h) * (1 - v) + at(Math.min(H - 1, h + 1)) * v;
+    if (want > now && now > 1e-4) { const k = want / now; after[i] = cx + (after[i] - cx) * k; after[i + 2] = cz + (after[i + 2] - cz) * k; }
+  }
 }
