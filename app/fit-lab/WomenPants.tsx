@@ -6,7 +6,7 @@
 'use client';
 import { useEffect, useId, useMemo, useState } from 'react';
 import type { GridMeta } from './engine';
-import { atLargest, hemForHeight, hemText, jeansState, spareForHeight, suggestPants, type PantsData } from './jeansFit';
+import { atLargest, herHem, hemText, jeansState, suggestPants, type PantsData } from './jeansFit';
 import { fit, json } from './download';
 import { bodyCloseness, pickPantsBody, type PantsWant } from './pantsBody';
 import { lookFor, type LabLook } from './look3d';
@@ -77,7 +77,7 @@ function skinTint(ix: LookIndex, tone: SkinToneId | null): [number, number, numb
 }
 
 /** The picture: her body in this size, over the room's own 3D. */
-export function WomenPantsView({ p, size, belt, looks, look, noLooks, tone, height }: { noLooks: boolean; height: number; p: WomenPants; size: string; belt: boolean; looks: LookIndex | null; look: LabLook | null; tone: SkinToneId | null }) {
+export function WomenPantsView({ p, size, belt, looks, look, noLooks, tone, height, leg }: { noLooks: boolean; height: number; leg: number | null; p: WomenPants; size: string; belt: boolean; looks: LookIndex | null; look: LabLook | null; tone: SkinToneId | null }) {
   // her hair or the list of looks could not be downloaded: the pants are shown the shop page's way, from the chin down
   const [lost, setLost] = useState<string | null>(null), lookKey = JSON.stringify([look, tone]), bare = noLooks || lost === lookKey;
   const dress = useMemo<Dress | null>(() => looks && look && !bare ? { key: lookKey, tint: skinTint(looks, tone),
@@ -89,10 +89,10 @@ export function WomenPantsView({ p, size, belt, looks, look, noLooks, tone, heig
   if (!j || !p.info || !p.meta || !(dress || bare) || !p.info.sizes.includes(size)) return <Note text="Putting them on…" />;
   if (!st || st.hide) return <Note text={last(p, size)(st?.reason ?? 'Not simulated for a body like yours yet, so it is not shown.')} />;
   // she is taller or shorter than the body shown: said on the picture, not only in the words beside it
-  const hem = Math.abs(j.body.height - height) > 3 && st.now ? hemForHeight(st.now.hem, j.body.height, height, j.body.by_tape ? st.now.extra : null) : null;
+  const her = st.now ? herHem(st.now, j.body, height, leg) : null;
   const picture = <View key={bare ? 'card' : 'room'} garment={`${ROOT}/${p.product}/${belt || !p.hasDrop ? 'belt' : 'drop'}/${size}`} top={false} dress={dress} look={lookProp} bodyKey={j.key} centre={p.meta.centre} bodyDir={p.info.body} heightM={j.body.height / 100} />;
   return <>{bare ? <div className="absolute inset-0 flex items-center justify-center" style={{ background: '#F8F3EA' }}><div className="aspect-[3/4] h-full max-w-full">{picture}</div></div> : picture}
-    {hem !== null && <p className="absolute left-3 top-3 max-w-[calc(50%-4.5rem)] rounded-lg px-2 py-1.5 text-[10px] leading-snug shadow-sm sm:px-3 sm:py-2 sm:text-xs" style={{ background: '#fff', color: '#0B1957' }}>Shown on a {j.body.height} cm body. On you ({height} cm): {hemWords(hem)}.</p>}</>;
+    {her?.how && <p className="absolute left-3 top-3 max-w-[calc(50%-4.5rem)] rounded-lg px-2 py-1.5 text-[10px] leading-snug shadow-sm sm:px-3 sm:py-2 sm:text-xs" style={{ background: '#fff', color: '#0B1957' }}>Shown on a {j.body.height} cm body. On you ({height} cm{her.how === 'legs' && `, inside leg ${leg} cm`}): {hemWords(her.hem, her.spare)}.</p>}</>;
 }
 const hemWords = (hem: number, spare: number | null = null) => `hem ${hemText(hem, spare)}`;
 // no "try a larger size" on the largest one
@@ -102,12 +102,12 @@ const Note = ({ text }: { text: string }) => <div role="status" className="absol
 /** Sizes, belt, her waist and hips, and the fit in words. */
 export function WomenPantsPanel({ p, size, onSize, belt, onBelt, want, given, onTape }: {
   p: WomenPants; size: string | null; onSize: (z: string | null) => void; belt: boolean; onBelt: (b: boolean) => void;
-  want: PantsWant; given: { waist: number | null; hip: number | null }; onTape: (t: { waist?: number | null; hip?: number | null }) => void;
+  want: PantsWant; given: { waist: number | null; hip: number | null; inseam: number | null }; onTape: (t: { waist?: number | null; hip?: number | null; inseam?: number | null }) => void;
 }) {
   const NAVY = '#0B1957', CREAM = '#faf6ee', j = p.judged, sizes = p.info?.sizes ?? [];
   const n = j && size ? j.states[sizes.indexOf(size)]?.now : null, st = j && size ? j.states[sizes.indexOf(size)] : null;
   // the hem on her: the body shown may be shorter or taller than she is
-  const tall = !!j && Math.abs(j.body.height - want.height) > 3, hem = n && j ? (tall ? hemForHeight(n.hem, j.body.height, want.height, j.body.by_tape ? n.extra : null) : n.hem) : 0;
+  const her = n && j ? herHem(n, j.body, want.height, given.inseam) : null, hem = her?.hem ?? 0, legMid = Math.round(want.height * 0.464);
   const bigger = j ? sizes.filter((_, i) => j.states[i]?.roomByChart).map(z => z.replace('inch', '"')).slice(0, 2) : [];   // never simulated on her, but the chart has room
   const on = !!p.item && !!size, est = given.waist === null || given.hip === null;
   return (
@@ -115,6 +115,7 @@ export function WomenPantsPanel({ p, size, onSize, belt, onBelt, want, given, on
       <div className="grid grid-cols-2 items-end gap-2">
         <TapeBox label="Your waist" value={given.waist} guess={want.waist} min={50} max={160} onChange={waist => onTape({ waist })} />
         <TapeBox label="Your hips" value={given.hip} guess={want.hip} min={60} max={170} onChange={hip => onTape({ hip })} />
+        <div className="col-span-2"><TapeBox label="Your inside leg, crotch to floor" value={given.inseam} guess={legMid} min={Math.round(want.height * 0.39)} max={Math.round(want.height * 0.54)} onChange={inseam => onTape({ inseam })} /></div>
       </div>
       <p className="text-[11px]" style={{ opacity: 0.65 }}>{est ? 'Grey numbers are our guess from your height and bust. Pants fit at the waist and hips, so measure yourself for a size you can trust.' : 'Used for the size and for the body you see.'}</p>
       {!on ? <p className="text-sm" style={{ opacity: 0.7 }}>Tap a pair of pants above to try it on.</p> : <>
@@ -133,7 +134,7 @@ export function WomenPantsPanel({ p, size, onSize, belt, onBelt, want, given, on
           <div className="text-xs" style={{ opacity: 0.75 }}>
             Waist {n.waistEase >= 0 ? `${+n.waistEase.toFixed(1)} cm of room` : `${(-n.waistEase).toFixed(1)} cm too small`}
             {!!n.chart.hip && <> · hips {n.hipEase >= 0 ? `${n.hipEase.toFixed(0)} cm of room` : `${(-n.hipEase).toFixed(0)} cm too small`}</>}
-            {!st?.hide && <> · {hemWords(hem, j?.body.by_tape ? spareForHeight(n.extra, j.body.height, want.height) : null)}{tall && ' (worked out for your height)'}</>}
+            {!st?.hide && her && <> · {hemWords(hem, her.spare)}{her.how && ` (worked out for your ${her.how === 'legs' ? 'inside leg' : 'height'})`}</>}
           </div>
         </div>}
         {j && !st?.hide && <p className="rounded-lg px-3 py-2 text-xs" style={{ background: j.close === 'far' ? '#fffbeb' : CREAM, color: j.close === 'far' ? '#92400e' : undefined }}>

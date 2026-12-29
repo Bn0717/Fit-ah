@@ -322,6 +322,20 @@ export const spareForHeight = (spare: number, modelCm: number, herCm: number) =>
 export const hemText = (hem: number, spare: number | null = null) => (hem > 0.5 ? `${hem.toFixed(0)} cm above the floor`
   : `rests on the shoes${spare !== null && spare >= 6 ? `, about ${spare.toFixed(0)} cm too long for you (hem or cuff them)` : ''}`);
 
+/** Her inside leg (crotch to floor, barefoot) against the usual one at her height, cm: + = longer legs. 0 when not given. */
+export const legDiff = (body: { height: number; inseam?: number | null }, herCm: number, inseam: number | null | undefined) =>
+  (inseam && body.inseam ? inseam - (body.inseam + 0.46 * (herCm - body.height)) : 0);
+
+/** The hem on HER: moved for her height when the body shown is 3 cm or more off, then for her own legs when they are 2 cm or more
+ *  from the usual at her height (nearer is within a tape measure's error). Pants hang from the waist, so legs d cm longer lift the
+ *  hem about d cm, once the cloth lying on the shoes is used up. */
+export function herHem(n: { hem: number; extra: number }, body: { height: number; inseam?: number | null; by_tape?: boolean }, herCm: number, inseam: number | null = null) {
+  const tall = Math.abs(herCm - body.height) >= 3, d = legDiff(body, herCm, inseam), legs = Math.abs(d) >= 2;
+  const hem = tall ? hemForHeight(n.hem, body.height, herCm, body.by_tape ? n.extra : null) : n.hem, left = spareForHeight(n.extra, body.height, herCm);
+  return { hem: !legs ? hem : hem > 0.5 ? Math.max(0, hem + d) : Math.max(0, d - Math.max(0, left)),
+    spare: body.by_tape ? left - (legs ? d : 0) : null, how: legs ? 'legs' as const : tall ? 'height' as const : null };
+}
+
 /** The brand's own size for this waist (its body size chart, cm ranges; a single number is [w, w]); -1 = no chart, or she is
  *  outside it. In two ranges: the one whose middle is nearest. Checked 26 Dec 2026: our elastic pants suggestion equals the
  *  brand's on 54 of 63 women's bodies; for baggy jeans the brand goes 1-3 sizes looser, so the page names both. */

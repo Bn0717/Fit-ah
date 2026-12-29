@@ -15,3 +15,11 @@ export function pantsAsk(height: number, bust: number, waist: string, hip: strin
   if (!(w && h) && !ok(bust, 'bust')) say('bust');
   return ask.length ? `To see your size, check ${ask.join(' and ')}, in cm.` : null;
 }
+
+/** Her inside leg, crotch to floor: the number when it can be true for her height (39-54 % of it; the usual is 46 %), else what
+ *  to say. It only moves the hem, so a bad one never hides her size. */
+export function legAsk(height: number, typed: string): { cm: number | null; say: string | null } {
+  const t = typed.trim().replace(',', '.'); if (!t) return { cm: null, say: null };
+  const v = +t, lo = Math.round(height * 0.39), hi = Math.round(height * 0.54);
+  return v >= lo && v <= hi ? { cm: v, say: null } : { cm: null, say: `Check your inside leg: at your height it is ${lo} to ${hi} cm, from the crotch to the floor.` };
+}

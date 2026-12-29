@@ -3,9 +3,14 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import ts from 'typescript';
 const load = async f => import(`data:text/javascript;base64,${Buffer.from(ts.transpileModule(readFileSync(new URL(f, import.meta.url), 'utf8'), { compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.ES2020 } }).outputText).toString('base64')}`);
-const { pantsAsk } = await load('../app/fit-widget/pantsInput.ts');
+const { pantsAsk, legAsk } = await load('../app/fit-widget/pantsInput.ts');
 const { again, fit, Missing } = await load('../app/fit-lab/download.ts');
 
+test('her inside leg: optional, never inches', () => {
+  assert.deepEqual(legAsk(160, ''), { cm: null, say: null });
+  assert.equal(legAsk(160, '74,5').cm, 74.5);
+  for (const bad of ['30', '102', 'abc']) { assert.equal(legAsk(160, bad).cm, null); assert.match(legAsk(160, bad).say, /62 to 86 cm/); }
+});
 test('a size is read from her height with waist + hips, or with a bust', () => {
   assert.equal(pantsAsk(160, 0, '74', '100'), null);      // the bust is not needed
   assert.equal(pantsAsk(160, 84, '', ''), null);

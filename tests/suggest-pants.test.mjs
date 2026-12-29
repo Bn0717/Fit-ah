@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import ts from 'typescript';
 const src = readFileSync(new URL('../app/fit-lab/jeansFit.ts', import.meta.url), 'utf8');
 const js = ts.transpileModule(src.slice(src.indexOf('type Judged')), { compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.ES2020 } }).outputText;
-const { suggestPants, typicalWaist, atLargest, noLarger, hemForHeight, hemText, spareForHeight } = await import(`data:text/javascript;base64,${Buffer.from(js).toString('base64')}`);
+const { suggestPants, typicalWaist, atLargest, noLarger, hemForHeight, hemText, spareForHeight, herHem } = await import(`data:text/javascript;base64,${Buffer.from(js).toString('base64')}`);
 const s = (ease, tone = 'green', o = {}) => ({ hide: false, cantPullOn: false, looseElastic: false, now: { waistEase: ease, tone }, ...o });
 const failed = e => s(e, 'red', { hide: true, cantPullOn: true }), loose = e => s(e, 'blue', { hide: true, looseElastic: true });
 
@@ -46,6 +46,18 @@ test('pants far too long say so', () => {
   assert.equal(hemText(0, 4), 'rests on the shoes');
   assert.equal(hemText(0), 'rests on the shoes');
   assert.equal(hemText(7.6, -9), '8 cm above the floor');
+});
+test('the hem follows her own inside leg', () => {
+  const b = { height: 160, inseam: 74, by_tape: true }, near = (x, y) => assert.equal(Math.round(x * 10) / 10, y);
+  const n = { hem: 3, extra: -3 }, onShoes = { hem: 0, extra: 5 };
+  assert.deepEqual(herHem(n, b, 160), { hem: 3, spare: -3, how: null });
+  assert.equal(herHem(n, b, 160, 75).how, null);                      // 1 cm: within a tape measure's error
+  near(herHem(n, b, 160, 79).hem, 8); near(herHem(n, b, 160, 70).hem, 0);
+  near(herHem(onShoes, b, 160, 78).hem, 0); near(herHem(onShoes, b, 160, 78).spare, 1);   // the cloth on the shoes is used up first
+  near(herHem(onShoes, b, 160, 81).hem, 2);
+  // no inside leg: exactly the old rule for her height
+  for (const h of [150, 158, 165, 172]) near(herHem(n, b, h).hem, Math.round((Math.abs(h - 160) >= 3 ? hemForHeight(3, 160, h, -3) : 3) * 10) / 10);
+  assert.equal(herHem(n, { height: 160, by_tape: true }, 160, 80).how, null);   // a body without its own inside leg
 });
 test('the hem is worked out for her height', () => {
   assert.equal(Math.round(hemForHeight(14, 170, 175) * 10) / 10, 16.3);

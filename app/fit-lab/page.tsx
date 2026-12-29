@@ -829,10 +829,12 @@ function FitLab({ women, startOpen, onBody }: { women: boolean; startOpen: boole
   // women's pants (WomenPants.tsx): their own bodies and picture, worn instead of a tee; the size follows the suggestion
   // until she picks one herself. Her waist and hips: typed here or on the Profile page, else guessed from height + bust
   const womenList = useWomenBottoms(women);
-  const [herTape, setHerTape] = useStored<{ waist?: number | null; hip?: number | null }>(`fitlab_women_tape_${userId}`, {});
+  const [herTape, setHerTape] = useStored<{ waist?: number | null; hip?: number | null; inseam?: number | null }>(`fitlab_women_tape_${userId}`, {});
   // 186 cm on her Profile: the slider stops at 180, the hem in words is worked out for 186 (until she moves the slider)
   const herH = profileH !== null && height === clamp(profileH, 145, 180) ? profileH : height;
   const herGiven = { waist: herTape.waist ?? tapeM.waist ?? null, hip: herTape.hip ?? tapeM.hip ?? null };
+  // her inside leg: typed here, or in her profile; one that cannot be true for her height is not used
+  const herLeg = (v => (v && v >= herH * 0.39 && v <= herH * 0.54 ? v : null))(herTape.inseam ?? tapeM.inseam ?? null);
   // she gave one of the two: the other is read from it, not from her bust
   const herGuess = meta && (herGiven.waist !== null || herGiven.hip !== null) ? guessTape(meta, { height: herH, bust: chest, ...herGiven }) : bodyNow;
   const herWant = { height: herH, bust: chest, waist: herGiven.waist ?? (herGuess ? Math.round(herGuess.waist) : null), hip: herGiven.hip ?? (herGuess ? Math.round(herGuess.hip) : null) };
@@ -1290,7 +1292,7 @@ function FitLab({ women, startOpen, onBody }: { women: boolean; startOpen: boole
   // women's pants card: straight under the clothes while she wears pants, below the tops when she does not
   const herBottoms = hasBottoms && <section className="rounded-2xl p-5 shadow-sm space-y-3" style={{ background: '#fff' }}>
     <h2 className="font-semibold">Bottoms</h2>
-    <WomenPantsPanel p={herPants} size={herPantsOn ? jeansSize : null} onSize={z => { setAutoSize(false); setJeansSize(z); }} belt={belt} onBelt={setBelt} want={herWant} given={herGiven} onTape={t => setHerTape(h => ({ ...h, ...t }))} />
+    <WomenPantsPanel p={herPants} size={herPantsOn ? jeansSize : null} onSize={z => { setAutoSize(false); setJeansSize(z); }} belt={belt} onBelt={setBelt} want={herWant} given={{ ...herGiven, inseam: herLeg }} onTape={t => setHerTape(h => ({ ...h, ...t }))} />
     {herPantsOn && herPants.info && <SavedSizeControl key={pantsId} itemId={pantsId} name={herPants.info.name} sizes={herPants.info.sizes} recommended={herPants.judged?.suggested ?? null} savedSize={sizeRecords.sizes[pantsId]} previewSize={jeansSize ?? undefined} onSave={sizeRecords.saveSize} syncError={sizeRecords.error} />}
   </section>;
   return (
@@ -1424,7 +1426,7 @@ function FitLab({ women, startOpen, onBody }: { women: boolean; startOpen: boole
           <div className="relative min-h-0 flex-1 overflow-hidden" style={{ background: '#fff' }}>
           {/* absolute: the canvas's own pixel size never feeds back into the layout */}
           <canvas ref={canvasRef} className="absolute inset-0 block h-full w-full touch-none" />
-          {herPantsOn && roomOpen && <WomenPantsView p={herPants} size={jeansSize!} belt={belt} looks={looks} look={look} noLooks={noLooks} tone={skinTone} height={herH} />}
+          {herPantsOn && roomOpen && <WomenPantsView p={herPants} size={jeansSize!} belt={belt} looks={looks} look={look} noLooks={noLooks} tone={skinTone} height={herH} leg={herLeg} />}
             {(loading || error) && (
                 <div className="absolute inset-0 flex items-center justify-center text-sm" style={{ color: error ? C.red : C.navy }}>
                   {error || <ModelSkeleton />}
