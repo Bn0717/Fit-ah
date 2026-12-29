@@ -13,7 +13,7 @@
 //    body set: men's grid by default, or the women's grid: body "body_women" + its meta), so a brand's product needs
 //    no code change (16 Nov 2026, women's bodies).
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { atLargest, noLarger, herHem, hemText, hipText, waistAndHips, typicalWaist, jeansState, suggestPants, type PantsData, brandPantsSize, nearTape } from '../fit-lab/jeansFit';
+import { atLargest, noLarger, herHem, hemText, hipText, waistAndHips, herTone, typicalWaist, jeansState, suggestPants, type PantsData, brandPantsSize, nearTape } from '../fit-lab/jeansFit';
 import { backHigher, bustFromBra, frontBackWords, chartTooSmall, lengthWords, ridesUp, suggestTop, type GridMeta } from '../fit-lab/engine';
 import { guessTape, pickPantsBody } from '../fit-lab/pantsBody';
 import { startGuard } from './crashGuard';
@@ -481,7 +481,7 @@ export default function FitWidget() {
                 : <div className="relative"><View garment={`${ROOT}/${product}/${mode}/${z}`} side={women ? side : undefined} top={false} belt={women && belt && hasDrop} look={lookProp} bodyKey={pick.key} centre={meta!.centre} bodyDir={bodyDir} heightM={pick.body.height / 100} />
                   {/* on the picture too: the hem drawn is the model's, not hers */}{!!offH && Math.abs(offH) > 5 && <span className="pointer-events-none absolute left-2 top-2 rounded-full px-2 py-0.5 text-[10px]" style={{ background: 'rgba(255,255,255,.9)', color: '#57534e' }}>Shown on a {pick.body.height.toFixed(0)} cm body</span>}</div>}
               {n && (!hidden || herFuller) && <div className="text-xs space-y-0.5">
-                <div className="font-semibold" style={{ color: TONE[n.tone] }}>{last(z)(women ? waistAndHips(n) : n.label)}</div>
+                <div className="font-semibold" style={{ color: TONE[women ? herTone(n) : n.tone] }}>{last(z)(women ? waistAndHips(n) : n.label)}</div>
                 <div>Waist: {n.waistEase >= 0 ? `${n.waistEase.toFixed(1)} cm of room`
                   // an elastic band within its stretch is not "too small": it stretches round her
                   : n.elasticExtension != null && n.tone !== 'red' ? `the elastic stretches ${(-n.waistEase).toFixed(1)} cm to fit`

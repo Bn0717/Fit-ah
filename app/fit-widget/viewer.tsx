@@ -260,11 +260,12 @@ function build(THREE: typeof import('three'), L: Loaded, sh: Shape, tex: Map<str
       const t = p.texture ? tex.get(p.texture) : null; if (t) applyTex(mat, t);
       if (inside) {
         mat.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n\tif (!gl_FrontFacing) { diffuseColor.rgb *= ${inside.shade.toFixed(2)}; totalEmissiveRadiance += diffuseColor.rgb * ${inside.glow.toFixed(2)}; }${sheen ? `\n\ttotalEmissiveRadiance += vec3(${sheen.toFixed(3)});` : ''}${folds ? `\n\ttotalEmissiveRadiance += vec3(${folds.toFixed(3)}) * (1.0 - min(1.0, 2.0 * dot(diffuseColor.rgb, vec3(0.33)))) * (0.25 + pow(max(dot(normal, vec3(0.51, 0.56, 0.65)), 0.0), 3.0));` : ''}`);
-          if (sewn) {   // the sewn hem: a thin darker line 2 cm above the edge, softer the smaller the picture (a line under one pixel would flicker)
+          if (sewn) {   // the sewn hem: a thin darker line 2 cm above the edge (lighter on black), softer the smaller the picture (a line under one pixel would flicker)
             sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float hemD;\nvarying float vHem;').replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvHem = hemD;');
             sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vHem;').replace('#include <map_fragment>', `#include <map_fragment>
 \tfloat px = max(fwidth(vHem), 1e-5), line = 1.0 - smoothstep(0.0, max(px, 0.0009), abs(vHem - 0.02));
-\tdiffuseColor.rgb *= 1.0 - 0.3 * line * clamp(0.0022 / px, 0.4, 1.0);`);
+\tfloat seen = line * clamp(0.0022 / px, 0.4, 1.0), dark = 1.0 - smoothstep(0.02, 0.12, dot(diffuseColor.rgb, vec3(0.33)));
+\tdiffuseColor.rgb = diffuseColor.rgb * (1.0 - 0.3 * seen) + vec3(0.05) * seen * dark;`);
           }
           if (overM) sh.vertexShader = sh.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
 \tvec4 nearer = projectionMatrix * (mvPosition + vec4(0.0, 0.0, ${overM.toFixed(4)}, 0.0));

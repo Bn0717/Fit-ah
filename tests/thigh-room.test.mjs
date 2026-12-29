@@ -6,7 +6,7 @@ import ts from 'typescript';
 const js = (s) => ts.transpileModule(s, { compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.ES2020 } }).outputText;
 const url = (s) => `data:text/javascript;base64,${Buffer.from(js(s)).toString('base64')}`;
 const engine = url(readFileSync(new URL('../app/fit-lab/engine.ts', import.meta.url), 'utf8'));
-const { jeansState, suggestPants } = await import(url(readFileSync(new URL('../app/fit-lab/jeansFit.ts', import.meta.url), 'utf8').replace(/from '\.\/engine'/g, `from '${engine}'`)));
+const { jeansState, suggestPants, herTone, waistAndHips } = await import(url(readFileSync(new URL('../app/fit-lab/jeansFit.ts', import.meta.url), 'utf8').replace(/from '\.\/engine'/g, `from '${engine}'`)));
 const keys = ['h160_c90', 'h160_c100', 'h170_c90', 'h170_c100'], each = (f) => Object.fromEntries(keys.map(k => [k, f(+k.slice(1, 4), +k.slice(6))]));
 const meta = (thigh) => ({ heights: [160, 170], chests: [90, 100], centre: 'h170_c100', body: each((height, chest) => ({ height, chest, waist: 74, hip: 100, ...(thigh ? { thigh } : {}) })) });
 const size = (chart) => ({ chart: { waist: 39, hip: 54, length: 98.5, rise: 28.6, ...chart }, bodies: each(() => ({ natural_waist_height_cm: 103, waistband_height_cm: 102.5,
@@ -64,4 +64,10 @@ test('a size that falls down is never the suggested one', () => {
   assert.notEqual(suggestPants([red, falls], true), 1);
   const ok = s({ now: { tone: 'green', waistEase: 3, label: 'Comfortable at the waist' } });
   assert.equal(suggestPants([red, ok, falls], true), 1);
+});
+test('women: a waist only the belt holds up is said as loose, in blue', () => {
+  const n = { label: 'Held up by the belt (6 cm of waistband gathered)', tone: 'green', hipEase: 3, chart: { hip: 50 } };
+  assert.equal(waistAndHips(n), 'Loose at the waist: the belt gathers 6 cm'); assert.equal(herTone(n), 'blue');
+  assert.equal(herTone({ label: 'Snug at the waist', tone: 'amber' }), 'amber');
+  assert.equal(waistAndHips({ label: 'Comfortable at the waist', hipEase: 0.5, chart: { hip: 50 } }), 'Comfortable at the waist, snug at the hips');
 });
