@@ -13,7 +13,7 @@
 //    body set: men's grid by default, or the women's grid: body "body_women" + its meta), so a brand's product needs
 //    no code change (16 Nov 2026, women's bodies).
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { atLargest, noLarger, herHem, hemText, typicalWaist, jeansState, suggestPants, type PantsData, brandPantsSize, nearTape } from '../fit-lab/jeansFit';
+import { atLargest, noLarger, herHem, hemText, hipText, typicalWaist, jeansState, suggestPants, type PantsData, brandPantsSize, nearTape } from '../fit-lab/jeansFit';
 import { backHigher, bustFromBra, frontBackWords, chartTooSmall, lengthWords, ridesUp, suggestTop, type GridMeta } from '../fit-lab/engine';
 import { guessTape, pickPantsBody } from '../fit-lab/pantsBody';
 import { startGuard } from './crashGuard';
@@ -478,7 +478,7 @@ export default function FitWidget() {
               <div className="flex items-baseline gap-2"><span className="font-semibold">{z}</span>{yours && <span className="text-xs rounded-full px-2" style={{ background: '#1c1917', color: '#fff' }}>suggested</span>}
 </div>
               {hidden || !pick ? <div className={`w-full flex items-center justify-center p-3 text-center text-sm ${big ? 'aspect-[2/1]' : 'aspect-[3/4]'} sm:aspect-[3/4]`} style={{ background: '#f4efe7', borderRadius: 16, color: herFuller || /^No picture/.test(st?.reason ?? '') ? '#57534e' : '#b91c1c' }}>{last(z)(st?.reason ?? 'Not available for this body')}</div>
-                : <div className="relative"><View garment={`${ROOT}/${product}/${mode}/${z}`} side={women ? side : undefined} top={false} look={lookProp} bodyKey={pick.key} centre={meta!.centre} bodyDir={bodyDir} heightM={pick.body.height / 100} />
+                : <div className="relative"><View garment={`${ROOT}/${product}/${mode}/${z}`} side={women ? side : undefined} top={false} belt={women && belt && hasDrop} look={lookProp} bodyKey={pick.key} centre={meta!.centre} bodyDir={bodyDir} heightM={pick.body.height / 100} />
                   {/* on the picture too: the hem drawn is the model's, not hers */}{!!offH && Math.abs(offH) > 5 && <span className="pointer-events-none absolute left-2 top-2 rounded-full px-2 py-0.5 text-[10px]" style={{ background: 'rgba(255,255,255,.9)', color: '#57534e' }}>Shown on a {pick.body.height.toFixed(0)} cm body</span>}</div>}
               {n && (!hidden || herFuller) && <div className="text-xs space-y-0.5">
                 <div className="font-semibold" style={{ color: TONE[n.tone] }}>{last(z)(n.label)}</div>
@@ -487,7 +487,7 @@ export default function FitWidget() {
                   : n.elasticExtension != null && n.tone !== 'red' ? `the elastic stretches ${(-n.waistEase).toFixed(1)} cm to fit`
                   : `${(-n.waistEase).toFixed(1)} cm too small`}</div>
                 {n.below >= 1 && n.drop <= 1 && <div>Sits about {n.below.toFixed(0)} cm below your natural waist</div>}
-                {/* the hips the advice is about: her tape, or the drawn body's */}{women && !!n.chart.hip && <div>Hips: {n.hipEase >= 0 ? `${n.hipEase.toFixed(0)} cm of room` : `${(-n.hipEase).toFixed(0)} cm too small`}</div>}
+                {/* the hips the advice is about: her tape, or the drawn body's */}{women && !!n.chart.hip && <div>Hips: {hipText(n.hipEase)}</div>}
                 {(h => <div>Hem{h.how === 'legs' && ' on your legs'}: {hemText(h.hem, h.spare)}{women && h.hem >= 15 && ' (short on you)'}{h.how === 'legs' && '. The picture shows the usual leg length.'}</div>)(herHem(n, pick!.body, women ? hUse : pick!.body.height, legs.cm))}
                 {yours && n.tone === 'amber' && n.waistEase >= 0 && (o => o && <div style={{ opacity: 0.8 }}>The smallest size that closes on you. {o.z} gives {(o.st!.now!.waistEase - n.waistEase).toFixed(1)} cm more room.</div>)(rows.find(r => !r.yours && r.st?.now?.tone === 'green' && r.st.now.waistEase > n.waistEase))}
                 {/* women: not again when the line above already says how far it slides */}{n.drop > 1 && !(women && /slides \d/i.test(n.label)) && <div>Slips {n.drop.toFixed(0)} cm without a belt</div>}

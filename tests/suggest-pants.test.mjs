@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import ts from 'typescript';
 const src = readFileSync(new URL('../app/fit-lab/jeansFit.ts', import.meta.url), 'utf8');
 const js = ts.transpileModule(src.slice(src.indexOf('type Judged')), { compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.ES2020 } }).outputText;
-const { suggestPants, typicalWaist, atLargest, noLarger, hemForHeight, hemText, spareForHeight, herHem } = await import(`data:text/javascript;base64,${Buffer.from(js).toString('base64')}`);
+const { suggestPants, typicalWaist, atLargest, noLarger, hemForHeight, hemText, spareForHeight, herHem, hipText } = await import(`data:text/javascript;base64,${Buffer.from(js).toString('base64')}`);
 const s = (ease, tone = 'green', o = {}) => ({ hide: false, cantPullOn: false, looseElastic: false, now: { waistEase: ease, tone }, ...o });
 const failed = e => s(e, 'red', { hide: true, cantPullOn: true }), loose = e => s(e, 'blue', { hide: true, looseElastic: true });
 
@@ -43,7 +43,8 @@ test('no "try a larger size" on the largest', () => {
 });
 test('pants far too long say so', () => {
   assert.equal(hemText(0, spareForHeight(4, 160, 150)), 'rests on the shoes, about 11 cm too long for you (hem or cuff them)');
-  assert.equal(hemText(0, 4), 'rests on the shoes');
+  assert.equal(hemText(0, 4), 'rests on the shoes, about 4 cm long for you');
+  assert.equal(hemText(0, 2.9), 'rests on the shoes');
   assert.equal(hemText(0), 'rests on the shoes');
   assert.equal(hemText(7.6, -9), '8 cm above the floor');
 });
@@ -80,3 +81,11 @@ test('women: a comfortable size wins over a snug or roomy one, men unchanged', (
   assert.equal(suggestPants([say(1, 'amber', 'Snug at the waist'), say(9, 'green', 'Held up by the belt (9 cm of waistband gathered)')], true), 0);
 });
 test('no size fits: never "try a larger size"', () => assert.equal(noLarger('Tight at the waist: try a larger size'), 'Tight at the waist.'));
+
+test('little room at the hips is said as it is, never rounded up', () => {
+  assert.equal(hipText(0.5), 'only 0.5 cm of room, snug');
+  assert.equal(hipText(0.02), 'no room, snug at the hips');
+  assert.equal(hipText(2.5), '3 cm of room');
+  assert.equal(hipText(-0.4), '0.4 cm too small');
+  assert.equal(hipText(-3.2), '3 cm too small');
+});

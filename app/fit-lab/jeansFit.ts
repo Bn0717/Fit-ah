@@ -317,10 +317,17 @@ export const hemForHeight = (hem: number, modelCm: number, herCm: number, spare:
   : spare !== null ? Math.max(0, (hem > 1 ? hem : Math.min(hem, -spare)) + 0.7 * (herCm - modelCm)) : Math.max(0, hem + 0.46 * (herCm - modelCm)));
 
 /** Where the hem ends, in words. spare (waist x hips bodies, on her own height: spareForHeight) = cloth longer than waistband to
- *  floor: from 6 cm it is said, else "rests on the shoes" hides that they need hemming (28 Dec 2026 shopper review). */
+ *  floor: from 6 cm it is said, else "rests on the shoes" hides that they need hemming (28 Dec 2026 shopper review); 3-5 cm is
+ *  worn as it is by many, so it is said without the advice (29 Dec 2026 review). */
 export const spareForHeight = (spare: number, modelCm: number, herCm: number) => spare - 0.7 * (herCm - modelCm);
 export const hemText = (hem: number, spare: number | null = null) => (hem > 0.5 ? `${hem.toFixed(0)} cm above the floor`
-  : `rests on the shoes${spare !== null && spare >= 6 ? `, about ${spare.toFixed(0)} cm too long for you (hem or cuff them)` : ''}`);
+  : `rests on the shoes${spare === null || spare < 3 ? '' : spare < 6 ? `, about ${spare.toFixed(0)} cm long for you` : `, about ${spare.toFixed(0)} cm too long for you (hem or cuff them)`}`);
+
+/** Room at the hips, in words. Under 2 cm is snug in cloth that hardly stretches: never rounded up (0.5 read as "1 cm of room"). */
+export const hipText = (ease: number) => {
+  const cm = +Math.abs(ease).toFixed(Math.abs(ease) < 2 ? 1 : 0);
+  return cm === 0 ? 'no room, snug at the hips' : ease < 0 ? `${cm} cm too small` : ease < 2 ? `only ${cm} cm of room, snug` : `${cm} cm of room`;
+};
 
 /** Her inside leg (crotch to floor, barefoot) against the usual one at her height, cm: + = longer legs. 0 when not given. */
 export const legDiff = (body: { height: number; inseam?: number | null }, herCm: number, inseam: number | null | undefined) =>

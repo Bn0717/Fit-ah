@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { pushOutside, pushOutsideLegs } from '../fit-lab/engine';
 import { crashedBefore, lastCrash, note, reloadLighter } from './crashGuard';
+import { beltGroup } from './beltMesh';
 import { SKIN_VERTS, bandOf, drapeTop, paintBand, torsoMask, tuckFeet } from './bandeau';
 import { browColour, HAIR_COLOURS, hairShade, nearHair, paintHairline, headFrame, lashColour, pushHairOut, relaxHands, scalpColour, setHairShade, type LookIndex } from './look';
 import { packMeshes, scalpShell, type LookPack } from './lookMesh';
@@ -435,8 +436,9 @@ function setContent(s: Stage, g: import('three').Group | null) {
 // garment: the size's widget folder; top = a shirt (framed chin to hips, the women's plain top hidden under it), else
 // pants (framed neck to floor, the body's basic leggings hidden under them); heightM = the body's height, for framing;
 // dress (fitting room): the whole person fills the box it is in, head to floor, with this look instead
+// belt (women's pants): the belt that holds them up is drawn too
 // look (women): hair / brows / skin tone on the body, and the picture framed from the hair down to below the hem
-export function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, frame, side, onReach, dress }: { dress?: Dress | null; side?: { back: boolean; turn: () => void }; garment: string; top: boolean; bodyKey: string; centre: string; bodyDir: string; heightM: number; look?: LookProp | null; frame?: { bot?: number; r?: number; wide: boolean } | null; onReach?: (bot: number, r: number) => void }) {
+export function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, frame, side, onReach, dress, belt = false }: { belt?: boolean; dress?: Dress | null; side?: { back: boolean; turn: () => void }; garment: string; top: boolean; bodyKey: string; centre: string; bodyDir: string; heightM: number; look?: LookProp | null; frame?: { bot?: number; r?: number; wide: boolean } | null; onReach?: (bot: number, r: number) => void }) {
   const ref = useRef<HTMLDivElement>(null); const [err, setErr] = useState(''), [lookErr, setLookErr] = useState(false);
   const stage = useRef<Promise<Stage | null> | null>(null);
   const lookRef = useRef<LookProp | null>(null), dressRef = useRef<Dress | null>(null), full = !!dress;
@@ -606,6 +608,7 @@ export function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, fr
         topM.visible = false;
       }
       g.add(bodyG); g.add(build(THREE, pantsL, gD, pantsT, INSIDE[soft && top ? 'shaded' : 'lit'], top ? OVER : 0, soft && !top ? SHEEN : 0));
+      if (belt) { const b = beltGroup(THREE, gD.P); if (b) g.add(b); }
       // shaders compiled (in parallel where the GPU driver can) before the swap: the first draw of a new product used
       // to stall the page while ~8 shader variants compiled on the main thread
       // bounded: on a context lost meanwhile, three's readiness poll never settles (the card would stay blank). That
@@ -642,7 +645,7 @@ export function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, fr
       // early pictures this picture never made: their bytes are let go (a later load downloads them again)
       for (const u of early) if (!cache.has(`tex ${u}`)) cache.delete(`texfile ${u}`);
     };
-  }, [garment, top, bodyKey, centre, bodyDir, heightM, soft, full]);
+  }, [garment, top, bodyKey, centre, bodyDir, heightM, soft, full, belt]);
   // the page's shared frame changed (another card reported its reach): only the camera moves
   useEffect(() => { stage.current?.then(s => s?.ctx?.reframe()).catch(() => {}); }, [fb, fr, fw]);
   // a new look on the same picture: only the hair / skin change

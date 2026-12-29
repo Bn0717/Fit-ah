@@ -6,7 +6,7 @@
 'use client';
 import { useEffect, useId, useMemo, useState } from 'react';
 import type { GridMeta } from './engine';
-import { atLargest, herHem, hemText, jeansState, suggestPants, type PantsData } from './jeansFit';
+import { atLargest, herHem, hemText, hipText, jeansState, suggestPants, type PantsData } from './jeansFit';
 import { fit, json } from './download';
 import { bodyCloseness, pickPantsBody, type PantsWant } from './pantsBody';
 import { lookFor, type LabLook } from './look3d';
@@ -90,7 +90,7 @@ export function WomenPantsView({ p, size, belt, looks, look, noLooks, tone, heig
   if (!st || st.hide) return <Note text={last(p, size)(st?.reason ?? 'Not simulated for a body like yours yet, so it is not shown.')} />;
   // she is taller or shorter than the body shown: said on the picture, not only in the words beside it
   const her = st.now ? herHem(st.now, j.body, height, leg) : null;
-  const picture = <View key={bare ? 'card' : 'room'} garment={`${ROOT}/${p.product}/${belt || !p.hasDrop ? 'belt' : 'drop'}/${size}`} top={false} dress={dress} look={lookProp} bodyKey={j.key} centre={p.meta.centre} bodyDir={p.info.body} heightM={j.body.height / 100} />;
+  const picture = <View key={bare ? 'card' : 'room'} garment={`${ROOT}/${p.product}/${belt || !p.hasDrop ? 'belt' : 'drop'}/${size}`} top={false} belt={belt && p.hasDrop} dress={dress} look={lookProp} bodyKey={j.key} centre={p.meta.centre} bodyDir={p.info.body} heightM={j.body.height / 100} />;
   return <>{bare ? <div className="absolute inset-0 flex items-center justify-center" style={{ background: '#F8F3EA' }}><div className="aspect-[3/4] h-full max-w-full">{picture}</div></div> : picture}
     {her?.how && <p className="absolute left-3 top-3 max-w-[calc(50%-4.5rem)] rounded-lg px-2 py-1.5 text-[10px] leading-snug shadow-sm sm:px-3 sm:py-2 sm:text-xs" style={{ background: '#fff', color: '#0B1957' }}>Shown on a {j.body.height} cm body. On you ({height} cm{her.how === 'legs' && `, inside leg ${leg} cm`}): {hemWords(her.hem, her.spare)}.</p>}</>;
 }
@@ -133,7 +133,7 @@ export function WomenPantsPanel({ p, size, onSize, belt, onBelt, want, given, on
           <div>Fit: <span className="font-semibold" style={{ color: TONE[n.tone] }}>{last(p, size)(n.label)}</span></div>
           <div className="text-xs" style={{ opacity: 0.75 }}>
             Waist {n.waistEase >= 0 ? `${+n.waistEase.toFixed(1)} cm of room` : `${(-n.waistEase).toFixed(1)} cm too small`}
-            {!!n.chart.hip && <> · hips {n.hipEase >= 0 ? `${n.hipEase.toFixed(0)} cm of room` : `${(-n.hipEase).toFixed(0)} cm too small`}</>}
+            {!!n.chart.hip && <> · hips {hipText(n.hipEase)}</>}
             {!st?.hide && her && <> · {hemWords(hem, her.spare)}{her.how && ` (worked out for your ${her.how === 'legs' ? 'inside leg' : 'height'})`}</>}
           </div>
         </div>}
