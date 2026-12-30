@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { evenOut, floorShade, skyShade } from '../app/fit-widget/shade.ts';
+import { evenOut, floorShade, skyShade, softTurn, underHem } from '../app/fit-widget/shade.ts';
 // a flat square sheet of points, 1 cm apart, at height y, facing up or down
 const sheet = (half, y, ny) => { const P = [], N = []; for (let x = -half; x <= half; x += 0.01) for (let z = -half; z <= half; z += 0.01) { P.push(x, y, z); N.push(0, ny, 0); } return { P, N }; };
 const at = (s, v, x, z) => { let b = 0, d = 9; for (let i = 0; i < s.P.length; i += 3) { const q = Math.hypot(s.P[i] - x, s.P[i + 2] - z); if (q < d) { d = q; b = i / 3; } } return v[b]; };
@@ -23,4 +23,16 @@ test('evening out keeps a constant shade, and points doubled along a seam stay t
 test('the floor is dark under a shoe, soft round it and clear at the edge of the square', () => {
   const v = floorShade([sheet(0.05, 0.01, 1).P], 1.6, 96), m = (b, a) => v[b * 96 + a];
   assert.ok(m(48, 48) > 0.3); assert.ok(m(48, 48) > m(48, 54)); assert.equal(m(0, 0), 0); assert.ok(Math.max(...v) <= 1);
+});
+test('the hem lays its shadow on the pants just under it, gone 10 cm lower', () => {
+  const ring = (r, y) => Array.from({ length: 72 }, (_, a) => [r * Math.cos(a / 72 * 2 * Math.PI), y, r * Math.sin(a / 72 * 2 * Math.PI)]).flat();
+  const tee = [...ring(0.2, 0.8), ...ring(0.2, 0.85)], v = underHem([...ring(0.18, 0.795), ...ring(0.18, 0.7)], tee);
+  assert.ok(v[0] < 0.75 && v[40] < 0.75, `${v[0]}`); assert.ok(v[72] > 0.99 && v[110] > 0.99);
+});
+test('a sharp turn in the cloth is lit softly; directions stay one unit long', () => {
+  const P = [], N = [], idx = [], n = 21;   // a strip: flat, then turning down in one row
+  for (let y = 0; y < n; y++) for (let x = 0; x < 3; x++) { P.push(x * 0.01, y * 0.01, 0); N.push(0, y < 10 ? 0 : 0.7071, y < 10 ? 1 : 0.7071); }
+  for (let y = 0; y + 1 < n; y++) for (let x = 0; x < 2; x++) { const a = y * 3 + x; idx.push(a, a + 1, a + 3, a + 1, a + 4, a + 3); }
+  const S = softTurn(N, idx, P), jump = A => Math.max(...Array.from({ length: n - 1 }, (_, y) => Math.abs(A[(y + 1) * 9 + 1] - A[y * 9 + 1])));
+  assert.ok(jump(S) < jump(N) * 0.5, `${jump(S)}`); for (let i = 0; i < S.length; i += 3) assert.ok(Math.abs(Math.hypot(S[i], S[i + 1], S[i + 2]) - 1) < 1e-5);
 });

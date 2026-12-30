@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { layerShirtOverPants, pushOutside, pushOutsideLegs } from '../fit-lab/engine';
 import { crashedBefore, lastCrash, note, reloadLighter } from './crashGuard';
 import { beltGroup } from './beltMesh';
-import { evenOut, floorShade, skyShade } from './shade';
+import { evenOut, floorShade, skyShade, softTurn, underHem } from './shade';
 import { hemDistance, turnBack } from './stitch';
 import { easeOver, keepSleeves, overSeat, uncoveredSkin } from './outfit';
 import { SKIN_VERTS, bandOf, drapeTop, paintBand, torsoMask, tuckFeet } from './bandeau';
@@ -322,13 +322,30 @@ function dye(tee: import('three').Object3D, hex: string | null) {
 // (a real shadow from the main light was tried, 30 Dec 2026: her hand's shadow lay on the tee like a stain)
 // the room's soft shade on her and her clothes (shade.ts), as colours of the points: every material keeps its own shader
 const SHADE = 0.62;   // how much of the light the most hidden point loses
-function shadeAll(THREE: typeof import('three'), meshes: import('three').Mesh[], k: string) {
+function shadeAll(THREE: typeof import('three'), meshes: import('three').Mesh[], k: string, tee: Float32Array | null) {
   const arr = (m: import('three').Mesh, a: string) => m.geometry.getAttribute(a).array as Float32Array;
-  const v = shapeCached(`shade ${k}`, () => { const P = meshes.map(m => arr(m, 'position')); return skyShade(meshes.map((m, i) => ({ P: P[i], N: arr(m, 'normal') })), P).map((q, i) => evenOut(q, meshes[i].geometry.index!.array, P[i])); });
+  const v = shapeCached(`shade ${k}`, () => { const P = meshes.map(m => arr(m, 'position')); return skyShade(meshes.map((m, i) => ({ P: P[i], N: arr(m, 'normal') })), P).map((q, i) => {
+    const e = evenOut(q, meshes[i].geometry.index!.array, P[i]).map(x => 1 - SHADE * (1 - Math.min(1, x * 1.08))), h = tee && meshes[i].parent?.name === 'pants' ? underHem(P[i], tee) : null;
+    return h ? e.map((x, j) => x * h[j]) : e;
+  }); });
   meshes.forEach((m, i) => {
-    const c = new Float32Array(v[i].length * 3); v[i].forEach((q, j) => { c[j * 3] = c[j * 3 + 1] = c[j * 3 + 2] = 1 - SHADE * (1 - Math.min(1, q * 1.08)); });
+    const c = new Float32Array(v[i].length * 3); v[i].forEach((q, j) => { c[j * 3] = c[j * 3 + 1] = c[j * 3 + 2] = q; });
     m.geometry.setAttribute('color', new THREE.BufferAttribute(c, 3)); (m.material as import('three').MeshStandardMaterial).vertexColors = true;
   });
+}
+/** Her hair's shade on her forehead, cheeks and neck, over the shade she has (the hair comes later, and changes). */
+function hairShadeOn(THREE: typeof import('three'), skin: import('three').Mesh, look: import('three').Object3D) {
+  const g = skin.geometry, c = g.getAttribute('color')?.array as Float32Array | undefined; if (!c) return;
+  const own = (g.userData.shade ??= c.slice()) as Float32Array, P = g.getAttribute('position').array as Float32Array, N = g.getAttribute('normal').array as Float32Array;
+  const hair: Float32Array[] = []; look.traverse(o => { const m = o as import('three').Mesh; if (m.isMesh && (m.material as { userData: { hair?: unknown } }).userData.hair) hair.push(m.geometry.getAttribute('position').array as Float32Array); });
+  c.set(own);
+  if (hair.length) {
+    let lo = Infinity; for (const H of hair) for (let i = 1; i < H.length; i += 3) lo = Math.min(lo, H[i]);
+    const at: number[] = []; for (let i = 0; i < P.length / 3; i++) if (P[i * 3 + 1] > lo - 0.06) at.push(i);
+    const pick = (A: Float32Array) => Float32Array.from(at.flatMap(i => [A[i * 3], A[i * 3 + 1], A[i * 3 + 2]])), [v] = skyShade([{ P: pick(P), N: pick(N) }], hair, 0.004, 0.01);
+    at.forEach((i, j) => { const f = 1 - 0.55 * (1 - v[j]); for (let a = 0; a < 3; a++) c[i * 3 + a] = own[i * 3 + a] * f; });
+  }
+  g.getAttribute('color').needsUpdate = true;
 }
 /** Her soft shadow on the floor: a flat square under the shoes (its picture is freed with it). */
 function floorMesh(THREE: typeof import('three'), parts: ArrayLike<number>[], y: number) {
@@ -454,7 +471,7 @@ async function applyLook(s: Stage, L: LookProp | null, alive: () => boolean, dre
     const still = () => alive() && s.ctx === c && c.seq === seq, g = await dress.put(s.THREE, c.head.own, c.head.P, c.head.E, still, c.shirtP).catch(e => { console.warn('look', e); return null; });   // no hair picture: the pants still show
     if (!g || !still()) { if (g) disposeTree(g); return; }
     if (c.look) { c.look.removeFromParent(); disposeTree(c.look); }
-    c.look = g; s.content?.add(g); s.render(); return;
+    c.look = g; s.content?.add(g); hairShadeOn(s.THREE, c.head.own.skin, g); s.render(); return;
   }
   const tone = L.idx.skins.find(k => k.id === L.skin) ?? L.idx.skins[0];
   if (c.skin && tone) {
@@ -621,7 +638,10 @@ export function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, fr
         const T = decode(teeP), D = decode(pantsP), own = T.P.slice(); layerShirtOverPants([T.P], [D.P]); pushOutsideLegs(T.P, D.P); easeOver(own, T.P);
         let band = 0; for (let i = 1; i < D.P.length; i += 3) band = Math.max(band, D.P[i]);
         overSeat(T.P, band); keepSleeves(own, T.P, wholeIdx(teeL));
-        return { tee: shapeOf(teeL, T, () => false), pants: shapeOf(pantsL, D, () => false), skin: uncoveredSkin(partAt(bodyL, bodyD.P, 0), arraysOf(bodyL)[0].idx, D.P) };
+        const cloth = shapeOf(teeL, T, () => false), all = new Float32Array(T.P.length); let vo = 0;
+        teeL.base.parts.forEach((p, i) => { all.set(cloth.N[i]!, vo * 3); vo += p.verts; }); vo = 0;
+        const turn = softTurn(all, wholeIdx(teeL), T.P); teeL.base.parts.forEach((p, i) => { cloth.N[i] = turn.slice(vo * 3, (vo + p.verts) * 3); vo += p.verts; });
+        return { tee: cloth, pants: shapeOf(pantsL, D, () => false), skin: uncoveredSkin(partAt(bodyL, bodyD.P, 0), arraysOf(bodyL)[0].idx, D.P) };
       }) : null;
       const gD = both?.pants ?? shapeCached(`garment ${garment} ${bodyDir} ${bodyKey} ${top}`, () => {
         const D = decode(pantsP);
@@ -694,7 +714,7 @@ export function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, fr
         skin.geometry.setAttribute('position', new THREE.BufferAttribute(d.pos, 3)); skin.geometry.setAttribute('normal', new THREE.BufferAttribute(d.nor, 3));
         topM.visible = false;
       }
-      g.add(bodyG); g.add(build(THREE, pantsL, gD, pantsT, INSIDE[soft && top ? 'shaded' : 'lit'], top ? OVER : 0, soft && !top ? SHEEN : 0, 0, soft && top ? sewn(pantsL, gD.P) : null));
+      g.add(bodyG); const lower = build(THREE, pantsL, gD, pantsT, INSIDE[soft && top ? 'shaded' : 'lit'], top ? OVER : 0, soft && !top ? SHEEN : 0, 0, soft && top ? sewn(pantsL, gD.P) : null); lower.name = 'pants'; g.add(lower);
       if (both) {
         const T = build(THREE, teeL!, both.tee, teeT!, INSIDE[soft ? 'shaded' : 'lit'], OVER, 0, FOLDS, sewn(teeL!, both.tee.P)); T.name = 'tee'; dye(T, colourRef.current); g.add(T);
         const skin = bodyG.children.find(o => o.userData.part === 0) as import('three').Mesh; skin.geometry.setIndex(new THREE.BufferAttribute(both.skin, 1));
@@ -703,7 +723,7 @@ export function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, fr
       else if (belt) { const b = beltGroup(THREE, gD.P); if (b) g.add(b); }
       if (full && soft) {   // parts moved into place (the belt's buckle) are left out: their points are not where they are seen
         const ms: import('three').Mesh[] = []; g.traverse(o => { const m = o as import('three').Mesh; if (m.isMesh && m.visible && m.position.lengthSq() === 0 && m.geometry.index && m.geometry.getAttribute('normal')) ms.push(m); });
-        shadeAll(THREE, ms, `${garment} ${bodyDir} ${bodyKey} ${tee ? `${tee.garment} ${tee.key}` : ''} ${belt}`);
+        shadeAll(THREE, ms, `${garment} ${bodyDir} ${bodyKey} ${tee ? `${tee.garment} ${tee.key}` : ''} ${belt}`, both?.tee.P ?? null);
         const Ps = ms.map(m => m.geometry.getAttribute('position').array as Float32Array); let lo = Infinity; for (const P of Ps) for (let i = 1; i < P.length; i += 3) lo = Math.min(lo, P[i]);
         g.add(floorMesh(THREE, Ps, lo));
       }

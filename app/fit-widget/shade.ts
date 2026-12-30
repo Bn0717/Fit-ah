@@ -1,10 +1,10 @@
 // app/fit-widget/shade.ts
 // Soft shade from the light that comes from all round (women's fitting room): how much of the open room each point of her skin and
 // clothes can see. Dark under a hem, in the armpits, between the legs; without it the clothes looked pasted on her (30 Dec 2026).
-// Points only (cloth and skin are ~1 cm meshes): from each of DIRS directions the nearest point per 2 cm square is kept, and what lies
+// Points only (cloth and skin are ~1 cm meshes): from each of DIRS directions the nearest point per small square (CELL) is kept, and what lies
 // clearly behind it is in its shade. No imports: tests load this file on its own.
 export type Shaded = { P: ArrayLike<number>; N: ArrayLike<number> };
-const DIRS = 64, CELL = 0.02;
+const DIRS = 64;
 
 /** The directions light comes from: all of the upper half and a little from below (the floor gives some back). */
 function sky(): [number, number, number, number][] {
@@ -18,7 +18,7 @@ function sky(): [number, number, number, number][] {
 
 /** Per point 0 (sees nothing) to 1 (sees all it could with nothing round it). by = what throws the shade (all the parts together);
  *  near = how far behind the nearest point it must be, metres (cloth lying on skin must not shade itself). */
-export function skyShade(of: Shaded[], by: ArrayLike<number>[], near = 0.02): Float32Array[] {
+export function skyShade(of: Shaded[], by: ArrayLike<number>[], near = 0.02, CELL = 0.02): Float32Array[] {
   const got = of.map(s => new Float32Array(s.P.length / 3)), all = of.map(s => new Float32Array(s.P.length / 3));
   for (const [dx, dy, dz, w] of sky()) {
     // two axes across the direction
@@ -85,4 +85,31 @@ export function floorShade(parts: ArrayLike<number>[], side = 1.6, n = 96): Floa
     for (let i = 0; i < out.length; i++) out[i] = 1 - (1 - out[i]) * (1 - Math.min(1, L[i] * 1.6) * power);
   }
   return out;
+}
+
+/** A tee's surface directions evened out over ~3 cm, for its light only: where the cloth leaves the bust the simulated sheet turns in
+ *  one row of points, and the light drew a straight line across her chest. Mostly the up-and-down turn: hanging folds turn sideways, they stay. N and P: all parts together. */
+export function softTurn(N: ArrayLike<number>, idx: ArrayLike<number>, P: ArrayLike<number>, passes = 8): Float32Array {
+  const n = N.length / 3, out = new Float32Array(N.length);
+  const axes = [0, 1, 2].map(a => evenOut(Float32Array.from({ length: n }, (_, i) => N[i * 3 + a]), idx, P, passes));
+  for (let i = 0; i < n; i++) {
+    const v = [0, 1, 2].map(a => { const k = a === 1 ? 0.8 : 0.15; return axes[a][i] * k + N[i * 3 + a] * (1 - k); }), l = Math.hypot(v[0], v[1], v[2]) || 1;
+    for (let a = 0; a < 3; a++) out[i * 3 + a] = v[a] / l;
+  }
+  return out;
+}
+
+/** The shadow a tee's hem lays on the pants just under it: per pants point 1 (none) down to 1 - depth right at the hem. */
+export function underHem(pants: ArrayLike<number>, tee: ArrayLike<number>, depth = 0.42, reach = 0.02): Float32Array {
+  const A = 72; let lo = Infinity, cx = 0, cz = 0, c = 0;
+  for (let i = 1; i < tee.length; i += 3) lo = Math.min(lo, tee[i]);
+  for (let i = 0; i < tee.length; i += 3) if (tee[i + 1] < lo + 0.12) { cx += tee[i]; cz += tee[i + 2]; c++; }
+  cx /= c; cz /= c;
+  const at = (x: number, z: number) => (Math.atan2(z - cz, x - cx) / (2 * Math.PI) + 0.5) * A, hem = new Float32Array(A).fill(Infinity);
+  for (let i = 0; i < tee.length; i += 3) if (tee[i + 1] < lo + 0.12) { const a = Math.floor(at(tee[i], tee[i + 2])) % A; hem[a] = Math.min(hem[a], tee[i + 1]); }
+  for (let a = 0; a < A; a++) if (!Number.isFinite(hem[a])) hem[a] = lo;
+  return Float32Array.from({ length: pants.length / 3 }, (_, i) => {
+    const u = at(pants[i * 3], pants[i * 3 + 2]) - 0.5, a = Math.floor(u), f = u - a, y = hem[(a + A) % A] * (1 - f) + hem[(a + 1 + A) % A] * f;
+    return 1 - depth * Math.min(1, Math.exp(-(y - pants[i * 3 + 1]) / reach));
+  });
 }
