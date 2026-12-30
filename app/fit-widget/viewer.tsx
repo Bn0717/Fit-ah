@@ -246,6 +246,17 @@ const INSIDE = { lit: { glow: 0.55, shade: 1 }, shaded: { glow: 0, shade: 0.62 }
 const SHEEN = 0.04;
 // a tee in a dark colour was one flat shape: cotton's shine, on the side of the folds turned to the window. None on light cloth
 const FOLDS = 0.04;
+// a worn cotton tee is never as even as the simulated sheet: its surface leans up to a few degrees here and there (long soft ripples
+// down the cloth and a finer unevenness). Light only: no point moves, so the fit you see is the simulated one
+const COTTON = `
+varying vec3 vCloth;
+float cottonHash(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }
+float cottonNoise(vec3 p) {
+	vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(mix(cottonHash(i), cottonHash(i + vec3(1, 0, 0)), f.x), mix(cottonHash(i + vec3(0, 1, 0)), cottonHash(i + vec3(1, 1, 0)), f.x), f.y),
+		mix(mix(cottonHash(i + vec3(0, 0, 1)), cottonHash(i + vec3(1, 0, 1)), f.x), mix(cottonHash(i + vec3(0, 1, 1)), cottonHash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+}
+float cottonHeight(vec3 p) { return cottonNoise(p * vec3(34.0, 9.0, 34.0) + 50.0) * 0.0024 + cottonNoise(p * vec3(85.0, 60.0, 85.0) + 90.0) * 0.00045; }`;
 const OVER = 0.005;   // 5 mm: the leggings were up to 4 mm outside (XS on 145 cm / bust 80); 3 mm left specks
 function build(THREE: typeof import('three'), L: Loaded, sh: Shape, tex: Map<string, Tex | null>, inside: { glow: number; shade: number } | null = null, overM = 0, sheen = 0, folds = 0, sewn: Float32Array | null = null) {
   const { P, N } = sh, arrays = arraysOf(L);
@@ -267,6 +278,12 @@ function build(THREE: typeof import('three'), L: Loaded, sh: Shape, tex: Map<str
 \tfloat px = max(fwidth(vHem), 1e-5), line = 1.0 - smoothstep(0.0, max(px, 0.0009), abs(vHem - 0.02));
 \tfloat seen = line * clamp(0.0022 / px, 0.4, 1.0), dark = 1.0 - smoothstep(0.02, 0.12, dot(diffuseColor.rgb, vec3(0.33)));
 \tdiffuseColor.rgb = diffuseColor.rgb * (1.0 - 0.3 * seen) + vec3(0.05) * seen * dark;`);
+          }
+          if (folds) {
+            sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vCloth;').replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvCloth = position;');
+            sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>${COTTON}`).replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+\t{ float e = 0.003, h = cottonHeight(vCloth); vec3 lean = vec3(cottonHeight(vCloth + vec3(e, 0, 0)), cottonHeight(vCloth + vec3(0, e, 0)), cottonHeight(vCloth + vec3(0, 0, e))) - h;
+\tnormal = normalize(normal - mat3(viewMatrix) * (lean / e)); }`);
           }
           if (overM) sh.vertexShader = sh.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
 \tvec4 nearer = projectionMatrix * (mvPosition + vec4(0.0, 0.0, ${overM.toFixed(4)}, 0.0));
@@ -593,10 +610,10 @@ export function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, fr
       const hide = (p: Part) => p.mesh === (top ? 'Top' : 'Pants') || (!!tee && p.mesh === 'Top') || hidden.has(p.mesh);
       // the body's shape is made once per body and shared by every size card (and kept for going back to it)
       const relax = HANDS && (top || (full && soft)) && !bodyDir.endsWith('_apose');
-      const bodyD = shapeCached(`body ${bodyDir} ${tee?.key ?? bodyKey} ${top} ${!!tee} ${relax} ${[...hidden].join(',')}`, () => {
+      const bodyD = shapeCached(`body ${bodyDir} ${tee?.key ?? bodyKey} ${top} ${!!tee} ${relax} ${full} ${[...hidden].join(',')}`, () => {
         const D = decode(bodyP);
         // relaxed hands (round 4: on; ?hands=0 shows them as simulated): arms-down bodies, body vertices past the knuckles only
-        if (relax) relaxHands(partOf(bodyL, D.P, bodyL.base.parts[0].mesh)!, arraysOf(bodyL)[0].idx, heightM, soft ? 0.6 : 1.0);
+        if (relax) relaxHands(partOf(bodyL, D.P, bodyL.base.parts[0].mesh)!, arraysOf(bodyL)[0].idx, heightM, soft ? 0.6 : 1.0, full ? 0.34 : 0.2);
         return shapeOf(bodyL, D, hide);
       });
       // tee over pants: the tee moves out over the pants as one sheet and the waistband is pressed in under it, as the men's outfits

@@ -105,7 +105,7 @@ export function pushHairOut(hair: Float32Array, shirt: Float32Array, gapM = 0.00
 // are separate pieces (joined across texture seams by position); in each, the last 5.5 % of the height from the
 // fingertips is bent round a line at the knuckles (a cylinder bend, ~1 rad at the tips) and the fingers' spread
 // front-to-back is drawn in a little.
-export function relaxHands(P: Float32Array, idx: ArrayLike<number>, heightM: number, maxRad = 1.0) {
+export function relaxHands(P: Float32Array, idx: ArrayLike<number>, heightM: number, maxRad = 1.0, closed = 0.2) {   // closed: how much of the fingers' spread goes at the tips
   const n = P.length / 3, yCut = 0.6 * heightM, par = new Int32Array(n).map((_, i) => i);
   const find = (a: number): number => { while (par[a] !== a) { par[a] = par[par[a]]; a = par[a]; } return a; };
   const join = (a: number, b: number) => { a = find(a); b = find(b); if (a !== b) par[a] = b; };
@@ -143,7 +143,7 @@ export function relaxHands(P: Float32Array, idx: ArrayLike<number>, heightM: num
       const s = yK - y, t = s / L, v = (P[i * 3] - kx) * -side;   // v: toward the palm
       const phi = s / rho, r = rho - v;
       P[i * 3] = Cx + side * r * Math.cos(phi); P[i * 3 + 1] = yK - r * Math.sin(phi);
-      P[i * 3 + 2] = kz + (P[i * 3 + 2] - kz) * (1 - 0.2 * Math.min(1, t));
+      P[i * 3 + 2] = kz + (P[i * 3 + 2] - kz) * (1 - closed * Math.min(1, t));
       bent++;
     }
   }
