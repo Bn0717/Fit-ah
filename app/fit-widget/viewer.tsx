@@ -592,7 +592,7 @@ export function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, fr
       // the body's basic layer is under the product; with a look, the body's own (men's) hair is not drawn
       const hide = (p: Part) => p.mesh === (top ? 'Top' : 'Pants') || (!!tee && p.mesh === 'Top') || hidden.has(p.mesh);
       // the body's shape is made once per body and shared by every size card (and kept for going back to it)
-      const relax = HANDS && top && !bodyDir.endsWith('_apose');
+      const relax = HANDS && (top || (full && soft)) && !bodyDir.endsWith('_apose');
       const bodyD = shapeCached(`body ${bodyDir} ${tee?.key ?? bodyKey} ${top} ${!!tee} ${relax} ${[...hidden].join(',')}`, () => {
         const D = decode(bodyP);
         // relaxed hands (round 4: on; ?hands=0 shows them as simulated): arms-down bodies, body vertices past the knuckles only
