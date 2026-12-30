@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { easeOver, overSeat, teeBody, uncoveredSkin } from '../app/fit-widget/outfit.ts';
+import { easeOver, keepSleeves, overSeat, teeBody, uncoveredSkin } from '../app/fit-widget/outfit.ts';
 import { hemDistance, turnBack } from '../app/fit-widget/stitch.ts';
 
 // a tube of skin (or cloth) from y0 to y1 round (cx, 0)
@@ -55,4 +55,17 @@ test('a triangle lying the wrong way round is turned back, a clean cloth is left
   const P = [0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0], N = [0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1], good = Uint16Array.from([0, 1, 2, 1, 3, 2]);
   assert.equal(turnBack(P, N, good), good);
   assert.deepEqual([...turnBack(P, N, Uint16Array.from([0, 1, 2, 1, 2, 3]))], [...good]);
+});
+
+test('sleeves below the armpit stay on her arms when the tee moves out over the pants; the body of the tee keeps its move', () => {
+  // three tubes below 1.2 m (body, two sleeves), joined above it by a bridge from each sleeve's top ring to the body
+  const torso = tube(0, 0.15, 0.8, 1.4), P = [...torso.P], I = [...torso.I];
+  for (const x of [-0.3, 0.3]) {
+    const s = tube(x, 0.05, 1.1, 1.3), o = P.length / 3; P.push(...s.P); I.push(...s.I.map(i => i + o));
+    const top = o + s.P.length / 3 - 12, body = 25 * 12; for (let a = 0; a < 12; a++) I.push(top + a, top + (a + 1) % 12, body + (x > 0 ? 0 : 6));
+  }
+  const own = Float32Array.from(P), after = own.map((v, i) => (i % 3 === 0 ? v * 1.1 : v)); keepSleeves(own, after, I);
+  const moved = i => Math.abs(after[i * 3] - own[i * 3]), n = torso.P.length / 3;
+  for (let i = n; i < own.length / 3; i++) if (own[i * 3 + 1] < 1.25) assert.ok(moved(i) < 1e-6, 'sleeve stays');
+  for (let i = 0; i < n; i++) if (own[i * 3 + 1] < 1.2) assert.ok(Math.abs(moved(i) - Math.abs(own[i * 3]) * 0.1) < 1e-5, 'body moves');
 });

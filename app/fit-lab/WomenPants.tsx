@@ -146,8 +146,9 @@ export function WomenPantsView({ tee, p, size, belt, looks, look, noLooks, tone,
 }
 // the tee's hem against her hips. Simulated on ten waist x hips bodies (29 Dec 2026): 6 cm too narrow stayed caught 6 cm higher even when
 // pulled down; with 0 cm of room it came down when pulled, and sat 5 to 12 cm higher when not. With 4 cm of room or more nothing is said
-const rideUp = (room: number, size: string, next: string | null) => (room < 0
+const rideUp = (room: number, size: string, next: string | null) => (room <= -4
   ? `Tee ${size} is ${-room} cm narrower than your hips. It will likely catch there and sit about 6 cm higher than drawn.`
+  : room < 0 ? `Tee ${size} is ${-room} cm narrower than your hips. It is drawn pulled down; it may catch there and sit 5 cm or more higher.`
   : `Tee ${size} has ${room === 0 ? 'no room' : `only ${room} cm of room`} at your hips. It is drawn pulled down; if it rides up, it sits 5 cm or more higher.`)
   + (next ? ` Try tee ${next} for more room at the hips.` : '');
 // a size too small at her hips: measured, or by the chart alone when it was never simulated on her

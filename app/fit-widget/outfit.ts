@@ -104,3 +104,41 @@ export function overSeat(P: Float32Array, top: number, slope = 0.65) {
     if (out > 0 && r > 1e-4) { P[i] += (P[i] - cx) / r * out; P[i + 2] += (P[i + 2] - cz) / r * out; }
   }
 }
+
+/** Sleeves stay where they were simulated, on her arms, when the tee is moved out over the pants (before -> after): the pushes work all
+ *  round her, and half sleeves hang low enough to be pushed into the arm (its skin then bites the sleeve's edge, 30 Dec 2026).
+ *  A sleeve is cloth below the armpit that is not joined to the hem; above it the move fades in over the cloth. Changes after. */
+export function keepSleeves(before: ArrayLike<number>, after: Float32Array, idx: ArrayLike<number>) {
+  const n = before.length / 3, at = new Map<string, number>(), same = new Int32Array(n);   // points doubled along seams are one
+  let lo = Infinity, hi = -Infinity, cx = 0;
+  for (let i = 0; i < n; i++) {
+    const y = before[i * 3 + 1], k = `${before[i * 3].toFixed(4)},${y.toFixed(4)},${before[i * 3 + 2].toFixed(4)}`, j = at.get(k);
+    if (j === undefined) at.set(k, i);
+    same[i] = j ?? i; lo = Math.min(lo, y); hi = Math.max(hi, y); cx += before[i * 3] / n;
+  }
+  const pairs: number[] = [];
+  for (let t = 0; t < idx.length; t += 3) for (let e = 0; e < 3; e++) { const a = same[idx[t + e]], b = same[idx[t + (e + 1) % 3]]; if (a !== b) pairs.push(a, b); }
+  const up = new Int32Array(n), root = (i: number) => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; };
+  // the highest cut with a loose piece on both her sides = just under the armpits
+  for (let cut = hi - 0.1; cut > lo + 0.1; cut -= 0.01) {
+    for (let i = 0; i < n; i++) up[i] = i;
+    for (let e = 0; e < pairs.length; e += 2) if (before[pairs[e] * 3 + 1] < cut && before[pairs[e + 1] * 3 + 1] < cut) up[root(pairs[e])] = root(pairs[e + 1]);
+    const piece = new Map<number, { n: number; x: number; lo: number }>();
+    for (let i = 0; i < n; i++) {
+      const y = before[i * 3 + 1]; if (same[i] !== i || y >= cut) continue;
+      const r = root(i), q = piece.get(r) ?? { n: 0, x: 0, lo: Infinity }; q.n++; q.x += before[i * 3] - cx; q.lo = Math.min(q.lo, y); piece.set(r, q);
+    }
+    const loose = [...piece].filter(([, q]) => q.n >= 20 && q.lo > lo + 0.05 && Math.abs(q.x / q.n) > 0.1);
+    if (!loose.some(([, q]) => q.x < 0) || !loose.some(([, q]) => q.x > 0)) continue;
+    const arm = new Set(loose.map(([r]) => r)); let w = new Float32Array(n).fill(1);   // how much of the move each point keeps
+    for (let i = 0; i < n; i++) if (same[i] === i && before[i * 3 + 1] < cut && arm.has(root(i))) w[i] = 0;
+    for (let pass = 0; pass < 60; pass++) {
+      const s = new Float32Array(n), c = new Float32Array(n);
+      for (let e = 0; e < pairs.length; e += 2) { const a = pairs[e], b = pairs[e + 1]; s[a] += w[b]; s[b] += w[a]; c[a]++; c[b]++; }
+      const v = w.slice(); for (let i = 0; i < n; i++) if (c[i] && before[i * 3 + 1] >= cut) v[i] = s[i] / c[i];
+      w = v;
+    }
+    for (let i = 0; i < n; i++) { const k = w[same[i]]; if (k < 1) for (let a = i * 3; a < i * 3 + 3; a++) after[a] = before[a] + (after[a] - before[a]) * k; }
+    return;
+  }
+}

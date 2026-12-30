@@ -6,7 +6,7 @@ import { layerShirtOverPants, pushOutside, pushOutsideLegs } from '../fit-lab/en
 import { crashedBefore, lastCrash, note, reloadLighter } from './crashGuard';
 import { beltGroup } from './beltMesh';
 import { hemDistance, turnBack } from './stitch';
-import { easeOver, overSeat, uncoveredSkin } from './outfit';
+import { easeOver, keepSleeves, overSeat, uncoveredSkin } from './outfit';
 import { SKIN_VERTS, bandOf, drapeTop, paintBand, torsoMask, tuckFeet } from './bandeau';
 import { browColour, HAIR_COLOURS, hairShade, nearHair, paintHairline, headFrame, lashColour, pushHairOut, relaxHands, scalpColour, setHairShade, type LookIndex } from './look';
 import { packMeshes, scalpShell, type LookPack } from './lookMesh';
@@ -281,11 +281,13 @@ function build(THREE: typeof import('three'), L: Loaded, sh: Shape, tex: Map<str
   return group;
 }
 
+// the triangles of all parts together (points counted through the parts)
+function wholeIdx(L: Loaded) { const idx: number[] = []; let vo = 0; arraysOf(L).forEach((a, i) => { for (const v of a.idx) idx.push(v + vo); vo += L.base.parts[i].verts; }); return idx; }
 const sewnOf = new WeakMap<Float32Array, Float32Array>();
 /** The distance to the sewn edges for a tee's points (all its parts are one piece of cloth). */
 function sewn(L: Loaded, P: Float32Array) {
   let d = sewnOf.get(P);
-  if (!d) { const idx: number[] = []; let vo = 0; arraysOf(L).forEach((a, i) => { for (const v of a.idx) idx.push(v + vo); vo += L.base.parts[i].verts; }); sewnOf.set(P, d = hemDistance(P, idx)); }
+  if (!d) sewnOf.set(P, d = hemDistance(P, wholeIdx(L)));
   return d;
 }
 
@@ -579,7 +581,7 @@ export function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, fr
       const both = teeP && teeL ? shapeCached(`outfit ${garment} ${tee!.garment} ${tee!.key} ${bodyKey}`, () => {
         const T = decode(teeP), D = decode(pantsP), own = T.P.slice(); layerShirtOverPants([T.P], [D.P]); pushOutsideLegs(T.P, D.P); easeOver(own, T.P);
         let band = 0; for (let i = 1; i < D.P.length; i += 3) band = Math.max(band, D.P[i]);
-        overSeat(T.P, band);
+        overSeat(T.P, band); keepSleeves(own, T.P, wholeIdx(teeL));
         return { tee: shapeOf(teeL, T, () => false), pants: shapeOf(pantsL, D, () => false), skin: uncoveredSkin(partAt(bodyL, bodyD.P, 0), arraysOf(bodyL)[0].idx, D.P) };
       }) : null;
       const gD = both?.pants ?? shapeCached(`garment ${garment} ${bodyDir} ${bodyKey} ${top}`, () => {
