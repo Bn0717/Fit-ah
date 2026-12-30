@@ -526,7 +526,8 @@ export function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, fr
       el.replaceChildren(cv);
       // light (round 2, 16 Dec 2026): a soft sky + key / fill / rim that turn with the camera (the side being looked
       // at is always lit the same way). Women (25 Dec 2026): lower and less in all, white cloth facing up was clipped and hid the collar and the folds
-      const scene = new THREE.Scene(); if (dressRef.current) scene.background = new THREE.Color(ROOM); scene.add(new THREE.HemisphereLight(0xffffff, 0xb8afa2, 1.1));
+      const scene = new THREE.Scene(); if (dressRef.current) scene.background = new THREE.Color(ROOM); scene.add(new THREE.HemisphereLight(0xffffff, soft && dressRef.current ? 0xe2dcd3 : 0xb8afa2, 1.1));
+      // (women's fitting room: more light from below, a hard line lay under the bust; the dark places come from shadeAll there)
       const cam = new THREE.PerspectiveCamera(28, 3 / 4, 0.1, 20); scene.add(cam);
       for (const [c, i, x, y, z] of [[soft ? 0xfffaf5 : 0xfff4e8, soft ? 1.4 : 2.1, 1.6, soft ? 1.4 : 2.2, 2.6], [soft ? 0xf4f3f2 : 0xe6eeff, soft ? 1.0 : 0.7, -2.4, soft ? -0.3 : 0.6, 1.8], [0xffffff, soft ? 1.2 : 1.5, -0.8, 2.4, -3]] as const) {
         const l = new THREE.DirectionalLight(c, i); l.position.set(x, y, z); l.target.position.set(0, 0, -3); cam.add(l, l.target);
