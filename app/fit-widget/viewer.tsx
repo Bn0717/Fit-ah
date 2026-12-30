@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { layerShirtOverPants, pushOutside, pushOutsideLegs } from '../fit-lab/engine';
 import { crashedBefore, lastCrash, note, reloadLighter } from './crashGuard';
 import { beltGroup } from './beltMesh';
+import { evenOut, floorShade, skyShade } from './shade';
 import { hemDistance, turnBack } from './stitch';
 import { easeOver, keepSleeves, overSeat, uncoveredSkin } from './outfit';
 import { SKIN_VERTS, bandOf, drapeTop, paintBand, torsoMask, tuckFeet } from './bandeau';
@@ -299,6 +300,26 @@ function dye(tee: import('three').Object3D, hex: string | null) {
     const map = hex ? null : made.map; if (m.map !== map) { m.map = map; m.needsUpdate = true; }
     if (hex) m.color.set(hex); else m.color.copy(made.color);
   }
+}
+
+// (a real shadow from the main light was tried, 30 Dec 2026: her hand's shadow lay on the tee like a stain)
+// the room's soft shade on her and her clothes (shade.ts), as colours of the points: every material keeps its own shader
+const SHADE = 0.62;   // how much of the light the most hidden point loses
+function shadeAll(THREE: typeof import('three'), meshes: import('three').Mesh[], k: string) {
+  const arr = (m: import('three').Mesh, a: string) => m.geometry.getAttribute(a).array as Float32Array;
+  const v = shapeCached(`shade ${k}`, () => { const P = meshes.map(m => arr(m, 'position')); return skyShade(meshes.map((m, i) => ({ P: P[i], N: arr(m, 'normal') })), P).map((q, i) => evenOut(q, meshes[i].geometry.index!.array, P[i])); });
+  meshes.forEach((m, i) => {
+    const c = new Float32Array(v[i].length * 3); v[i].forEach((q, j) => { c[j * 3] = c[j * 3 + 1] = c[j * 3 + 2] = 1 - SHADE * (1 - Math.min(1, q * 1.08)); });
+    m.geometry.setAttribute('color', new THREE.BufferAttribute(c, 3)); (m.material as import('three').MeshStandardMaterial).vertexColors = true;
+  });
+}
+/** Her soft shadow on the floor: a flat square under the shoes (its picture is freed with it). */
+function floorMesh(THREE: typeof import('three'), parts: ArrayLike<number>[], y: number) {
+  const N = 96, side = 1.6, v = floorShade(parts, side, N), px = new Uint8Array(N * N * 4); v.forEach((q, i) => { px[i * 4 + 3] = Math.round(q * 255); });
+  const t = new THREE.DataTexture(px, N, N); t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true;
+  const g = new THREE.PlaneGeometry(side, side); g.rotateX(Math.PI / 2);   // seen from above: row 0 (v = 0) at the back
+  const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0x2a211a, map: t, transparent: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }));
+  m.position.y = y; m.name = 'floor'; m.renderOrder = -1; m.material.addEventListener('dispose', () => t.dispose()); return m;
 }
 
 // ONE WebGL renderer for the whole page, off screen: each view draws its scene into it and copies the picture into its
@@ -662,6 +683,12 @@ export function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, fr
         const pos = partAt(bodyL, bodyD.P, 0).slice(); feetIn(pos, bodyD.N[0]!); skin.geometry.setAttribute('position', new THREE.BufferAttribute(pos, 3));   // a copy: the body is shared
       }
       else if (belt) { const b = beltGroup(THREE, gD.P); if (b) g.add(b); }
+      if (full && soft) {   // parts moved into place (the belt's buckle) are left out: their points are not where they are seen
+        const ms: import('three').Mesh[] = []; g.traverse(o => { const m = o as import('three').Mesh; if (m.isMesh && m.visible && m.position.lengthSq() === 0 && m.geometry.index && m.geometry.getAttribute('normal')) ms.push(m); });
+        shadeAll(THREE, ms, `${garment} ${bodyDir} ${bodyKey} ${tee ? `${tee.garment} ${tee.key}` : ''} ${belt}`);
+        const Ps = ms.map(m => m.geometry.getAttribute('position').array as Float32Array); let lo = Infinity; for (const P of Ps) for (let i = 1; i < P.length; i += 3) lo = Math.min(lo, P[i]);
+        g.add(floorMesh(THREE, Ps, lo));
+      }
       // shaders compiled (in parallel where the GPU driver can) before the swap: the first draw of a new product used
       // to stall the page while ~8 shader variants compiled on the main thread
       // bounded: on a context lost meanwhile, three's readiness poll never settles (the card would stay blank). That

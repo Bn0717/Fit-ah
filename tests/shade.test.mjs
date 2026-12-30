@@ -1,0 +1,26 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { evenOut, floorShade, skyShade } from '../app/fit-widget/shade.ts';
+// a flat square sheet of points, 1 cm apart, at height y, facing up or down
+const sheet = (half, y, ny) => { const P = [], N = []; for (let x = -half; x <= half; x += 0.01) for (let z = -half; z <= half; z += 0.01) { P.push(x, y, z); N.push(0, ny, 0); } return { P, N }; };
+const at = (s, v, x, z) => { let b = 0, d = 9; for (let i = 0; i < s.P.length; i += 3) { const q = Math.hypot(s.P[i] - x, s.P[i + 2] - z); if (q < d) { d = q; b = i / 3; } } return v[b]; };
+
+test('open cloth sees the whole sky; under a roof it is dark in the middle and lighter at the edge', () => {
+  const floor = sheet(0.3, 0, 1), roof = sheet(0.15, 0.1, 1);
+  const [alone] = skyShade([floor], [floor.P]); assert.ok(Math.min(...alone) > 0.97, 'does not shade itself');
+  const [v, top] = skyShade([floor, roof], [floor.P, roof.P]);
+  assert.ok(at(floor, v, 0, 0) < 0.4, `middle ${at(floor, v, 0, 0)}`); assert.ok(at(floor, v, 0.28, 0) > at(floor, v, 0, 0) + 0.3); assert.ok(Math.min(...top) > 0.97);
+});
+test('cloth lying on skin (under 1 cm) does not shade itself', () => {
+  const cloth = sheet(0.2, 0.008, 1), skin = sheet(0.2, 0, 1), [v] = skyShade([cloth], [cloth.P, skin.P]);
+  assert.ok(Math.min(...v) > 0.97);
+});
+test('evening out keeps a constant shade, and points doubled along a seam stay the same', () => {
+  const P = [0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0], idx = [0, 1, 2, 3, 5, 4];
+  assert.deepEqual([...evenOut(Float32Array.from([1, 1, 1, 1, 1, 1]), idx, P)], [1, 1, 1, 1, 1, 1]);
+  const v = evenOut(Float32Array.from([0, 1, 0, 0, 1, 1]), idx, P); assert.equal(v[1], v[3]); assert.equal(v[2], v[4]);
+});
+test('the floor is dark under a shoe, soft round it and clear at the edge of the square', () => {
+  const v = floorShade([sheet(0.05, 0.01, 1).P], 1.6, 96), m = (b, a) => v[b * 96 + a];
+  assert.ok(m(48, 48) > 0.3); assert.ok(m(48, 48) > m(48, 54)); assert.equal(m(0, 0), 0); assert.ok(Math.max(...v) <= 1);
+});
