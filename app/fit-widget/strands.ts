@@ -120,6 +120,33 @@ export function hairlineHairs(P: ArrayLike<number>, idx: ArrayLike<number>, near
   return ribbons(lines);
 }
 
+/** Wisps that fall out of the hair over her forehead: the hair's lower edge there was one straight line, like a headband. They start under the
+ *  hair (near = 1), are swept away from her parting (part = its x, m) and come down over the skin. from = lowest height for a root (m). */
+export function wisps(P: ArrayLike<number>, idx: ArrayLike<number>, near: ArrayLike<number>, centre: V, from: number, part = 0, many = 110, seed = 23): Hairs {
+  const rand = rng(seed), p = (i: number): V => [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]], roots: number[] = [], skin: number[] = [];
+  for (let t = 0; t < idx.length; t += 3) {
+    const q = [0, 1, 2].map(k => near[idx[t + k]]), a = p(idx[t]); if (a[2] < centre[2] + 0.02 || a[1] < centre[1] - 0.03) continue;
+    skin.push(t); if (a[1] > from && Math.max(...q) > 0.6 && Math.min(...q) < 0.98) roots.push(t);
+  }
+  const lines: Parameters<typeof ribbons>[0] = []; if (!roots.length) return ribbons(lines);
+  // how far out the skin is in a direction from the middle of the head (the forehead is nearly a ball)
+  const cell = (o: V) => `${Math.round(Math.atan2(o[0], o[2]) * 6)} ${Math.round(Math.asin(Math.max(-1, Math.min(1, o[1]))) * 6)}`, out = new Map<string, [number, number]>();
+  for (const t of skin) for (const k of [0, 1, 2]) { const v = sub(p(idx[t + k]), centre), l = Math.hypot(...v), c = out.get(cell(unit(v))) ?? [0, 0]; out.set(cell(unit(v)), [c[0] + l, c[1] + 1]); }
+  for (let k = 0; k < many * 4 && lines.length < many; k++) {   // the root's place in the triangle: u, v
+    const t = roots[Math.floor(rand() * roots.length)], a = p(idx[t]), b = p(idx[t + 1]), c = p(idx[t + 2]); let u = rand(), v = rand(); if (u + v > 1) { u = 1 - u; v = 1 - v; }
+    const g = near[idx[t]] * (1 - u - v) + near[idx[t + 1]] * u + near[idx[t + 2]] * v; if (g < 0.6) continue;
+    const q = [0, 1, 2].map(j => a[j] + (b[j] - a[j]) * u + (c[j] - a[j]) * v) as V, x = q[0] - centre[0] - part, s = x < 0 ? -1 : 1;
+    const len = 0.014 + 0.03 * rand() * rand() + 0.012 * rand(), sweep = 1 + 2.6 * rand(), L: V[] = []; let at = q, r0 = Math.hypot(...sub(q, centre)), ok = true;
+    for (let i = 0; i <= 8 && ok; i++) {
+      const z = i / 8, o = unit(sub(at, centre)), g = out.get(cell(o)), r = g ? g[0] / g[1] : r0; if (!g && i) ok = false; r0 += (r - r0) * 0.35;
+      const R = Math.max(r0, Math.hypot(...sub(at, centre))) * 1 + 0.0012 + 0.0022 * Math.sin(z * Math.PI); L.push([0, 1, 2].map(j => centre[j] + o[j] * R) as V);
+      const w = unit([s * sweep * (1 - 0.6 * z), -1, 0]), n = dot(w, o), d = unit([0, 1, 2].map(j => w[j] - n * o[j]) as V); at = [0, 1, 2].map(j => at[j] + d[j] * len / 8) as V;
+    }
+    if (ok) lines.push({ P: L, light: 0.75 + 0.5 * rand(), from: 0.15, to: 0.55, alpha: 0.3 + 0.4 * rand() });
+  }
+  return ribbons(lines);
+}
+
 /** The hairs as one mesh in the hair's colour; always a hair's width and never thinner than half a dot of the screen (it fades instead). */
 export function hairsMesh(T: typeof import('three'), H: Hairs, centre: V, colour: readonly number[]) {
   const g = new T.BufferGeometry(), N = new Float32Array(H.pos.length);

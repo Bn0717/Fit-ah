@@ -5,7 +5,7 @@
 // stored relative to 64 skull points, and every body (men, women, arms up or down) has the same points, so one file fits all.
 import { headFrame, HAIR_COLOURS, hairShade, nearHair, paintHairline, pushHairOut, scalpColour, browColour, lashColour, type LookIndex, strandHair } from '../fit-widget/look';
 import { packMeshes, scalpShell, type LookPack } from '../fit-widget/lookMesh';
-import { hairlineHairs, hairsMesh, looseHairs, paintedFlow } from '../fit-widget/strands';
+import { hairlineHairs, hairsMesh, wisps, looseHairs, paintedFlow } from '../fit-widget/strands';
 import { cpuMorphed } from './engine';
 import { SKIN_TONES } from './skinTone';
 
@@ -233,7 +233,7 @@ async function lookParts(THREE: any, L: LabLook, women: boolean) {
 
 // single fine hairs over the cards and along the hairline (strands.ts), in the hair's own colour
 const flows = new WeakMap<object, ReturnType<typeof paintedFlow> & { mean: number[] }>(), FLOW = 512;
-function looseOn(THREE: any, hp: Loaded, hair: any, skin: any, P: Float32Array, I: ArrayLike<number>, fr: { o: number[] }, root: readonly number[], colour: readonly number[] | null, shade: ReturnType<typeof hairShade>) {
+function looseOn(THREE: any, hp: Loaded, hair: any, skin: any, P: Float32Array, I: ArrayLike<number>, fr: { o: number[] }, root: readonly number[], colour: readonly number[] | null, shade: ReturnType<typeof hairShade>, id: string) {
   const out: any[] = [], c = fr.o as [number, number, number], seen = new Set<unknown>();
   let top: [number, number, number] = [0, -Infinity, 0]; for (const v of hp.pk.scalp) if (P[v * 3 + 1] > top[1]) top = [P[v * 3], P[v * 3 + 1], P[v * 3 + 2]];
   hair.traverse((o: any) => {
@@ -246,6 +246,7 @@ function looseOn(THREE: any, hp: Loaded, hair: any, skin: any, P: Float32Array, 
   });
   const near = skin.geometry.attributes.nearHair?.array;
   if (near) out.push(hairsMesh(THREE, hairlineHairs(P, I, near, c, c[1], top[1] - 0.042), c, root));
+  if (near && id === 'bob02') out.push(hairsMesh(THREE, wisps(P, I, near, c, c[1], 0.035), c, colour || shade.recolour ? shade.base : root));   // the only one with a straight edge on the forehead
   return out;
 }
 /** The look as meshes for a body whose skin points are P and eye points E; own = that body's own head parts, hidden or tinted. */
@@ -276,7 +277,7 @@ function dressHead(THREE: any, own: Head, P: Float32Array, E: Float32Array | nul
   const bare = L.hair !== 'own' && !!E;
   if (!!skin.bald !== bare) { skin.bald = bare; put('bald', bare ? buzzMask(P, E!, fr, 0.16) : new Float32Array(P.length / 3)); }
   const root = scalpColour(hairShade(style?.pack ?? 'hair_short02', hp?.pk.scalpColor ?? null, toneT, 0, colour), !!colour);
-  if (women && hp && style?.pack && style.id !== 'afro01') g.add(...looseOn(THREE, hp, g, own.skin, P, I, fr, root, colour, hairShade(style.pack, hp.pk.scalpColor ?? null, toneT, 0, colour)));
+  if (women && hp && style?.pack && style.id !== 'afro01') g.add(...looseOn(THREE, hp, g, own.skin, P, I, fr, root, colour, hairShade(style.pack, hp.pk.scalpColor ?? null, toneT, 0, colour), style.id));
   if (hp || beard || buzz || bare) paintHairline(own.skin.material, L.hair === 'buzz' && colour ? colour : root, E ? foreheadSkin(own.skin.material, own.skin.geometry.attributes.uv.array, P, E) : undefined);
   if (own.hair) {
     own.hair.visible = L.hair === 'own';

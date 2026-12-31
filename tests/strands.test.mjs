@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import ts from 'typescript';
 const js = ts.transpileModule(readFileSync(new URL('../app/fit-widget/strands.ts', import.meta.url), 'utf8'), { compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.ES2020 } }).outputText;
-const { paintedFlow, looseHairs, hairlineHairs } = await import(`data:text/javascript;base64,${Buffer.from(js).toString('base64')}`);
+const { paintedFlow, looseHairs, hairlineHairs, wisps } = await import(`data:text/javascript;base64,${Buffer.from(js).toString('base64')}`);
 const n = 64, stripes = f => { const px = new Uint8Array(n * n * 4); for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const v = 128 + 80 * Math.sin(f(x, y)); px.set([v, v, v, 255], (y * n + x) * 4); } return px; };
 const angle = F => { const i = 32 * n + 32; return ((Math.atan2(F.s[i], F.c[i]) / 2) * 180 / Math.PI + 180) % 180; };
 test('the painted direction: upright, lying and slanting strands', () => {
@@ -28,4 +28,12 @@ test('hairline hairs grow from the skin into the hair, only above the given heig
   assert.ok(up > 0.7, `${up}`); for (let i = 1; i < H.pos.length; i += 3) assert.ok(H.pos[i] > 0.01);
   assert.equal(hairlineHairs(P, idx, near.map(() => 1), [0, 0, 0], 0.02, Infinity, 100).count, 0);
   const low = hairlineHairs(P, idx, near, [0, 0, 0], 0.02, 0.071, 400), all = hairlineHairs(P, idx, near, [0, 0, 0], 0.02, Infinity, 400); assert.ok(low.count > 0 && low.count < all.count, `${low.count} of ${all.count}`);
+});
+test('wisps fall over the forehead, off the skin, away from the parting; none where there is no hair', () => {
+  const R = 0.09, P = [], idx = [], M = 24; for (let a = 0; a <= M; a++) for (let b = 0; b <= M; b++) { const y = a / M * 1.6 - 0.6, x = b / M * 2.4 - 1.2; P.push(R * Math.cos(y) * Math.sin(x), R * Math.sin(y), R * Math.cos(y) * Math.cos(x)); }
+  for (let a = 0; a < M; a++) for (let b = 0; b < M; b++) { const i = a * (M + 1) + b; idx.push(i, i + 1, i + M + 1, i + 1, i + M + 2, i + M + 1); }
+  const near = P.filter((_, i) => i % 3 === 1).map(y => Math.min(1, Math.max(0, (y - 0.03) / 0.03))), H = wisps(P, idx, near, [0, 0, 0], 0, 0.02, 60); assert.equal(H.count, 60);
+  for (let i = 0; i < H.pos.length; i += 3) assert.ok(Math.hypot(H.pos[i], H.pos[i + 1], H.pos[i + 2]) > R * 0.985);
+  const one = H.pos.length / 60; for (let k = 0; k < 60; k++) { const a = k * one, z = a + one - 3; assert.ok(H.pos[z + 1] < H.pos[a + 1], 'down'); const s = H.pos[a] < 0.02 ? -1 : 1; assert.ok((H.pos[z] - H.pos[a]) * s > 0, 'to its side'); }
+  assert.equal(wisps(P, idx, near.map(() => 0), [0, 0, 0], 0).count, 0);
 });
