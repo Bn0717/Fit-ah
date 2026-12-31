@@ -5,6 +5,7 @@
 // stored relative to 64 skull points, and every body (men, women, arms up or down) has the same points, so one file fits all.
 import { headFrame, HAIR_COLOURS, hairShade, nearHair, paintHairline, pushHairOut, scalpColour, browColour, lashColour, type LookIndex, strandHair } from '../fit-widget/look';
 import { packMeshes, scalpShell, fadeShell, type LookPack } from '../fit-widget/lookMesh';
+import { livingSkin } from '../fit-widget/skin';
 import { hairlineHairs, hairsMesh, wisps, looseHairs, paintedFlow } from '../fit-widget/strands';
 import { cpuMorphed } from './engine';
 import { SKIN_TONES } from './skinTone';
@@ -297,7 +298,7 @@ function dressHead(THREE: any, own: Head, P: Float32Array, E: Float32Array | nul
     if (b) { b.material.alphaTest = 0.04; const lift = L.hairColor === 'natural' || !colour ? 1 : 1 + 1.6 * Math.min(1, colour[1] / 0.25);   // light hair: lighter brows
       b.material.color.setRGB(...(browColour(toneIx, SKIN_TONES.length, colour ? [...colour] : hp?.pk.scalpColor ?? null).map(v => v * lift) as [number, number, number])); }
     if (l && women) l.material.color.setRGB(...lashColour(toneT)); else if (l) l.visible = false;   // on him the lash cards read as mascara
-    const eye: any = f.getObjectByName('eyes'); if (eye?.material.userData.alive) eye.material.userData.alive.value = women ? 1 : 0;
+    const eye: any = f.getObjectByName('eyes'); if (eye?.material.userData.alive) eye.material.userData.alive.value = women ? 1 - 0.75 * Math.max(0, (toneT - 0.4) / 0.6) : 0;   // on deep skin the lightened irises glowed
     g.add(f);
   }
   if (L.glasses !== 'none' && E) g.add(glassesMesh(THREE, L.glasses, E, P));
@@ -307,7 +308,9 @@ function dressHead(THREE: any, own: Head, P: Float32Array, E: Float32Array | nul
 /** The look for a body drawn by another view (the pants view of the fitting room): its own head parts are given. */
 export async function lookFor(THREE: any, own: Head, P: Float32Array, E: Float32Array | null, L: LabLook, women: boolean, tone: string | null, still: () => boolean, shirt: Float32Array | null = null) {
   const parts = await lookParts(THREE, L, women);
-  return still() ? dressHead(THREE, own, P, E, L, women, tone, shirt, parts) : null;   // it paints the skin too: never for a look no longer wanted
+  if (!still()) return null;
+  const g = dressHead(THREE, own, P, E, L, women, tone, shirt, parts); if (women) livingSkin(own.skin.material);
+  return g;
 }
 const basePos = (m: any): Float32Array => (m.userData.basePos ??= (m.geometry.attributes.position.array as Float32Array).slice());
 
