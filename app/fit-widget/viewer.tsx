@@ -275,9 +275,9 @@ float cottonHang(vec3 p) {   // 0..1: spare cloth hangs in a few long soft folds
 	float wide = cottonNoise(vec3(p.x * 36.0 - open * clamp(p.x, -0.08, 0.08), p.y * 2.6, p.z * 30.0) + 20.0);
 	return clothSpare * smoothstep(0.25, 0.75, wide) * (0.5 + 0.5 * smoothstep(0.02, 0.12, abs(p.x))) * smoothstep(0.2, 0.42, down); }
 float cottonHeight(vec3 p) { return cottonHang(p) * 0.009 + cottonNoise(p * vec3(34.0, 9.0, 34.0) + 50.0) * 0.0024 + cottonNoise(p * vec3(85.0, 60.0, 85.0) + 90.0) * 0.00045; }
-float armCrease(vec3 p) {   // small sharp creases that run across the armhole and lean up towards the neck, as cloth gathers under an arm
-	vec3 q = vec3(p.x * 14.0, (p.y + 0.55 * abs(p.x)) * 75.0, p.z * 38.0); q.y += 1.6 * cottonNoise(p * 26.0 + 11.0);
-	float r = 1.0 - abs(2.0 * cottonNoise(q + 30.0) - 1.0); return r * r; }
+float armCrease(vec3 p) {   // a few soft creases that run across the armhole and lean up towards the neck, as cloth gathers under an arm
+	vec3 q = vec3(p.x * 9.0, (p.y + 0.55 * abs(p.x)) * 38.0, p.z * 20.0); q.y += 1.1 * cottonNoise(p * 14.0 + 11.0);
+	float n = 2.0 * cottonNoise(q + 30.0) - 1.0, r = 1.0 - sqrt(n * n + 0.03); return r * r; }
 float lowFold(vec3 p) {   // loose cloth below the bust: a few wide soft folds that grow on the way down and run into the hem (narrow short ones read as scratches, review 13)
 	float down = clothTop - p.y, side = p.x - 0.3 * clamp(p.x, -0.08, 0.08) * smoothstep(0.25, 0.7, down);   // the lean stops at 8 cm: further out it bent the folds into shells
 	vec3 q = vec3(side * 23.0, p.y * 0.9, p.z * 17.0); q.x += 0.5 * cottonNoise(p * vec3(4.0, 5.0, 4.0) + 61.0);
@@ -302,7 +302,7 @@ function clothLook(mat: import('three').MeshStandardMaterial, inside: Inside, ov
 \ttransformed += normalize(vec3(normal.x, 0.0, normal.z) + 1e-5) * 0.009 * hang * low; transformed.y += (0.4 - hang) * 0.009 * low; }`);
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>${COTTON}`).replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
 \t{ float e = 0.003, h = cottonHeight(vCloth); vec3 lean = vec3(cottonHeight(vCloth + vec3(e, 0, 0)), cottonHeight(vCloth + vec3(0, e, 0)), cottonHeight(vCloth + vec3(0, 0, e))) - h;
-${sewn?.seams && still ? `	float gather = 0.0019 * max(mix(vSeam.x < 0.0 ? 0.45 : 0.0, 1.0, 1.0 - smoothstep(0.006, 0.0285, abs(vSeam.x))), 0.45 * smoothstep(0.06, 0.17, abs(vCloth.x)) * (1.0 - smoothstep(0.2, 0.36, clothTop - vCloth.y))) * smoothstep(0.05, 0.16, clothTop - vCloth.y);   // below 0 = the sleeve: a little all the way down; on the body a fan from the armhole, gone before the middle
+${sewn?.seams && still ? `	float gather = 0.0042 * max(mix(vSeam.x < 0.0 ? 0.45 : 0.0, 1.0, 1.0 - smoothstep(0.006, 0.0285, abs(vSeam.x))), 0.45 * smoothstep(0.06, 0.17, abs(vCloth.x)) * (1.0 - smoothstep(0.2, 0.36, clothTop - vCloth.y))) * smoothstep(0.05, 0.16, clothTop - vCloth.y);   // below 0 = the sleeve: a little all the way down; on the body a fan from the armhole, gone before the middle
 	float knit = 1.0 - smoothstep(0.0003, 0.0009, length(fwidth(vCloth)));   // the knit, only from near
 	if (knit > 0.0) { vec3 q = vec3(1100.0, 600.0, 1100.0); float c = cottonNoise(vCloth * q), k = 0.0003; lean += knit * 0.00005 * (e / k) * (vec3(cottonNoise((vCloth + vec3(k, 0, 0)) * q), cottonNoise((vCloth + vec3(0, k, 0)) * q), cottonNoise((vCloth + vec3(0, 0, k)) * q)) - c); }
 	if (gather > 0.00005) { float c = armCrease(vCloth), k = 0.0015; lean += gather * (e / k) * (vec3(armCrease(vCloth + vec3(k, 0, 0)), armCrease(vCloth + vec3(0, k, 0)), armCrease(vCloth + vec3(0, 0, k))) - c); }
