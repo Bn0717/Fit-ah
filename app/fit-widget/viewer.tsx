@@ -278,11 +278,11 @@ float cottonHeight(vec3 p) { return cottonHang(p) * 0.009 + cottonNoise(p * vec3
 float armCrease(vec3 p) {   // small sharp creases that run across the armhole and lean up towards the neck, as cloth gathers under an arm
 	vec3 q = vec3(p.x * 14.0, (p.y + 0.55 * abs(p.x)) * 75.0, p.z * 38.0); q.y += 1.6 * cottonNoise(p * 26.0 + 11.0);
 	float r = 1.0 - abs(2.0 * cottonNoise(q + 30.0) - 1.0); return r * r; }
-float lowFold(vec3 p) {   // loose cloth below the bust: narrow uneven folds that lean out towards the side seams, each only part of the way down
+float lowFold(vec3 p) {   // loose cloth below the bust: a few wide soft folds that grow on the way down and run into the hem (narrow short ones read as scratches, review 13)
 	float down = clothTop - p.y, side = p.x - 0.3 * clamp(p.x, -0.08, 0.08) * smoothstep(0.25, 0.7, down);   // the lean stops at 8 cm: further out it bent the folds into shells
-	vec3 q = vec3(side * 46.0, p.y * 3.2, p.z * 26.0); q.x += 1.5 * cottonNoise(p * vec3(7.0, 9.0, 7.0) + 61.0);
-	float r = 1.0 - abs(2.0 * cottonNoise(q + 70.0) - 1.0), some = smoothstep(0.35, 0.7, cottonNoise(p * vec3(11.0, 6.0, 11.0) + 83.0));
-	return r * r * some * clothSpare * smoothstep(0.24, 0.46, down) * (0.25 + 0.75 * smoothstep(0.03, 0.1, abs(p.x))); }`;   // few in the middle: one alone there read as a slash
+	vec3 q = vec3(side * 23.0, p.y * 0.9, p.z * 17.0); q.x += 0.5 * cottonNoise(p * vec3(4.0, 5.0, 4.0) + 61.0);
+	float n = 2.0 * cottonNoise(q + 70.0) - 1.0, r = 1.0 - sqrt(n * n + 0.02), some = smoothstep(0.25, 0.6, cottonNoise(vec3(p.x * 9.0, p.y * 1.5, p.z * 9.0) + 83.0));
+	return r * r * some * clothSpare * smoothstep(0.24, 0.6, down) * (0.45 + 0.55 * smoothstep(0.02, 0.08, abs(p.x))); }`;   // few in the middle: one alone there read as a slash
 const OVER = 0.005;   // 5 mm: the leggings were up to 4 mm outside (XS on 145 cm / bust 80); 3 mm left specks
 /** How cloth is painted: darker inside, its sewn hem and seams, small folds; still = its points stay where they are (not walking). */
 function clothLook(mat: import('three').MeshStandardMaterial, inside: Inside, overM: number, sheen: number, folds: number, sewn: Sewn | null, still = true, top = 0, spare = 0) {
@@ -306,7 +306,7 @@ ${sewn?.seams && still ? `	float gather = 0.0019 * max(mix(vSeam.x < 0.0 ? 0.45 
 	float knit = 1.0 - smoothstep(0.0003, 0.0009, length(fwidth(vCloth)));   // the knit, only from near
 	if (knit > 0.0) { vec3 q = vec3(1100.0, 600.0, 1100.0); float c = cottonNoise(vCloth * q), k = 0.0003; lean += knit * 0.00005 * (e / k) * (vec3(cottonNoise((vCloth + vec3(k, 0, 0)) * q), cottonNoise((vCloth + vec3(0, k, 0)) * q), cottonNoise((vCloth + vec3(0, 0, k)) * q)) - c); }
 	if (gather > 0.00005) { float c = armCrease(vCloth), k = 0.0015; lean += gather * (e / k) * (vec3(armCrease(vCloth + vec3(k, 0, 0)), armCrease(vCloth + vec3(0, k, 0)), armCrease(vCloth + vec3(0, 0, k))) - c); }
-	{ float c = lowFold(vCloth), k = 0.002; if (clothSpare > 0.0) lean += 0.0085 * (e / k) * (vec3(lowFold(vCloth + vec3(k, 0, 0)), lowFold(vCloth + vec3(0, k, 0)), lowFold(vCloth + vec3(0, 0, k))) - c); }
+	{ float c = lowFold(vCloth), k = 0.002; if (clothSpare > 0.0) lean += 0.016 * (e / k) * (vec3(lowFold(vCloth + vec3(k, 0, 0)), lowFold(vCloth + vec3(0, k, 0)), lowFold(vCloth + vec3(0, 0, k))) - c); }
 ` : ''}\tnormal = normalize(normal - mat3(viewMatrix) * (lean / e)); diffuseColor.rgb *= 1.0 - 0.12 * clothSpare * smoothstep(0.2, 0.42, clothTop - vCloth.y) + 0.12 * cottonHang(vCloth); }`);
       sh.uniforms.clothTop = { value: top }; sh.uniforms.clothSpare = { value: spare };
     }
