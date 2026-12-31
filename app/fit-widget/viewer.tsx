@@ -11,6 +11,7 @@ import { drawRound, roundFresh } from './round';
 import { evenOut, floorShade, hairShadow, skyShade, softTurn, underHem } from './shade';
 import { hemDistance, seamDistance, turnBack, type Seams, pressSeams } from './stitch';
 import { shoeAt, trainers } from './shoe';
+import { leanIn, stanceOf } from './stance';
 import { easeOver, evenCloth, keepSleeves, overSeat, uncoveredSkin } from './outfit';
 import { SKIN_VERTS, bandOf, drapeTop, jerseyLegs, levelAnkles, paintBand, torsoMask, tuckFeet } from './bandeau';
 import { browColour, easeArms, HAIR_COLOURS, hairShade, nearHair, paintHairline, headFrame, headTurn, turnHead, type HeadTurn, lashColour, pushHairOut, relaxHands, scalpColour, setHairShade, type LookIndex } from './look';
@@ -817,6 +818,14 @@ export function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, fr
       if (full && soft) {
         const at = parts.findIndex(q => q.mesh.startsWith('shoes')), shoes = bodyG.children.find(o => o.userData.part === at) as import('three').Mesh | undefined;
         if (shoes) { shoes.geometry.setAttribute('shoe', new THREE.BufferAttribute(shoeAt(partAt(bodyL, bodyD.P, at)), 3)); trainers(shoes.material as import('three').MeshStandardMaterial); }
+      }
+      if (full && soft) {   // her legs closer together (stance.ts), with all that is on them; a tee hangs from the shoulders and stays
+        const at = parts.findIndex(q => q.mesh.startsWith('shoes')), legs = partOf(bodyL, bodyD.P, 'Pants');
+        const st = legs && at >= 0 ? shapeCached(`stance ${garment} ${bodyDir} ${bodyKey} ${tee?.key}`, () => stanceOf(legs, top ? [] : [gD.P], partAt(bodyL, bodyD.P, at), heightM)) : null;
+        if (st) for (const o of [...bodyG.children, ...(top ? [] : lower.children)]) {
+          const geo = (o as import('three').Mesh).geometry, q = leanIn(geo.getAttribute('position').array, geo.getAttribute('normal').array, st, heightM, o.parent === bodyG && o.userData.part === 0);
+          geo.setAttribute('position', new THREE.BufferAttribute(q.P, 3)); geo.setAttribute('normal', new THREE.BufferAttribute(q.N, 3));
+        }
       }
       if (full && soft) {   // parts moved into place (the belt's buckle) are left out: their points are not where they are seen
         const ms: import('three').Mesh[] = []; g.traverse(o => { const m = o as import('three').Mesh; if (m.isMesh && m.visible && m.position.lengthSq() === 0 && m.geometry.index && m.geometry.getAttribute('normal')) ms.push(m); });
