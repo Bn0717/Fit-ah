@@ -56,7 +56,9 @@ export function packMeshes(THREE: typeof import('three'), id: string, pk: LookPa
         sh.uniforms.alive = alive;
         sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float alive;').replace('#include <opaque_fragment>', `
 	vec3 eH = normalize( vec3( -0.16, 0.2, 1.0 ) );
-	outgoingLight += alive * ( 0.85 * smoothstep( 0.9945, 0.998, dot( normal, eH ) ) ) * mix( 1.0, 0.25, smoothstep( 0.12, 0.35, eL ) );   // faint on the white
+	float hers = min( 1.0, alive * 4.0 );   // on for every woman's eye, off for his
+	outgoingLight = ( outgoingLight - 0.7 * hers * reflectedLight.directSpecular ) * ( 1.0 - 0.14 * hers * smoothstep( 0.12, 0.35, eL ) ) * ( 1.0 - 0.45 * hers * smoothstep( 0.05, 0.5, normal.y ) );   // the upper lid and lashes shade the eye
+	outgoingLight += alive * ( 0.6 * smoothstep( 0.9968, 0.9994, dot( normal, eH ) ) ) * mix( 1.0, 0.25, smoothstep( 0.12, 0.35, eL ) );   // faint on the white
 	#include <opaque_fragment>`).replace('#include <map_fragment>', `
 	vec4 eTex = texture2D( map, vMapUv );
 	float eM = max( eTex.r, max( eTex.g, eTex.b ) ), eL = dot( eTex.rgb, vec3( 0.2126, 0.7152, 0.0722 ) );

@@ -310,7 +310,7 @@ function dressHead(THREE: any, own: Head, P: Float32Array, E: Float32Array | nul
   if (fp) {
     const f = packMeshes(THREE, ix.face.pack, fp.pk, fp.tex, applyTex, fr, null), b: any = f.children[0], l: any = f.getObjectByName('eyelashes');
     if (b) { b.material.alphaTest = 0.04; const lift = L.hairColor === 'natural' || !colour ? 1 : 1 + 1.6 * Math.min(1, colour[1] / 0.25);   // light hair: lighter brows
-      b.material.color.setRGB(...(browColour(toneIx, SKIN_TONES.length, colour ? [...colour] : hp?.pk.scalpColor ?? null).map(v => v * lift) as [number, number, number])); }
+      b.material.color.setRGB(...(browColour(toneIx, SKIN_TONES.length, colour ? [...colour] : hp?.pk.scalpColor ?? null).map((v, k) => v * lift * (women ? [1.5, 1.06, 0.55][k] : 1)) as [number, number, number])); }   // hers read as grey pencil
     if (l && women) l.material.color.setRGB(...lashColour(toneT)); else if (l) l.visible = false;   // on him the lash cards read as mascara
     const eye: any = f.getObjectByName('eyes'); if (eye?.material.userData.alive) eye.material.userData.alive.value = women ? 1 - 0.75 * Math.max(0, (toneT - 0.4) / 0.6) : 0;   // on deep skin the lightened irises glowed
     g.add(f);
