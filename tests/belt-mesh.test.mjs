@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import ts from 'typescript';
 const js = ts.transpileModule(readFileSync(new URL('../app/fit-widget/beltMesh.ts', import.meta.url), 'utf8'), { compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.ES2020 } }).outputText;
-const { beltOf, loopOver, BELT } = await import(`data:text/javascript;base64,${Buffer.from(js).toString('base64')}`);
+const { beltOf, loopOver, strapAt, BELT } = await import(`data:text/javascript;base64,${Buffer.from(js).toString('base64')}`);
 // pants' upper part: an oval waistband with gathers, wider toward the hips, its front edge 1 cm lower; off the middle by 2 cm
 const waistband = (gather = 0.004) => {
   const P = [];
@@ -56,4 +56,13 @@ test('a loop lies over the belt and comes back to the cloth at both ends', () =>
   const last = o.pos.length - 9, r = Math.hypot(o.pos[last] - 0.02, o.pos[last + 2]), y = o.pos[last + 1], t = Math.atan2((o.pos[last] - 0.02) / 1.2, o.pos[last + 2]);
   const cloth = (0.12 + 0.25 * (1.0 - 0.01 * Math.max(0, Math.cos(t)) - y)) * Math.hypot(1.2 * Math.sin(t), Math.cos(t)); assert.ok(Math.abs(r - cloth) < 0.004, `${r - cloth}`);
   assert.equal(loopOver({ P, uv, idx }, { part: 0, top: [2, 0], end: [2, 0.4], wide: 0.02 }, B), null);
+});
+
+test('the leather is laid out once round her: from the buckle both ways, no triangle torn across the ring', () => {
+  const B = beltOf(waistband(0)), A = strapAt(B); let lo = 0, hi = 0;
+  assert.equal(A.length, B.idx.length * 2);
+  for (let t = 0; t < A.length; t += 6) {
+    const x = [A[t], A[t + 2], A[t + 4]]; assert.ok(Math.max(...x) - Math.min(...x) < 0.012, `torn at ${t}`); lo = Math.min(lo, ...x); hi = Math.max(hi, ...x);
+  }
+  assert.ok(Math.abs(hi + lo) < 0.02 && hi - lo > 0.7 && hi - lo < 1.1, `${lo} ${hi}`);
 });

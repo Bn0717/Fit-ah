@@ -718,7 +718,7 @@ export function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, fr
         let waist = 0; for (let i = 1; i < gD.P.length; i += 3) waist = Math.max(waist, gD.P[i]);
         band.lo = Math.min(band.lo, Math.max(waist - 0.04, band.lo - 0.06));
         const skin = of(0), topM = of(topAt), torso = torsoMask();
-        paintBand(skin.material as import('three').MeshStandardMaterial, skin.geometry, new THREE.BufferAttribute(torso, 1), band, (topM.material as import('three').MeshStandardMaterial).color);
+        paintBand(skin.material as import('three').MeshStandardMaterial, skin.geometry, new THREE.BufferAttribute(torso, 1), band, (topM.material as import('three').MeshStandardMaterial).color, full);
         // the skin itself becomes the fabric, evened out as a knit top is; the top's own layer copied every detail of the chest and hid parts of a close waistband
         const d = drapeTop(partAt(bodyL, bodyD.P, 0), arraysOf(bodyL)[0].idx, bodyD.N[0]!, torso, band, Math.max(band.lo, waist));
         feetIn(d.pos, d.nor);

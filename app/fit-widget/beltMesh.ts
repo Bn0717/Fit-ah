@@ -91,6 +91,41 @@ export function beltOf(P: ArrayLike<number>): BeltShape | null {
   return { pos, idx, mid: [cx, cz], face, buckle: { at: [cx, edge[0] - BELT.below - BELT.width / 2, cz + (up + low) / 2 + BELT.gap + BELT.thick], lean: Math.atan2(low - up, BELT.width) } };
 }
 
+/** Where each corner of the strap's triangles is on the leather: metres round her from the buckle (+ = her left), and 0..1 from the upper to the lower edge. */
+export function strapAt(B: BeltShape): Float32Array {
+  const S = ROWS + 2, out = new Float32Array(B.idx.length * 2), P = (i: number) => [B.pos[i * 3], B.pos[i * 3 + 2]], along = new Float32Array(BINS + 1);
+  for (let b = 0; b < BINS; b++) { const [x, z] = P(b * S + 3), [u, w] = P(((b + 1) % BINS) * S + 3); along[b + 1] = along[b] + Math.hypot(u - x, w - z); }
+  const deep = (k: number) => Math.min(1, Math.max(0, (k - 1) / (ROWS - 1)));
+  for (let t = 0; t < B.idx.length; t += 3) {
+    const bin = Math.floor(t / 6 / (S - 1));   // the triangles were made direction by direction: the last one closes the ring
+    for (let e = 0; e < 3; e++) { const i = B.idx[t + e], b = Math.floor(i / S), at = along[b < bin ? BINS : b]; out[(t + e) * 2] = bin >= BINS / 2 ? at - along[BINS] : at; out[(t + e) * 2 + 1] = deep(i % S); }
+  }
+  return out;
+}
+// leather: grain, a sewn line along both edges, darker worn edges, and on her left the strap's end with its holes (30 Dec 2026 review: "a flat, uniform band")
+function leatherLook(m: import('three').MeshStandardMaterial) {
+  m.onBeforeCompile = sh => {
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 strap;\nvarying vec2 vStrap;').replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvStrap = strap;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+varying vec2 vStrap;
+float lh( vec2 p ) { vec3 q = fract( vec3( p.xyx ) * 0.1031 ); q += dot( q, q.yzx + 33.33 ); return fract( ( q.x + q.y ) * q.z ); }
+float ln( vec2 p ) { vec2 i = floor( p ), f = fract( p ); f = f * f * ( 3.0 - 2.0 * f ); return mix( mix( lh( i ), lh( i + vec2( 1, 0 ) ), f.x ), mix( lh( i + vec2( 0, 1 ) ), lh( i + 1.0 ), f.x ), f.y ); }`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+	vec2 lp = vec2( vStrap.x, vStrap.y * ${BELT.width.toFixed(3)} );
+	float lw = max( length( fwidth( lp ) ), 1e-5 ), lfine = 1.0 - smoothstep( 0.0004, 0.0012, lw ), lrim = min( lp.y, ${BELT.width.toFixed(3)} - lp.y );
+	diffuseColor.rgb *= 0.86 + 0.28 * ln( lp * vec2( 90.0, 260.0 ) ) + 0.24 * lfine * ( ln( lp * 1500.0 ) - 0.5 );
+	diffuseColor.rgb *= mix( 0.62, 1.0, smoothstep( 0.0, 0.0022, lrim ) );
+	float lsew = ( 1.0 - smoothstep( 0.0004, 0.0004 + lw, abs( lrim - 0.004 ) ) ) * smoothstep( 0.0, 0.15, abs( fract( lp.x / 0.0042 ) - 0.5 ) - 0.1 );
+	diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.30, 0.17, 0.085 ), 0.75 * lsew );
+	float tip = 0.125 - 28.0 * pow( lp.y - ${(BELT.width / 2).toFixed(4)}, 2.0 ), past = lp.x - tip;   // the strap's rounded end lies on the belt under it
+	if ( lp.x > 0.0 ) diffuseColor.rgb *= 1.0 - 0.6 * smoothstep( -0.0004, 0.0004, past ) * ( 1.0 - smoothstep( 0.0004, 0.006, past ) );
+	float lhole = lp.x > 0.035 && lp.x < 0.115 ? length( vec2( mod( lp.x - 0.035, 0.024 ) - 0.012, lp.y - ${(BELT.width / 2).toFixed(4)} ) ) : 1.0;
+	diffuseColor.rgb *= 1.0 - 0.85 * ( 1.0 - smoothstep( 0.0017, 0.0017 + lw, lhole ) );`);
+  };
+  m.customProgramCacheKey = () => 'fitah-leather';
+  return m;
+}
+
 /** One belt loop as it is in the pants' own picture: the part it is on, the middle of its two ends and its width there (0..1). */
 export type BeltLoop = { part: number; top: [number, number]; end: [number, number]; wide: number };
 /** One part of the pants: its points, its places in the picture, its triangles. */
@@ -139,9 +174,9 @@ export function loopOver(c: Cloth, l: BeltLoop, B: BeltShape): { pos: Float32Arr
 /** The belt as meshes: the leather strap, a rounded metal buckle, and the pants' own loops over it. */
 export function beltGroup(T: typeof import('three'), P: ArrayLike<number>, cloth: (Cloth & { mat: import('three').Material })[] = [], loops: BeltLoop[] = []) {
   const B = beltOf(P); if (!B) return null;
-  const g = new T.Group(), geo = new T.BufferGeometry();
-  geo.setAttribute('position', new T.BufferAttribute(B.pos, 3)); geo.setIndex(B.idx); geo.computeVertexNormals();
-  const leather = new T.MeshStandardMaterial({ color: 0x4a3024, roughness: 0.55, side: T.DoubleSide }), strap = new T.Mesh(geo, leather); strap.name = 'belt'; g.add(strap);
+  const g = new T.Group(); let geo = new T.BufferGeometry();
+  geo.setAttribute('position', new T.BufferAttribute(B.pos, 3)); geo.setIndex(B.idx); geo.computeVertexNormals(); geo = geo.toNonIndexed(); geo.setAttribute('strap', new T.BufferAttribute(strapAt(B), 2));
+  const leather = leatherLook(new T.MeshStandardMaterial({ color: 0x55382a, roughness: 0.55, side: T.DoubleSide })), strap = new T.Mesh(geo, leather); strap.name = 'belt'; g.add(strap);
   for (const l of loops) {
     const c = cloth[l.part], o = c && loopOver(c, l, B); if (!o) continue;
     const lg = new T.BufferGeometry(); lg.setAttribute('position', new T.BufferAttribute(o.pos, 3)); lg.setAttribute('uv', new T.BufferAttribute(o.uv, 2)); lg.setIndex(o.idx); lg.computeVertexNormals();

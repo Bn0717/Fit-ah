@@ -26,19 +26,31 @@ const vertex = (sh: WebGLProgramParametersWithUniforms, decl: string, set: strin
   sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>\nvarying float bandY;\n${decl}`)
     .replace('#include <begin_vertex>', `#include <begin_vertex>\n\tbandY = position.y;\n${set}`);
 };
+// the fitting room (30 Dec 2026 reviews: "a flat navy block, a ruler-straight edge"): a lighter navy, so her shape shows, in a fine rib, a folded and
+// sewn upper edge, and the edge's soft shadow on the skin above it
+const KNIT = `
+	float down = band[1] - bandY, ribAt = atan(bandP.x, bandP.z) * 0.15 / 0.0026, ribW = fwidth(ribAt);
+	float rib = mix(0.5 + 0.5 * cos(6.2832 * ribAt), 0.5, smoothstep(0.25, 0.6, ribW));
+	vec3 knitted = fabric * 1.75 * (0.8 + 0.4 * rib);
+	knitted *= 1.0 - 0.45 * (1.0 - smoothstep(0.0004, 0.0004 + bandW, abs(down - 0.018)));   // the fold is sewn 1.8 cm down
+	knitted *= mix(1.35, 1.0, smoothstep(0.0, 0.0025, down));   // the rolled edge takes the light
+	diffuseColor.rgb *= 1.0 - vec3(0.34, 0.42, 0.45) * exp(min(0.0, down) / 0.005) * step(down, 0.0) * smoothstep(0.4, 0.6, vTorso);
+`;
 // the skin, coloured as the fabric inside the band
-export function paintBand(mat: MeshStandardMaterial, geo: BufferGeometry, torso: import('three').BufferAttribute, band: Band, fabric: import('three').Color) {
+export function paintBand(mat: MeshStandardMaterial, geo: BufferGeometry, torso: import('three').BufferAttribute, band: Band, fabric: import('three').Color, knit = false) {
   geo.setAttribute('torso', torso);
   mat.onBeforeCompile = sh => {
     sh.uniforms.band = { value: [band.lo, band.hi] }; sh.uniforms.fabric = { value: fabric };
     vertex(sh, 'attribute float torso;\nvarying float vTorso;', '\tvTorso = torso;');
+    if (knit) sh.vertexShader = sh.vertexShader.replace('varying float bandY;', 'varying float bandY;\nvarying vec3 bandP;').replace('bandY = position.y;', 'bandY = position.y; bandP = position;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float bandY;\nvarying float vTorso;\nuniform float band[2];\nuniform vec3 fabric;')
       .replace('#include <color_fragment>', `#include <color_fragment>
 \tfloat bandW = max(fwidth(bandY), 1e-5), torsoW = max(fwidth(vTorso), 1e-5);
 \tfloat inBand = clamp((bandY - band[0]) / bandW + 0.5, 0.0, 1.0) * clamp((band[1] - bandY) / bandW + 0.5, 0.0, 1.0) * clamp((vTorso - 0.5) / torsoW + 0.5, 0.0, 1.0);
-\tdiffuseColor.rgb = mix(diffuseColor.rgb, fabric, inBand);`);
+${knit ? KNIT : ''}\tdiffuseColor.rgb = mix(diffuseColor.rgb, ${knit ? 'knitted' : 'fabric'}, inBand);`);
+    if (knit) sh.fragmentShader = sh.fragmentShader.replace('varying float bandY;', 'varying float bandY;\nvarying vec3 bandP;');
   };
-  mat.userData.band = true; mat.customProgramCacheKey = () => 'fitah-band-skin';
+  mat.userData.band = true; mat.customProgramCacheKey = () => knit ? 'fitah-band-knit' : 'fitah-band-skin';
 }
 // The skin inside the band shaped like a knit top (25 Dec 2026): fabric does not follow every detail of the chest, it evens
 // it out and spans the hollows between the high points. Picture only, on a copy; it fades out at the top edge and above the
