@@ -287,7 +287,7 @@ function clothLook(mat: import('three').MeshStandardMaterial, inside: Inside, ov
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vHem;').replace('#include <map_fragment>', `#include <map_fragment>
 \tfloat px = max(fwidth(vHem), 1e-5), line = 1.0 - smoothstep(0.0, max(px, 0.0009), abs(vHem - 0.02));
 \tfloat seen = line * clamp(0.0022 / px, 0.4, 1.0), dark = 1.0 - smoothstep(0.02, 0.12, dot(diffuseColor.rgb, vec3(0.33)));
-\tdiffuseColor.rgb = diffuseColor.rgb * (1.0 - 0.3 * seen) + vec3(0.05) * seen * dark;`);
+\tdiffuseColor.rgb = diffuseColor.rgb * (1.0 - 0.18 * seen) + vec3(0.05) * seen * dark;`);
       if (sewn.seams) seamLook(sh, sewn.seams.neck, still);
     }
     if (folds) {
@@ -297,7 +297,9 @@ function clothLook(mat: import('three').MeshStandardMaterial, inside: Inside, ov
 \ttransformed += normalize(vec3(normal.x, 0.0, normal.z) + 1e-5) * 0.009 * hang * low; transformed.y += (0.4 - hang) * 0.009 * low; }`);
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>${COTTON}`).replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
 \t{ float e = 0.003, h = cottonHeight(vCloth); vec3 lean = vec3(cottonHeight(vCloth + vec3(e, 0, 0)), cottonHeight(vCloth + vec3(0, e, 0)), cottonHeight(vCloth + vec3(0, 0, e))) - h;
-${sewn?.seams && still ? `	float gather = 0.0019 * mix(vSeam.x < 0.0 ? 0.55 : 0.0, 1.0, 1.0 - smoothstep(0.006, 0.0285, abs(vSeam.x)))   /* below 0 = the sleeve: a little all the way down */ * smoothstep(0.05, 0.16, clothTop - vCloth.y);
+${sewn?.seams && still ? `	float gather = 0.0019 * max(mix(vSeam.x < 0.0 ? 0.45 : 0.0, 1.0, 1.0 - smoothstep(0.006, 0.0285, abs(vSeam.x))), 0.45 * smoothstep(0.06, 0.17, abs(vCloth.x)) * (1.0 - smoothstep(0.2, 0.36, clothTop - vCloth.y))) * smoothstep(0.05, 0.16, clothTop - vCloth.y);   // below 0 = the sleeve: a little all the way down; on the body a fan from the armhole, gone before the middle
+	float knit = 1.0 - smoothstep(0.0003, 0.0009, length(fwidth(vCloth)));   // the knit, only from near
+	if (knit > 0.0) { vec3 q = vec3(1100.0, 600.0, 1100.0); float c = cottonNoise(vCloth * q), k = 0.0003; lean += knit * 0.00005 * (e / k) * (vec3(cottonNoise((vCloth + vec3(k, 0, 0)) * q), cottonNoise((vCloth + vec3(0, k, 0)) * q), cottonNoise((vCloth + vec3(0, 0, k)) * q)) - c); }
 	if (gather > 0.00005) { float c = armCrease(vCloth), k = 0.0015; lean += gather * (e / k) * (vec3(armCrease(vCloth + vec3(k, 0, 0)), armCrease(vCloth + vec3(0, k, 0)), armCrease(vCloth + vec3(0, 0, k))) - c); }
 ` : ''}\tnormal = normalize(normal - mat3(viewMatrix) * (lean / e)); diffuseColor.rgb *= 1.0 - 0.12 * clothSpare * smoothstep(0.2, 0.42, clothTop - vCloth.y) + 0.12 * cottonHang(vCloth); }`);
       sh.uniforms.clothTop = { value: top }; sh.uniforms.clothSpare = { value: spare };
@@ -359,7 +361,7 @@ float seamStep(float d) { return 0.0009 * exp(-pow((abs(d) - 0.0035) / 0.0025, 2
 float seamHigh(vec3 s, float hem) { return seamStep(s.x) + 0.7 * smoothstep(0.0, 0.004, s.x) * seamStep(s.y) + 0.0012 * (1.0 - smoothstep(0.0190, 0.0215, s.z)) + 0.0008 * (1.0 - smoothstep(0.018, 0.0215, hem)); }
 float seamLine(float d, float w, float least) { float px = max(fwidth(d), 1e-5); return (1.0 - smoothstep(w, w + max(px, 0.0008), abs(d))) * clamp(0.0022 / px, least, 1.0); }`).replace('#include <color_fragment>', `#include <color_fragment>
 	float band = 1.0 - smoothstep(0.0195, 0.0205, vSeam.z), fine = 1.0 - smoothstep(0.0005, 0.0013, length(fwidth(vSewn)));
-	diffuseColor.rgb *= (1.0 - 0.26 * seamLine(vSeam.x, 0.0003, 0.4)) * (1.0 - 0.2 * smoothstep(0.0, 0.002, vSeam.x) * seamLine(vSeam.y, 0.0002, 0.4)) * (1.0 - 0.3 * seamLine(vSeam.z - 0.0205, 0.0002, 0.4)) * (1.0 - 0.2 * seamLine(vHem - 0.0145, 0.0, 0.3));
+	diffuseColor.rgb *= (1.0 - 0.13 * seamLine(vSeam.x, 0.0003, 0.4)) * (1.0 - 0.2 * smoothstep(0.0, 0.002, vSeam.x) * seamLine(vSeam.y, 0.0002, 0.4)) * (1.0 - 0.16 * seamLine(vSeam.z - 0.0205, 0.0002, 0.4)) * (1.0 - 0.2 * seamLine(vHem - 0.0145, 0.0, 0.3));
 	diffuseColor.rgb *= 1.0 - band * (0.05 + 0.10 * fine * (0.5 + 0.5 * seamRib(vSewn)));`)
     .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
 	{ float h = seamHigh(vSeam, vHem); vec3 px3 = dFdx(-vViewPosition), py3 = dFdy(-vViewPosition), r1 = cross(py3, normal), r2 = cross(normal, px3); float det = dot(px3, r1), tilt = clamp(0.0016 / max(length(px3), 1e-6), 0.0, 1.0);
