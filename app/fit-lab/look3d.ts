@@ -309,9 +309,9 @@ function dressHead(THREE: any, own: Head, P: Float32Array, E: Float32Array | nul
     const near = skin.near as Float32Array | undefined, rim: number[] = [];
     if (near) for (let t = 0; t < I.length; t += 3) { const q = [0, 1, 2].map(k => near[I[t + k]]); if (Math.max(...q) > 0.7 && Math.min(...q) < 0.98 && Math.min(...q) > 0.45) rim.push(I[t], I[t + 1], I[t + 2]); }
     if (rim.length) g.add(hairsMesh(THREE, coils(P, rim, c, 1500), c, sh.base));
-    // her temples: there the cards stop in a straight cut a finger from the scalp's border
-    const side: number[] = []; if (near) for (let t = 0; t < I.length; t += 3) { const q = [0, 1, 2].map(k => near[I[t + k]]), x = Math.abs(P[I[t] * 3] - c[0]), y = P[I[t] * 3 + 1] - c[1], z = P[I[t] * 3 + 2] - c[2]; if (Math.max(...q) > 0.35 && Math.min(...q) < 0.98 && x > 0.045 && z > 0 && y > -0.03) side.push(I[t], I[t + 1], I[t + 2]); }
-    if (side.length) g.add(hairsMesh(THREE, coils(P, side, c, 900, 37), c, sh.base));
+    // her temples and forehead: there the cards stop in a straight cut a finger from the scalp's border
+    const side: number[] = []; if (near) for (let t = 0; t < I.length; t += 3) { const q = [0, 1, 2].map(k => near[I[t + k]]), x = Math.abs(P[I[t] * 3] - c[0]), y = P[I[t] * 3 + 1] - c[1], z = P[I[t] * 3 + 2] - c[2]; if (Math.max(...q) > (x < 0.016 ? 0.08 : 0.35) && Math.min(...q) < 0.98 && z > 0 && y > (x > 0.045 ? -0.03 : 0.02)) side.push(I[t], I[t + 1], I[t + 2]); }
+    if (side.length) g.add(hairsMesh(THREE, coils(P, side, c, 2200, 37), c, sh.base));
   }
   if (hp || beard || buzz || bare) paintHairline(own.skin.material, L.hair === 'buzz' && colour ? colour : root, E ? foreheadSkin(own.skin.material, own.skin.geometry.attributes.uv.array, P, E) : undefined);
   if (own.hair) {
