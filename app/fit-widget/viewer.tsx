@@ -10,7 +10,7 @@ import { evenOut, floorShade, hairShadow, skyShade, softTurn, underHem } from '.
 import { hemDistance, turnBack } from './stitch';
 import { easeOver, keepSleeves, overSeat, uncoveredSkin } from './outfit';
 import { SKIN_VERTS, bandOf, drapeTop, jerseyLegs, levelAnkles, paintBand, torsoMask, tuckFeet } from './bandeau';
-import { browColour, HAIR_COLOURS, hairShade, nearHair, paintHairline, headFrame, lashColour, pushHairOut, relaxHands, scalpColour, setHairShade, type LookIndex } from './look';
+import { browColour, easeArms, HAIR_COLOURS, hairShade, nearHair, paintHairline, headFrame, lashColour, pushHairOut, relaxHands, scalpColour, setHairShade, type LookIndex } from './look';
 import { packMeshes, scalpShell, type LookPack } from './lookMesh';
 
 export const ROOT = '/models/fitlab/widget';
@@ -142,6 +142,7 @@ const loadLoops = (garment: string) => once(`loops ${texUrl(garment, '../../')}`
 });
 // women's look packs (./look.ts, blender/hair_pack.py): the list once, a hair / face pack only when it is shown
 export const LOOK = `${ROOT}/look`;
+const HELD = { bend: [-0.3, -0.15], inward: [0.5, 0.56] } as const;   // her elbows when the arms were held far out
 const HANDS = typeof window === 'undefined' || new URLSearchParams(window.location.search).get('hands') !== '0';   // relaxed hands: on (?hands=0 = as simulated)
 export const loadLookIndex = () => once('look index', async (): Promise<LookIndex> => {
   const r = await fetch(`${LOOK}/index.json`); if (!r.ok) throw new Error(`look: ${r.status}`); return r.json();
@@ -644,10 +645,13 @@ export function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, fr
       const hide = (p: Part) => p.mesh === (top ? 'Top' : 'Pants') || (!!tee && p.mesh === 'Top') || hidden.has(p.mesh);
       // the body's shape is made once per body and shared by every size card (and kept for going back to it)
       const relax = HANDS && (top || (full && soft)) && !bodyDir.endsWith('_apose');
-      const bodyD = shapeCached(`body ${bodyDir} ${tee?.key ?? bodyKey} ${top} ${!!tee} ${relax} ${full} ${[...hidden].join(',')}`, () => {
+      const ease = HANDS && full && soft, held = bodyDir.endsWith('_apose');   // held: simulated with the arms far out (snug tees)
+      const bodyD = shapeCached(`body ${bodyDir} ${tee?.key ?? bodyKey} ${top} ${!!tee} ${relax} ${full && soft ? `${garment} ${bodyKey} ${tee?.garment}` : full} ${[...hidden].join(',')}`, () => {
         const D = decode(bodyP);
         // relaxed hands (round 4: on; ?hands=0 shows them as simulated): arms-down bodies, body vertices past the knuckles only
         if (relax) relaxHands(partOf(bodyL, D.P, bodyL.base.parts[0].mesh)!, arraysOf(bodyL)[0].idx, heightM, soft ? 0.6 : 1.0, full ? 0.34 : 0.2);
+        if (ease) easeArms(partOf(bodyL, D.P, bodyL.base.parts[0].mesh)!, arraysOf(bodyL)[0].idx, heightM, [[pantsP, pantsL], [teeP, teeL]].flatMap(([q, l]) => q && l ? [{ P: decode(q as ArrayBuffer).P, idx: wholeIdx(l as Loaded) }] : []), ...(held ? [HELD.bend, HELD.inward] as const : []));
+        if (held && ease) relaxHands(partOf(bodyL, D.P, bodyL.base.parts[0].mesh)!, arraysOf(bodyL)[0].idx, heightM, 0.6, 0.34);   // the hands hang down only now
         return shapeOf(bodyL, D, hide);
       });
       // tee over pants: the tee moves out over the pants as one sheet and the waistband is pressed in under it, as the men's outfits

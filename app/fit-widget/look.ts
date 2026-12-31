@@ -106,29 +106,8 @@ export function pushHairOut(hair: Float32Array, shirt: Float32Array, gapM = 0.00
 // fingertips is bent round a line at the knuckles (a cylinder bend, ~1 rad at the tips) and the fingers' spread
 // front-to-back is drawn in a little.
 export function relaxHands(P: Float32Array, idx: ArrayLike<number>, heightM: number, maxRad = 1.0, closed = 0.2) {   // closed: how much of the fingers' spread goes at the tips
-  const n = P.length / 3, yCut = 0.6 * heightM, par = new Int32Array(n).map((_, i) => i);
-  const find = (a: number): number => { while (par[a] !== a) { par[a] = par[par[a]]; a = par[a]; } return a; };
-  const join = (a: number, b: number) => { a = find(a); b = find(b); if (a !== b) par[a] = b; };
-  const low = (i: number) => P[i * 3 + 1] < yCut;
-  for (let f = 0; f < idx.length; f += 3) {
-    const a = idx[f], b = idx[f + 1], c = idx[f + 2];
-    if (low(a) && low(b)) join(a, b); if (low(b) && low(c)) join(b, c); if (low(a) && low(c)) join(a, c);
-  }
-  // seam twins: same position = same piece. Positions come from the same 16-bit numbers, so twins are bit-identical:
-  // a number hash of the bits + an exact check (text keys took ~9 ms on a Mac, ~30 ms on a phone, per body)
-  const bits = new Uint32Array(P.buffer, P.byteOffset, P.length), at = new Map<number, number[]>();
-  for (let i = 0; i < n; i++) if (low(i)) {
-    const x = bits[i * 3], y = bits[i * 3 + 1], z = bits[i * 3 + 2];
-    const k = (Math.imul(x, 73856093) ^ Math.imul(y, 19349663) ^ Math.imul(z, 83492791)) >>> 0;
-    const l = at.get(k);
-    if (!l) { at.set(k, [i]); continue; }
-    const j = l.find(o => bits[o * 3] === x && bits[o * 3 + 1] === y && bits[o * 3 + 2] === z);
-    if (j === undefined) l.push(i); else join(i, j);
-  }
-  const pieces = new Map<number, number[]>();
-  for (let i = 0; i < n; i++) if (low(i)) { const r = find(i); let l = pieces.get(r); if (!l) pieces.set(r, l = []); l.push(i); }
   let bent = 0;
-  for (const vs of pieces.values()) {
+  for (const vs of pieces(P, idx, 0.6 * heightM)) {
     // a forearm: a small piece entirely to one side
     let sx = 0, minY = Infinity; for (const i of vs) { sx += P[i * 3]; minY = Math.min(minY, P[i * 3 + 1]); }
     const cx = sx / vs.length;
@@ -148,6 +127,115 @@ export function relaxHands(P: Float32Array, idx: ArrayLike<number>, heightM: num
     }
   }
   return bent;
+}
+
+/** The pieces of skin under yCut that are not joined to each other there: two arms and the rest. */
+function pieces(P: Float32Array, idx: ArrayLike<number>, yCut: number): number[][] {
+  const n = P.length / 3, par = new Int32Array(n).map((_, i) => i);
+  const find = (a: number): number => { while (par[a] !== a) { par[a] = par[par[a]]; a = par[a]; } return a; };
+  const join = (a: number, b: number) => { a = find(a); b = find(b); if (a !== b) par[a] = b; };
+  const low = (i: number) => P[i * 3 + 1] < yCut;
+  for (let f = 0; f < idx.length; f += 3) {
+    const a = idx[f], b = idx[f + 1], c = idx[f + 2];
+    if (low(a) && low(b)) join(a, b); if (low(b) && low(c)) join(b, c); if (low(a) && low(c)) join(a, c);
+  }
+  // seam twins: same position = same piece. Positions come from the same 16-bit numbers, so twins are bit-identical:
+  // a number hash of the bits + an exact check (text keys took ~9 ms on a Mac, ~30 ms on a phone, per body)
+  const bits = new Uint32Array(P.buffer, P.byteOffset, P.length), at = new Map<number, number[]>();
+  for (let i = 0; i < n; i++) if (low(i)) {
+    const x = bits[i * 3], y = bits[i * 3 + 1], z = bits[i * 3 + 2];
+    const k = (Math.imul(x, 73856093) ^ Math.imul(y, 19349663) ^ Math.imul(z, 83492791)) >>> 0;
+    const l = at.get(k);
+    if (!l) { at.set(k, [i]); continue; }
+    const j = l.find(o => bits[o * 3] === x && bits[o * 3 + 1] === y && bits[o * 3 + 2] === z);
+    if (j === undefined) l.push(i); else join(i, j);
+  }
+  const out = new Map<number, number[]>();
+  for (let i = 0; i < n; i++) if (low(i)) { const r = find(i); let l = out.get(r); if (!l) out.set(r, l = []); l.push(i); }
+  return [...out.values()];
+}
+
+/** Women's fitting room (30 Dec 2026): both arms were simulated held out and alike, she stood like a mannequin. Her forearms hang
+ *  down from the elbow now, one a little more bent. Only her skin turns, never the cloth, so nothing of the fit moves: each arm
+ *  takes the easiest way to hang that stays inside its sleeve and off her clothes.
+ *  `bend`: her right and left elbow, `inward`: how far the hand may come in to her side (radians). */
+export function easeArms(P: Float32Array, idx: ArrayLike<number>, heightM: number, clothes: { P: Float32Array; idx: ArrayLike<number> }[] = [], bend: readonly [number, number] = [-0.5, -0.32], inward: readonly [number, number] = [0.22, 0.3], gap = 0.012) {
+  type Piece = { vs: number[]; cx: number; lo: number };
+  let moved = 0, arms: Piece[] = [], cut = 0.73;
+  const parts = (Q: Float32Array, ix: ArrayLike<number>, h: number): Piece[] => pieces(Q, ix, h).map(vs => {
+    let sx = 0, lo = Infinity; for (const i of vs) { sx += Q[i * 3]; lo = Math.min(lo, Q[i * 3 + 1]); }
+    return { vs, cx: sx / vs.length, lo };
+  }), aside = (a: Piece) => a.lo > 0.4 * heightM && Math.abs(a.cx) > 0.1;   // an arm or a sleeve, not a leg
+  while (arms.length !== 2 && cut > 0.61) { cut -= 0.01; arms = parts(P, idx, cut * heightM).filter(a => a.vs.length > 300 && aside(a)); }   // from where they hang free
+  if (arms.length !== 2) return 0;
+  // how far out her clothes come on each side, and her sleeves
+  const CELL = 0.015, out = new Map<number, number>(), cell = (y: number, z: number, s: number) => ((Math.floor(y / CELL) + 50) * 1000 + Math.floor(z / CELL) + 300) * 2 + (s < 0 ? 0 : 1);
+  const near = sleeveGrid(), REACH = 0.03;
+  for (const c of clothes) {
+    let q = parts(c.P, c.idx, 0.72 * heightM);   // wide sleeves hang free only from low down
+    for (let h = 0.72; h > 0.56 && q.filter(aside).length < 2; h -= 0.02) q = parts(c.P, c.idx, h * heightM);
+    const sleeves = q.filter(aside); if (sleeves.length >= 2) near.add(c.P, c.idx, sleeves.flatMap(a => a.vs)); else q = parts(c.P, c.idx, 0.72 * heightM);
+    for (const a of q) if (!sleeves.includes(a)) for (const i of a.vs) { const k = cell(c.P[i * 3 + 1], c.P[i * 3 + 2], c.P[i * 3]); out.set(k, Math.max(out.get(k) ?? 0, Math.abs(c.P[i * 3]))); }
+  }
+  const free = (x: number, y: number, z: number, s: number) => {
+    for (let a = -1; a < 2; a++) for (let b = -1; b < 2; b++) if (x * s < (out.get(cell(y + a * CELL, z + b * CELL, s)) ?? -1) + gap) return false;
+    return true;
+  };
+  for (const { vs, cx, lo } of arms) {
+    const half = 0.032 * heightM, k = cx < 0 ? 0 : 1, side = Math.sign(cx), elbow = Math.min(lo + 0.18 * heightM, cut * heightM - half);
+    const through = vs.filter(i => near.outside(P[i * 3], P[i * 3 + 1], P[i * 3 + 2], REACH)).length;   // as simulated
+    // turned by `much` of the full way, round a line `lower` metres under the elbow
+    const hang = (much: number, lower: number) => {
+      const y0 = elbow - lower; let ex = 0, ez = 0, m = 0;
+      for (const i of vs) if (Math.abs(P[i * 3 + 1] - y0) < 0.012) { ex += P[i * 3]; ez += P[i * 3 + 2]; m++; }
+      if (!m) return null; ex /= m; ez /= m;
+      const turn = (i: number, into: number): [number, number, number, number] => {
+        const u = Math.min(1, Math.max(0, (y0 + half - P[i * 3 + 1]) / (2 * half))), w = u * u * (3 - 2 * u), a = bend[k] * much * w, b = -into * w * side;
+        const x = P[i * 3] - ex, y = P[i * 3 + 1] - y0, z = P[i * 3 + 2] - ez;
+        const y1 = y * Math.cos(a) + z * Math.sin(a), z1 = z * Math.cos(a) - y * Math.sin(a);   // to the front (or down from it)
+        return [ex + x * Math.cos(b) - y1 * Math.sin(b), y0 + y1 * Math.cos(b) + x * Math.sin(b), ez + z1, w];
+      };
+      let into = inward[k] * much; const full = vs.filter(i => P[i * 3 + 1] <= y0 - half);
+      for (; into > -0.1; into -= 0.03) if (full.every(i => { const [x, y, z] = turn(i, into); return free(x, y, z, side); })) break;
+      if (into <= -0.1) return null;
+      const to = vs.map(i => turn(i, into)); let n = 0;
+      for (const [x, y, z] of to) if (near.outside(x, y, z, REACH)) n++;
+      return n <= through + 2 ? to : null;
+    };
+    let to: ReturnType<typeof hang> = null;
+    for (let much = 1; much > 0.15 && !to; much -= 0.12) for (const lower of [0, 0.015, 0.03, 0.045]) if ((to = hang(much, lower))) break;
+    if (to) vs.forEach((i, n) => { const [x, y, z, w] = to![n]; if (!w) return; P[i * 3] = x; P[i * 3 + 1] = y; P[i * 3 + 2] = z; moved++; });
+  }
+  return moved;
+}
+
+/** Her sleeves, to ask whether a point of skin is outside the cloth next to it. */
+function sleeveGrid() {
+  const C = 0.03, at = new Map<number, number[]>(), pts: number[] = [];   // x y z and the way the cloth faces
+  const key = (x: number, y: number, z: number) => ((Math.floor(x / C) + 100) * 200 + Math.floor(y / C) + 20) * 200 + Math.floor(z / C) + 100;
+  return {
+    add(P: Float32Array, idx: ArrayLike<number>, vs: number[]) {
+      const N = new Float32Array(P.length);
+      for (let t = 0; t < idx.length; t += 3) {
+        const a = idx[t] * 3, b = idx[t + 1] * 3, c = idx[t + 2] * 3, ux = P[b] - P[a], uy = P[b + 1] - P[a + 1], uz = P[b + 2] - P[a + 2], vx = P[c] - P[a], vy = P[c + 1] - P[a + 1], vz = P[c + 2] - P[a + 2];
+        const x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx;
+        for (const i of [a, b, c]) { N[i] += x; N[i + 1] += y; N[i + 2] += z; }
+      }
+      for (const v of vs) {
+        const i = v * 3, l = Math.hypot(N[i], N[i + 1], N[i + 2]) || 1, k = key(P[i], P[i + 1], P[i + 2]);
+        let q = at.get(k); if (!q) at.set(k, q = []); q.push(pts.length); pts.push(P[i], P[i + 1], P[i + 2], N[i] / l, N[i + 1] / l, N[i + 2] / l);
+      }
+    },
+    outside(x: number, y: number, z: number, reach: number) {
+      let best = reach * reach, b = -1;
+      for (let dx = -1; dx < 2; dx++) for (let dy = -1; dy < 2; dy++) for (let dz = -1; dz < 2; dz++) for (const q of at.get(key(x + dx * C, y + dy * C, z + dz * C)) ?? []) {
+        const d = (pts[q] - x) ** 2 + (pts[q + 1] - y) ** 2 + (pts[q + 2] - z) ** 2; if (d < best) { best = d; b = q; }
+      }
+      if (b < 0) return false;
+      const d = (x - pts[b]) * pts[b + 3] + (y - pts[b + 1]) * pts[b + 4] + (z - pts[b + 2]) * pts[b + 5];
+      return d > 0.002 && d > 0.6 * Math.sqrt(best);   // beside the cloth, not past its edge
+    },
+  };
 }
 
 // brow colour (round 5): follows the skin tone (a soft, lighter brown on fair skin, dark brown on deep skin) and leans

@@ -1,0 +1,39 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { easeArms } from '../app/fit-widget/look.ts';
+// a tube from a to b (closed round, outward facing), radius r0 -> r1
+const tube = (a, b, r0, r1 = r0, sides = 12, rows = 40) => {
+  const P = [], idx = [];
+  for (let r = 0; r <= rows; r++) for (let s = 0; s < sides; s++) {
+    const t = r / rows, g = (s / sides) * Math.PI * 2, R = r0 + (r1 - r0) * t;
+    P.push(a[0] + (b[0] - a[0]) * t + R * Math.cos(g), a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t + R * Math.sin(g));
+  }
+  for (let r = 0; r < rows; r++) for (let s = 0; s < sides; s++) { const i = r * sides + s, j = r * sides + (s + 1) % sides; idx.push(i, i + sides, j, j, i + sides, j + sides); }
+  return { P, idx };
+};
+const join = (...m) => { const P = [], idx = []; for (const q of m) { const o = P.length / 3; P.push(...q.P); idx.push(...q.idx.map(i => i + o)); } return { P: new Float32Array(P), idx }; };
+// 1.6 m tall: a trunk, and two arms held out and a little forward
+const arm = s => tube([s * 0.17, 1.3, 0], [s * 0.36, 0.78, 0.12], 0.035);
+const body = () => join(tube([0, 0, 0], [0, 1.6, 0], 0.13), arm(-1), arm(1));
+const hand = (P, s) => { const o = (41 * 12) * (s < 0 ? 2 : 3) - 12; let x = 0, z = 0; for (let i = o; i < o + 12; i++) { x += P[i * 3] / 12; z += P[i * 3 + 2] / 12; } return { x: Math.abs(x), z }; };   // the last ring of the arm
+test('both hands come in to her side and down, one not like the other; her trunk and upper arms do not move', () => {
+  const B = body(), was = B.P.slice(); assert.ok(easeArms(B.P, B.idx, 1.6) > 100);
+  for (const s of [-1, 1]) { const a = hand(was, s), b = hand(B.P, s); assert.ok(b.x < a.x - 0.04, `${a.x} -> ${b.x}`); assert.ok(b.z < a.z); }
+  assert.ok(Math.abs(hand(B.P, 1).z - hand(B.P, -1).z) > 0.01, 'a mirror image');
+  for (let i = 0; i < was.length; i += 3) if (Math.abs(was[i]) < 0.131 || was[i + 1] > 1.2) assert.equal(B.P[i], was[i]);
+});
+test('wide clothes at her side keep the hands out, and are not moved', () => {
+  const B = body(), skirt = join(tube([0, 0.6, 0], [0, 1.2, 0], 0.27, 0.16, 24)), keep = skirt.P.slice();
+  easeArms(B.P, B.idx, 1.6, [skirt]); assert.deepEqual(skirt.P, keep);
+  const n = 41 * 12; for (let i = n; i < B.P.length / 3; i++) if (B.P[i * 3 + 1] < 0.95 && B.P[i * 3 + 1] > 0.62) {
+    const R = 0.27 - 0.11 * (B.P[i * 3 + 1] - 0.6) / 0.6; assert.ok(Math.hypot(B.P[i * 3], B.P[i * 3 + 2]) > R, `a hand in the cloth at ${B.P[i * 3 + 1]}`);
+  }
+});
+test('a long narrow sleeve holds the arm: no skin comes through it', () => {
+  const B = body(), S = s => tube([s * 0.292, 0.966, 0.077], [s * 0.17, 1.3, 0], 0.043, 0.05, 24)
+    , top = join(S(-1), S(1)), free = body();
+  easeArms(free.P, free.idx, 1.6); easeArms(B.P, B.idx, 1.6, [top]);
+  const out = P => { let n = 0; for (let i = 41 * 12; i < P.length / 3; i++) { const y = P[i * 3 + 1]; if (y < 0.98 || y > 1.25) continue; const t = (1.3 - y) / 0.52, s = Math.sign(P[i * 3]), d = Math.hypot(P[i * 3] - s * (0.17 + 0.19 * t), P[i * 3 + 2] - 0.12 * t); if (d > 0.05) n++; } return n; };
+  assert.ok(out(B.P) <= 4, `${out(B.P)} points through the sleeve (${out(free.P)} without looking)`);
+});
+test('a mesh without two free arms is left alone', () => { const T = join(tube([0, 0, 0], [0, 1.6, 0], 0.13)), was = T.P.slice(); assert.equal(easeArms(T.P, T.idx, 1.6), 0); assert.deepEqual(T.P, was); });
