@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { layerShirtOverPants, pushOutside, pushOutsideLegs } from '../fit-lab/engine';
 import { crashedBefore, lastCrash, note, reloadLighter } from './crashGuard';
-import { beltGroup } from './beltMesh';
+import { beltGroup, type BeltLoop } from './beltMesh';
 import { evenOut, floorShade, skyShade, softTurn, underHem } from './shade';
 import { hemDistance, turnBack } from './stitch';
 import { easeOver, keepSleeves, overSeat, uncoveredSkin } from './outfit';
@@ -135,6 +135,10 @@ const loadTextures = async (THREE: typeof import('three'), L: { base: { parts: {
   const names = [...new Set(L.base.parts.flatMap((p, i) => (p.texture && want(i) ? [p.texture] : [])))];
   return new Map(await Promise.all(names.map(async n => [n, await loadTex(THREE, texUrl(L.dir, n))] as const)));
 };
+// where a pair of pants has its belt loops in its own pictures (none listed = the belt is drawn without them)
+const loadLoops = (garment: string) => once(`loops ${texUrl(garment, '../../')}`, async (): Promise<BeltLoop[]> => {
+  try { const r = await fetch(`${texUrl(garment, '../../')}loops.json`); return r.ok ? await r.json() : []; } catch { return []; }
+});
 // women's look packs (./look.ts, blender/hair_pack.py): the list once, a hair / face pack only when it is shown
 export const LOOK = `${ROOT}/look`;
 const HANDS = typeof window === 'undefined' || new URLSearchParams(window.location.search).get('hands') !== '0';   // relaxed hands: on (?hands=0 = as simulated)
@@ -619,6 +623,7 @@ export function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, fr
       const [bodyL, pantsL] = await bases;
       // the product's textures and the body's skin (always in the picture) start now; the body's other textures wait
       // until the framing is known (a part that is hidden or never in the picture is not downloaded)
+      const loopsP = belt && !tee ? loadLoops(garment) : Promise.resolve([]); let worn = 0;
       const pantsTP = loadTextures(THREE, pantsL); void loadTextures(THREE, bodyL, i => i === 0);
       const [bodyP, pantsP, teeP, teeL] = await Promise.all([bodyF.p, garmentF.p, teeF?.p, teeBase]);
       if (dead) return;
@@ -720,10 +725,14 @@ export function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, fr
         const skin = bodyG.children.find(o => o.userData.part === 0) as import('three').Mesh; skin.geometry.setIndex(new THREE.BufferAttribute(both.skin, 1));
         const pos = partAt(bodyL, bodyD.P, 0).slice(); feetIn(pos, bodyD.N[0]!); skin.geometry.setAttribute('position', new THREE.BufferAttribute(pos, 3));   // a copy: the body is shared
       }
-      else if (belt) { const b = beltGroup(THREE, gD.P); if (b) g.add(b); }
+      else if (belt) {
+        const loops = await loopsP, cloth = lower.children.map(o => { const m = o as import('three').Mesh, geo = m.geometry; return { P: geo.getAttribute('position').array, uv: geo.getAttribute('uv').array, idx: geo.index!.array, mat: m.material as import('three').Material }; });
+        const b = beltGroup(THREE, gD.P, cloth, loops); if (b) { g.add(b); worn = b.children.length; }
+        if (dead) { disposeTree(g); return; }
+      }
       if (full && soft) {   // parts moved into place (the belt's buckle) are left out: their points are not where they are seen
         const ms: import('three').Mesh[] = []; g.traverse(o => { const m = o as import('three').Mesh; if (m.isMesh && m.visible && m.position.lengthSq() === 0 && m.geometry.index && m.geometry.getAttribute('normal')) ms.push(m); });
-        shadeAll(THREE, ms, `${garment} ${bodyDir} ${bodyKey} ${tee ? `${tee.garment} ${tee.key}` : ''} ${belt}`, both?.tee.P ?? null);
+        shadeAll(THREE, ms, `${garment} ${bodyDir} ${bodyKey} ${tee ? `${tee.garment} ${tee.key}` : ''} ${belt} ${worn}`, both?.tee.P ?? null);
         const Ps = ms.map(m => m.geometry.getAttribute('position').array as Float32Array); let lo = Infinity; for (const P of Ps) for (let i = 1; i < P.length; i += 3) lo = Math.min(lo, P[i]);
         g.add(floorMesh(THREE, Ps, lo));
       }

@@ -50,15 +50,22 @@ export function packMeshes(THREE: typeof import('three'), id: string, pk: LookPa
       // round 6: brighter whites (a glow from their own texture was tried: it lit the brown irises red)
       // and the texture's red-brown irises (they read as red on a phone) turned to a warm brown
       mat.color.setRGB(0.88, 0.85, 0.81);
+      // alive (the fitting room's woman, 30 Dec 2026 reviews: "dull eyes, blank stare"): lighter irises and the window's small glint
+      const alive = mat.userData.alive = { value: 0 };
       mat.onBeforeCompile = sh => {
-        sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', `
+        sh.uniforms.alive = alive;
+        sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float alive;').replace('#include <opaque_fragment>', `
+	vec3 eH = normalize( vec3( -0.16, 0.2, 1.0 ) );
+	outgoingLight += alive * ( 0.85 * smoothstep( 0.9945, 0.998, dot( normal, eH ) ) ) * mix( 1.0, 0.25, smoothstep( 0.12, 0.35, eL ) );   // faint on the white
+	#include <opaque_fragment>`).replace('#include <map_fragment>', `
 	vec4 eTex = texture2D( map, vMapUv );
 	float eM = max( eTex.r, max( eTex.g, eTex.b ) ), eL = dot( eTex.rgb, vec3( 0.2126, 0.7152, 0.0722 ) );
 	float eS = ( eM - min( eTex.r, min( eTex.g, eTex.b ) ) ) / max( eM, 1e-3 );   // saturation: the whites have little
-	eTex.rgb = mix( eTex.rgb, eL * vec3( 1.5, 1.0, 0.6 ), smoothstep( 0.25, 0.6, eS ) );
+	float iris = smoothstep( 0.25, 0.6, eS );
+	eTex.rgb = mix( eTex.rgb, eL * vec3( 1.5, 1.0, 0.6 ) * ( 1.0 + 1.6 * alive ), iris );
 	diffuseColor *= eTex;`);
       };
-      mat.customProgramCacheKey = () => 'fitah-eyes';
+      mat.customProgramCacheKey = () => 'fitah-eyes2';
     }
     const m = new THREE.Mesh(geo, mat); m.name = p.name; g.add(m);
   }

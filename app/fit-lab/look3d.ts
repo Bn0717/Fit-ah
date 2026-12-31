@@ -265,6 +265,7 @@ function dressHead(THREE: any, own: Head, P: Float32Array, E: Float32Array | nul
     if (b) { b.material.alphaTest = 0.04; const lift = L.hairColor === 'natural' || !colour ? 1 : 1 + 1.6 * Math.min(1, colour[1] / 0.25);   // light hair: lighter brows
       b.material.color.setRGB(...(browColour(toneIx, SKIN_TONES.length, colour ? [...colour] : hp?.pk.scalpColor ?? null).map(v => v * lift) as [number, number, number])); }
     if (l && women) l.material.color.setRGB(...lashColour(toneT)); else if (l) l.visible = false;   // on him the lash cards read as mascara
+    const eye: any = f.getObjectByName('eyes'); if (eye?.material.userData.alive) eye.material.userData.alive.value = women ? 1 : 0;
     g.add(f);
   }
   if (L.glasses !== 'none' && E) g.add(glassesMesh(THREE, L.glasses, E, P));

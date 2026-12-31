@@ -44,7 +44,8 @@ const level = (a: Float32Array) => {
   return out;
 };
 
-export type BeltShape = { pos: Float32Array; idx: number[]; buckle: { at: [number, number, number]; lean: number } };
+export type BeltShape = { pos: Float32Array; idx: number[]; buckle: { at: [number, number, number]; lean: number }; mid: [number, number]; /** how far out the strap's face is, for a direction (x, z from mid) and height; 0 = not at that height */ face: (dx: number, dz: number, y: number) => number };
+const ROWS = 5;   // rows of points from the strap's upper to its lower edge, each at the cloth it lies on
 /** The strip round the waistband of these pants (P = their points, metres, y up, front = +z). null = no closed waistband found. */
 export function beltOf(P: ArrayLike<number>): BeltShape | null {
   let hi = -Infinity; for (let i = 1; i < P.length; i += 3) hi = Math.max(hi, P[i]);
@@ -52,43 +53,108 @@ export function beltOf(P: ArrayLike<number>): BeltShape | null {
   for (let i = 0; i < P.length; i += 3) if (P[i + 1] > hi - 0.05) { cx += P[i]; cz += P[i + 2]; n++; }
   if (n < 24) return null;
   cx /= n; cz /= n;
-  const at = (i: number) => (Math.round((Math.atan2(P[i] - cx, P[i + 2] - cz) / TAU) * BINS) + BINS) % BINS;
+  const turn = (dx: number, dz: number) => ((Math.atan2(dx, dz) / TAU) * BINS + BINS) % BINS, at = (i: number) => Math.round(turn(P[i] - cx, P[i + 2] - cz)) % BINS;
   // the waistband's upper edge in every direction (it dips at the front), evened out
   const raw = new Float32Array(BINS).fill(-Infinity);
   for (let i = 0; i < P.length; i += 3) if (P[i + 1] > hi - 0.12) { const b = at(i); raw[b] = Math.max(raw[b], P[i + 1]); }
   if (raw.filter(v => v > -Infinity).length < BINS / 3) return null;
   const edge = level(raw.map((v, b) => { for (let k = 0; v === -Infinity && k < BINS / 2; k++) v = Math.max(raw[(b + k) % BINS], raw[(b + BINS - k) % BINS]); return v; }));
-  // where the cloth is under the belt's upper and lower half: the strap leans with the hips and nothing sticks through it
-  const halves: [number, number][][] = [[], []];
+  // the cloth under each row of the strap: it hugs the waistband and leans with the hips, and nothing sticks through it.
+  // (30 Dec 2026: two halves only, each as wide as its widest cloth, stood 1 cm off her at the sides)
+  const step = BELT.width / (ROWS - 1), rows: [number, number][][] = Array.from({ length: ROWS }, () => []);
   for (let i = 0; i < P.length; i += 3) {
-    const d = edge[at(i)] - BELT.below - P[i + 1];
-    if (d < -0.004 || d > BELT.width + 0.004) continue;
-    const pt: [number, number] = [P[i] - cx, P[i + 2] - cz];
-    if (d < BELT.width * 0.6) halves[0].push(pt); if (d > BELT.width * 0.4) halves[1].push(pt);
+    const d = (edge[at(i)] - BELT.below - P[i + 1]) / step;
+    if (d < -0.3 || d > ROWS - 0.7) continue;   // cloth past the strap's edges does not push it out
+    for (let k = 0; k < ROWS; k++) if (Math.abs(d - k) < 1) rows[k].push([P[i] - cx, P[i + 2] - cz]);
   }
-  if (halves.some(h => h.length < 12)) return null;
-  const [up, low] = halves.map(h => smooth(reach(h), 2)), pos = new Float32Array(BINS * 8 * 3), idx: number[] = [];
-  // four faces round the strap's section, each with its own points so the edges stay crisp
+  if (rows.some(h => h.length < 12)) return null;
+  const R = rows.map(h => smooth(reach(h), 2)), S = ROWS + 2, pos = new Float32Array(BINS * S * 3), idx: number[] = [];
+  // the section: in at the upper edge, down the face (its first and last row a little lower: a rounded edge), in again
   for (let b = 0; b < BINS; b++) {
-    const sx = Math.sin((b / BINS) * TAU), sz = Math.cos((b / BINS) * TAU), y1 = edge[b] - BELT.below, y0 = y1 - BELT.width;
-    const c = [[up[b] + BELT.gap, y1], [up[b] + BELT.gap + BELT.thick, y1], [low[b] + BELT.gap + BELT.thick, y0], [low[b] + BELT.gap, y0]];
-    c.forEach(([r, y], k) => { for (const o of [k * 2, ((k + 3) % 4) * 2 + 1]) pos.set([cx + sx * r, y, cz + sz * r], (b * 8 + o) * 3); });
-    const e = ((b + 1) % BINS) * 8, a = b * 8;
-    for (let k = 0; k < 4; k++) idx.push(a + k * 2, a + k * 2 + 1, e + k * 2, e + k * 2, a + k * 2 + 1, e + k * 2 + 1);
+    const sx = Math.sin((b / BINS) * TAU), sz = Math.cos((b / BINS) * TAU), y1 = edge[b] - BELT.below;
+    const put = (k: number, r: number, y: number) => pos.set([cx + sx * r, y, cz + sz * r], (b * S + k) * 3);
+    // the face's rows: the edges 2 mm thinner than the rest, so they catch the light as cut leather does
+    const down = Array.from({ length: ROWS }, (_, k) => (k === 0 ? 0 : k === ROWS - 1 ? BELT.width : k === 1 ? 0.0022 : k === ROWS - 2 ? BELT.width - 0.0022 : k * step));
+    const out = (d: number) => { const k = Math.min(ROWS - 1.001, d / step), i = Math.floor(k); return R[i][b] * (1 - k + i) + R[i + 1][b] * (k - i); };
+    put(0, R[0][b], y1 - 0.0005); put(S - 1, R[ROWS - 1][b], y1 - BELT.width + 0.0005);
+    for (let k = 0; k < ROWS; k++) { const rim = k === 0 || k === ROWS - 1; put(k + 1, out(down[k]) + BELT.gap + (rim ? BELT.thick * 0.55 : BELT.thick), y1 - down[k]); }
+    const e = ((b + 1) % BINS) * S, a = b * S;
+    for (let k = 0; k + 1 < S; k++) idx.push(a + k, a + k + 1, e + k, e + k, a + k + 1, e + k + 1);
   }
-  return { pos, idx, buckle: { at: [cx, edge[0] - BELT.below - BELT.width / 2, cz + (up[0] + low[0]) / 2 + BELT.gap + BELT.thick], lean: Math.atan2(low[0] - up[0], BELT.width) } };
+  const face = (dx: number, dz: number, y: number) => {
+    const u = turn(dx, dz), b = Math.floor(u) % BINS, c = (b + 1) % BINS, f = u - Math.floor(u), top = edge[b] * (1 - f) + edge[c] * f - BELT.below;
+    if (y > top + 0.001 || y < top - BELT.width - 0.001) return 0;
+    const k = Math.min(ROWS - 1.001, Math.max(0, (top - y) / step)), i = Math.floor(k), g = k - i, r = (q: Float32Array) => q[b] * (1 - f) + q[c] * f;
+    return r(R[i]) * (1 - g) + r(R[i + 1]) * g + BELT.gap + BELT.thick;
+  };
+  const up = R[0][0], low = R[ROWS - 1][0];
+  return { pos, idx, mid: [cx, cz], face, buckle: { at: [cx, edge[0] - BELT.below - BELT.width / 2, cz + (up + low) / 2 + BELT.gap + BELT.thick], lean: Math.atan2(low - up, BELT.width) } };
 }
 
-/** The belt as meshes: the leather strap, a plain metal frame and its pin. */
-export function beltGroup(T: typeof import('three'), P: ArrayLike<number>) {
+/** One belt loop as it is in the pants' own picture: the part it is on, the middle of its two ends and its width there (0..1). */
+export type BeltLoop = { part: number; top: [number, number]; end: [number, number]; wide: number };
+/** One part of the pants: its points, its places in the picture, its triangles. */
+export type Cloth = { P: ArrayLike<number>; uv: ArrayLike<number>; idx: ArrayLike<number> };
+const ALONG = 14, ACROSS = 4;
+/** A loop lifted off the cloth and laid over the belt. null = that piece of the picture is not on the pants. */
+export function loopOver(c: Cloth, l: BeltLoop, B: BeltShape): { pos: Float32Array; uv: Float32Array; idx: number[] } | null {
+  const { P, uv, idx } = c, W = l.wide / 2, box = [Math.min(l.top[0], l.end[0]) - W, Math.min(l.top[1], l.end[1]), Math.max(l.top[0], l.end[0]) + W, Math.max(l.top[1], l.end[1])], near: number[] = [];
+  for (let t = 0; t < idx.length; t += 3) {
+    let u0 = 9, u1 = -9, v0 = 9, v1 = -9; for (let k = 0; k < 3; k++) { const u = uv[idx[t + k] * 2], v = uv[idx[t + k] * 2 + 1]; u0 = Math.min(u0, u); u1 = Math.max(u1, u); v0 = Math.min(v0, v); v1 = Math.max(v1, v); }
+    if (u1 >= box[0] && u0 <= box[2] && v1 >= box[1] && v0 <= box[3]) near.push(t);
+  }
+  const on = (u: number, v: number): [number, number, number] | null => {
+    for (const t of near) {
+      const a = idx[t], b = idx[t + 1], d = idx[t + 2], bx = uv[b * 2] - uv[a * 2], by = uv[b * 2 + 1] - uv[a * 2 + 1], dx = uv[d * 2] - uv[a * 2], dy = uv[d * 2 + 1] - uv[a * 2 + 1], D = bx * dy - by * dx;
+      if (Math.abs(D) < 1e-14) continue;
+      const x = u - uv[a * 2], y = v - uv[a * 2 + 1], s = (x * dy - y * dx) / D, r = (bx * y - by * x) / D;
+      if (s >= -1e-4 && r >= -1e-4 && s + r <= 1 + 1e-4) return [0, 1, 2].map(k => P[a * 3 + k] * (1 - s - r) + P[b * 3 + k] * s + P[d * 3 + k] * r) as [number, number, number];
+    }
+    return null;
+  };
+  // the photo's waistband can end a little above or below the cloth's own edge: only the piece that is on the cloth is lifted
+  const whole = (f: number) => [-W, 0, W].every(s => on(l.top[0] + (l.end[0] - l.top[0]) * f + s, l.top[1] + (l.end[1] - l.top[1]) * f));
+  let f0 = 0, f1 = 1; while (f0 < 0.5 && !whole(f0)) f0 += 0.02; while (f1 > f0 && !whole(f1)) f1 -= 0.02;
+  if (f0 >= 0.5 || f1 - f0 < 0.4) return null;
+  const n = (ALONG + 1) * (ACROSS + 1), pos = new Float32Array(n * 3), q = new Float32Array(n * 2), out: number[] = [];
+  // a sewn strap of thick denim is straight and as wide all the way: the small gathers of the cloth under it do not bend it
+  const mid = Array.from({ length: ALONG + 1 }, (_, i) => { const f = f0 + (f1 - f0) * (i / ALONG), at = [-1, 0, 1].map(s => on(l.top[0] + (l.end[0] - l.top[0]) * f + s * W, l.top[1] + (l.end[1] - l.top[1]) * f)); return at.every(Boolean) ? at as [number, number, number][] : null; });
+  if (mid.some(m => !m)) return null;
+  const wide = mid.map(m => Math.hypot(m![2][0] - m![0][0], m![2][1] - m![0][1], m![2][2] - m![0][2])).sort((a, b) => a - b)[ALONG >> 1], a0 = mid[0]![1], a1 = mid[ALONG]![1];
+  const ang = (p: number[]) => Math.atan2(p[0] - B.mid[0], p[2] - B.mid[1]), t1 = ang(a1); let dt = t1 - ang(a0); dt -= Math.round(dt / TAU) * TAU;
+  // at the very side of the photo the picture slants away: a loop leans at most 0.35 of its height, from its lower end
+  const most = (0.35 * Math.abs(a0[1] - a1[1])) / (Math.hypot(a1[0] - B.mid[0], a1[2] - B.mid[1]) || 1); dt = Math.max(-most, Math.min(most, dt)); const t0 = t1 - dt;
+  for (let i = 0; i <= ALONG; i++) for (let j = 0; j <= ACROSS; j++) {
+    const f = f0 + (f1 - f0) * (i / ALONG), s = (j / ACROSS) * 2 - 1, u = l.top[0] + (l.end[0] - l.top[0]) * f + s * W, v = l.top[1] + (l.end[1] - l.top[1]) * f, m = mid[i]![1], r = Math.max(...mid[i]!.map(q => Math.hypot(q[0] - B.mid[0], q[2] - B.mid[1]))) || 1;
+    const g = i / ALONG, th = t0 + dt * g + (s * wide) / 2 / r, dx = Math.sin(th) * r, dz = Math.cos(th) * r, p = [0, (a0[1] + (a1[1] - a0[1]) * g) * 0.7 + m[1] * 0.3];
+    // over the strap, and easing back to the cloth within 5 mm above and below it; its two sides turn in a little
+    let R = r; for (let k = -5; k <= 5; k++) { const w = B.face(dx, dz, p[1] + k * 0.001); if (w) R = Math.max(R, r + (w - r) * (1 - Math.abs(k) / 6)); }
+    R += 0.0012 - 0.0007 * s * s;
+    pos.set([B.mid[0] + (dx / r) * R, p[1], B.mid[1] + (dz / r) * R], (i * (ACROSS + 1) + j) * 3); q.set([u, v], (i * (ACROSS + 1) + j) * 2);
+    if (i < ALONG && j < ACROSS) { const a = i * (ACROSS + 1) + j, b = a + ACROSS + 1; out.push(a, b, a + 1, a + 1, b, b + 1); }
+  }
+  return { pos, uv: q, idx: out };
+}
+
+/** The belt as meshes: the leather strap, a rounded metal buckle, and the pants' own loops over it. */
+export function beltGroup(T: typeof import('three'), P: ArrayLike<number>, cloth: (Cloth & { mat: import('three').Material })[] = [], loops: BeltLoop[] = []) {
   const B = beltOf(P); if (!B) return null;
   const g = new T.Group(), geo = new T.BufferGeometry();
   geo.setAttribute('position', new T.BufferAttribute(B.pos, 3)); geo.setIndex(B.idx); geo.computeVertexNormals();
-  const strap = new T.Mesh(geo, new T.MeshStandardMaterial({ color: 0x33211a, roughness: 0.6, side: T.DoubleSide })); strap.name = 'belt'; g.add(strap);
-  const W = 0.044, H = BELT.width + 0.010, bar = 0.0045, frame = new T.Group();
-  const box = (w: number, h: number, x: number, y: number, z = 0.002) => { const m = new T.Mesh(new T.BoxGeometry(w, h, 0.004), new T.MeshStandardMaterial({ color: 0xb9b6ae, roughness: 0.35 })); m.position.set(x, y, z); frame.add(m); };
-  box(W, bar, 0, (H - bar) / 2); box(W, bar, 0, -(H - bar) / 2); box(bar, H, (W - bar) / 2, 0); box(bar, H, -(W - bar) / 2, 0);
-  box(W * 0.92, 0.003, 0, 0, 0.0035);
+  const leather = new T.MeshStandardMaterial({ color: 0x4a3024, roughness: 0.55, side: T.DoubleSide }), strap = new T.Mesh(geo, leather); strap.name = 'belt'; g.add(strap);
+  for (const l of loops) {
+    const c = cloth[l.part], o = c && loopOver(c, l, B); if (!o) continue;
+    const lg = new T.BufferGeometry(); lg.setAttribute('position', new T.BufferAttribute(o.pos, 3)); lg.setAttribute('uv', new T.BufferAttribute(o.uv, 2)); lg.setIndex(o.idx); lg.computeVertexNormals();
+    const m = new T.Mesh(lg, c.mat);   // the pants' own material: the same cloth in the same light
+    m.name = 'belt loop'; g.add(m);
+  }
+  const W = 0.046, H = BELT.width + 0.012, bar = 0.0048, frame = new T.Group(), metal = new T.MeshStandardMaterial({ color: 0xc4c0b6, roughness: 0.3 });
+  const round = (S: import('three').Path, w: number, h: number, r: number) => {
+    S.moveTo(-w + r, -h); S.lineTo(w - r, -h); S.quadraticCurveTo(w, -h, w, -h + r); S.lineTo(w, h - r); S.quadraticCurveTo(w, h, w - r, h); S.lineTo(-w + r, h); S.quadraticCurveTo(-w, h, -w, h - r); S.lineTo(-w, -h + r); S.quadraticCurveTo(-w, -h, -w + r, -h);
+  };
+  const S = new T.Shape(), hole = new T.Path(); round(S, W / 2 - 0.001, H / 2 - 0.001, 0.007); round(hole, W / 2 - bar + 0.001, H / 2 - bar + 0.001, 0.004); S.holes.push(hole);
+  frame.add(new T.Mesh(new T.ExtrudeGeometry(S, { depth: 0.0015, bevelEnabled: true, bevelThickness: 0.001, bevelSize: 0.001, bevelSegments: 3, curveSegments: 6 }), metal));
+  const pin = new T.Mesh(new T.CapsuleGeometry(0.0015, W * 0.86, 4, 8), metal); pin.rotation.z = Math.PI / 2; pin.position.z = 0.0042; frame.add(pin);
   frame.position.set(...B.buckle.at); frame.rotation.x = -B.buckle.lean; g.add(frame);
   return g;
 }
