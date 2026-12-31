@@ -41,6 +41,20 @@ export function heatOf(file: ArrayBuffer, P: ArrayLike<number>, idx: ArrayLike<n
   return out;
 }
 
+/** The same numbers for a tee walked in: the mean of every point over the whole walk, so the map stays still on the moving cloth.
+ *  A track = one part of the tee as the catwalk plays it (stretch in 0.1 %, room in mm, per frame and cloth point; vid = that point for each mesh point). */
+export function walkHeat(tracks: { vid: ArrayLike<number>; strain?: ArrayLike<number>; gap?: ArrayLike<number>; info: { n: number; frames: number } }[]): ArrayBuffer {
+  const n = tracks.reduce((t, q) => t + q.vid.length, 0), out = new Int16Array(n * 2); let vo = 0;
+  for (const { vid, strain, gap, info } of tracks) {
+    for (let i = 0; i < vid.length; i++) {
+      let s = 0, g = 0; if (strain && gap) for (let f = 0; f < info.frames; f++) { s += strain[f * info.n + vid[i]]; g += gap[f * info.n + vid[i]]; }
+      out[vo + i] = Math.round((s / info.frames) * 10); out[n + vo + i] = strain && gap ? Math.round((g / info.frames) * 10) : -1;
+    }
+    vo += vid.length;
+  }
+  return out.buffer;
+}
+
 /** The colours of the legend instead of the tee's own; its seams, folds and shade stay. */
 export function heatLook(mat: import('three').MeshStandardMaterial, legend: readonly string[], L: HeatLimits) {
   const lin = (h: string) => `vec3(${[1, 3, 5].map(i => { const v = parseInt(h.slice(i, i + 2), 16) / 255; return (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4).toFixed(4); }).join(', ')})`;

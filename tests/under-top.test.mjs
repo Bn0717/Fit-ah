@@ -24,6 +24,8 @@ test('walking: the walk\'s own tee counts, not the standing one', () => {
 test('a tee with broken points, no cloth or outside the scene is not drawn; the men have no under-top', () => {
   const p = node('scene');
   const bad = tee([NaN, NaN, NaN]); p.add(bad); assert.equal(isDrawn(bad), false);
+  const short = tee(); p.add(short); assert.equal(isDrawn(short), true);
+  Object.assign(short.kids[0].geometry.attributes, { position: { array: new Float32Array(6), count: 2 }, seamD: { count: 0 } }); assert.equal(isDrawn(short), false);
   const empty = node('tee'); p.add(empty); assert.equal(isDrawn(empty), false);
   assert.equal(isDrawn(tee()), false); assert.equal(isDrawn('loading'), false); assert.equal(isDrawn(undefined), false);
   const him = { bodyMeshes: [mesh('Human')], shirts: {} }; keepUnderTop(him); assert.equal(him.bodyMeshes[0].visible, true); keepUnderTop({});

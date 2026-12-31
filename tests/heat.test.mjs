@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { heatOf } from '../app/fit-widget/heat.ts';
+import { heatOf, walkHeat } from '../app/fit-widget/heat.ts';
 // a tube of cloth, 40 cm high, 40 points round
 const R = 40, H = 40, P = [], idx = [];
 for (let y = 0; y <= H; y++) for (let a = 0; a < R; a++) P.push(0.16 * Math.sin(a / R * 2 * Math.PI), 1 + y * 0.01 + 0.002, 0.16 * Math.cos(a / R * 2 * Math.PI));
@@ -13,4 +13,8 @@ test('one point is not a tight tee; not known = no reading; another tee is refus
   assert.ok(at(heatOf(file(i => i === mid ? 0.2 : 0, () => 0.7), P, idx, 0.7), mid)[0] < 0.02);
   const h = heatOf(file(() => 0.2, () => -0.01), P, idx, 0.7); assert.deepEqual(at(h, mid), [0, 0]);
   assert.throws(() => heatOf(new Int16Array(10).buffer, P, idx, 0.7), /another tee/);
+});
+test('a walk: the mean over its frames, per mesh point, in the still file\'s units; no numbers = not known', () => {
+  const info = { n: 2, frames: 2 }, q = [...new Int16Array(walkHeat([{ vid: [1, 0, 1], strain: [10, 40, 30, 20], gap: [5, 20, 7, 40], info }, { vid: [0], info }]))];
+  assert.deepEqual(q, [300, 200, 300, 0, 300, 60, 300, -1]);   // 3 % and 2 %; 3 cm and 0.6 cm
 });

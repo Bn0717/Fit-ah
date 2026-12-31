@@ -4,15 +4,17 @@
 // of clicks can leave her without one.
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
-/** Is there cloth to see: shown all the way up to the scene, and its points are real numbers (a sample of them, it runs every frame). */
+/** Is there cloth to see: shown all the way up to the scene, its points are real numbers and every point has all its numbers (a sample of them, it runs every frame). */
 export function isDrawn(root: any): boolean {
   if (!root || typeof root === 'string' || !root.parent) return false;
   for (let o = root; o; o = o.parent) if (!o.visible) return false;
   let meshes = 0, ok = true;
   root.traverse((o: any) => {
     if (!o.isMesh || !ok) return;
-    const a = o.geometry?.attributes?.position?.array, mat = o.material;
+    const at = o.geometry?.attributes, a = at?.position?.array, mat = o.material;
     if (!a?.length || !o.visible || !mat || mat.visible === false || (mat.transparent && mat.opacity === 0)) { ok = false; return; }
+    // a list of numbers shorter than the points (30 Dec 2026: the seams' came out empty): the graphics card then draws nothing, and says nothing
+    for (const k in at) if (at[k].count < at.position.count) { ok = false; return; }
     for (let i = 0; i < a.length; i += 303) if (!Number.isFinite(a[i])) { ok = false; return; }
     meshes++;
   });

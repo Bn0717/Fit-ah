@@ -530,7 +530,7 @@ function FitLab({ women, startOpen, onBody }: { women: boolean; startOpen: boole
             tracks.push(makeTrack(o, buf, 0, info, info.strain_offset, info.gap_offset));
           });
           let press;   // hers is painted as in the still pictures, its sewn edges pressed
-          if (women) { const sewn = sewTee(THREE, tracks.map(t => t.mesh), null); press = sewn.press; sewn.mats.forEach((m, i) => { tracks[i].mesh.userData.fabric = tracks[i].mesh.material = m; }); }
+          if (women) { const sewn = sewTee(THREE, tracks.map(t => t.mesh), null, tracks); press = sewn.press; sewn.mats.forEach((m, i) => { tracks[i].mesh.userData.fabric = tracks[i].mesh.material = m; tracks[i].mesh.userData.fit = sewn.fits[i]; }); }
           g.scene.visible = false; W.group.add(g.scene); W.shirts[sk] = { root: g.scene, tracks, press }; applyColourway(S);
         }).catch(e => { delete W.loading[sk]; throw e; });   // so the next try downloads again
     }

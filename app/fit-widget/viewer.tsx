@@ -3,7 +3,7 @@
 // widget (page.tsx) and by the fitting room for women's pants. One WebGL renderer for every view on the page.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { FABRIC, FIT_COLLISION_CM, FIT_CONTACT_CM, FIT_LEGEND, layerShirtOverPants, pushOutside, pushOutsideLegs } from '../fit-lab/engine';
-import { heatLook, heatOf } from './heat';
+import { heatLook, heatOf, walkHeat } from './heat';
 import { ROOM, roomLight } from './light';
 import { crashedBefore, lastCrash, note, reloadLighter } from './crashGuard';
 import { beltGroup, type BeltLoop } from './beltMesh';
@@ -347,18 +347,25 @@ float seamLine(float d, float w, float least) { float px = max(fwidth(d), 1e-5);
 }
 
 /** Her walking tee (all its parts, as they are in the file) painted like the still one; colour = what she chose, null = as photographed. */
-export function sewTee(THREE: typeof import('three'), parts: import('three').Mesh[], colour: string | null) {
-  const pos = parts.map(m => m.geometry.getAttribute('position').array), P = new Float32Array(pos.reduce((t, a) => t + a.length, 0)), idx: number[] = []; let vo = 0;
-  parts.forEach((m, i) => { P.set(pos[i], vo * 3); for (const v of m.geometry.index!.array) idx.push(v + vo); vo += pos[i].length / 3; });
+export function sewTee(THREE: typeof import('three'), parts: import('three').Mesh[], colour: string | null, tracks: (Parameters<typeof walkHeat>[0][number] & { info: { fit_collision_cm?: number } })[]) {
+  const pos = parts.map(m => m.geometry.getAttribute('position').array), P = new Float32Array(pos.reduce((t, a) => t + a.length, 0)), idx: number[] = [], first: number[] = []; let all = 0;   // first = where each part starts in the whole tee
+  parts.forEach((m, i) => { first.push(all); P.set(pos[i], all * 3); for (const v of m.geometry.index!.array) idx.push(v + all); all += pos[i].length / 3; });
   const at: Sewn = { hem: hemDistance(P, idx), seams: seamDistance(P, idx) }, flat = pressSeams(P, idx, i => at.seams?.d[i * 3] ?? 1);
   const mats = parts.map((m, i) => {
-    const n = pos[i].length / 3, own = m.material as import('three').MeshStandardMaterial, g = m.geometry;
-    g.setAttribute('hemD', new THREE.BufferAttribute(at.hem.slice(vo, vo + n), 1)); g.setAttribute('seamD', new THREE.BufferAttribute(at.seams!.d.slice(vo * 3, (vo + n) * 3), 3)); g.setAttribute('rest', new THREE.BufferAttribute(P.slice(vo * 3, (vo + n) * 3), 3)); vo += n;
+    const vo = first[i], n = pos[i].length / 3, own = m.material as import('three').MeshStandardMaterial, g = m.geometry;
+    g.setAttribute('hemD', new THREE.BufferAttribute(at.hem.slice(vo, vo + n), 1)); g.setAttribute('seamD', new THREE.BufferAttribute(at.seams!.d.slice(vo * 3, (vo + n) * 3), 3)); g.setAttribute('rest', new THREE.BufferAttribute(P.slice(vo * 3, (vo + n) * 3), 3));
     const mat = new THREE.MeshStandardMaterial({ name: own.name, map: own.map, roughness: 0.85, metalness: 0, side: THREE.DoubleSide });
     clothLook(mat, INSIDE.shaded, 0, 0, 0, at, false); dyeOne(mat, colour); return mat;
   });
+  // its fit map: the still one's colours and rules
+  const room = tracks[0]?.info.fit_collision_cm ?? 0.35, heat = heatOf(walkHeat(tracks), P, idx, room, i => (at.seams?.d[i * 3] ?? 1) < 0);
+  const fits = parts.map((m, i) => {
+    const vo = first[i], n = pos[i].length / 3, mat = new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0, side: THREE.DoubleSide });
+    m.geometry.setAttribute('heat', new THREE.BufferAttribute(heat.slice(vo * 2, (vo + n) * 2), 2));
+    clothLook(mat, INSIDE.shaded, 0, 0, 0, at, false); heatLook(mat, FIT_LEGEND.map(q => q[0]), { ...FABRIC.jersey, collision: room, contact: FIT_CONTACT_CM }); return mat;
+  });
   const press = (now: Float32Array[]) => { let o = 0; for (const a of now) { P.set(a, o); o += a.length; } flat(P); o = 0; for (const a of now) { a.set(P.subarray(o, o + a.length)); o += a.length; } };
-  return { mats, press };
+  return { mats, fits, press };
 }
 // the tee in the colour she chose (null = as photographed / simulated); the shared texture itself is never changed
 type Dyed = import('three').MeshStandardMaterial & { userData: { made?: { map: import('three').Texture | null; color: import('three').Color } } };
