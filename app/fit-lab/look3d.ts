@@ -283,6 +283,11 @@ function dressHead(THREE: any, own: Head, P: Float32Array, E: Float32Array | nul
     const a = bare ? buzzMask(P, E!, fr, 0.16) : new Float32Array(P.length / 3);
     if (women) for (let i = 0; i < a.length; i++) if (a[i] && P[i * 3 + 2] < fr.o[2]) a[i] = Math.min(1, a[i]) * Math.min(1, Math.max(0, (P[i * 3 + 1] - fr.o[1] + 0.03) / 0.05));   // forehead skin on her nape was a pale patch
     put('bald', a);
+    if (women) {   // a dark curve stayed on her forehead below the plain skin, like the edge of a mask; not beside or behind the eyes (it bleached her ears)
+      const w = bare ? buzzMask(P, E!, fr, 0.34) : new Float32Array(P.length / 3);
+      for (let i = 0; i < w.length; i++) w[i] = Math.min(1, w[i]) * 0.9 * Math.min(1, Math.max(0, (80 - Math.abs(Math.atan2(P[i * 3] - fr.o[0], P[i * 3 + 2] - fr.o[2])) * 180 / Math.PI) / 20));
+      put('stubble', w);
+    }
   }
   const root = scalpColour(hairShade(style?.pack ?? 'hair_short02', hp?.pk.scalpColor ?? null, toneT, 0, colour), !!colour);
   if (women && hp && style?.pack && style.id !== 'afro01') g.add(...looseOn(THREE, hp, g, own.skin, P, I, fr, root, colour, hairShade(style.pack, hp.pk.scalpColor ?? null, toneT, 0, colour), style.id));

@@ -414,6 +414,7 @@ export function hairMaterial(THREE: typeof import('three'), map: import('three')
 	float hS = 0.0;   // which single hair: -1 a dark one lying deeper, 1 a light one on top
 	#ifdef HAIR_STRANDS
 	hS = clamp( texture2D( hairStrands, vMapUv ).g * 2.0 - 1.0, -1.0, 1.0 );
+	hTex.a *= smoothstep( 0.07, 0.24, hTex.a );   // the faintest paint ends in a straight cut: it was a thin line on her temple
 	hTex.a = clamp( hTex.a + 0.5 * hS * smoothstep( 0.0, 0.25, hTex.a ) * ( 1.0 - smoothstep( 0.75, 1.0, hTex.a ) ), 0.0, 1.0 );   // it ends in hairs
 	#endif
 	float hL = dot( hTex.rgb, vec3( 0.2126, 0.7152, 0.0722 ) );
@@ -494,14 +495,15 @@ export function paintHairline(mat: import('three').MeshStandardMaterial, root: r
   mat.onBeforeCompile = (sh, r) => {
     band?.call(mat, sh, r);
     sh.uniforms.hairRoot = uniform; sh.uniforms.bareSkin = { value: [...bare] };
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float nearHair;\nattribute float beard;\nattribute float bald;\nvarying float vBald;\nvarying float vNear;\nvarying float vBeard;\nvarying vec3 vHead;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvNear = nearHair; vBeard = beard; vBald = bald; vHead = position;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vBald;\nuniform vec3 bareSkin;\nvarying float vNear;\nvarying float vBeard;\nvarying vec3 vHead;\nuniform vec3 hairRoot;\nfloat fleck( vec3 p ) { vec3 q = fract( floor( p ) * 0.1031 ); q += dot( q, q.zyx + 31.32 ); return fract( ( q.x + q.y ) * q.z ); }\nfloat strand( float x ) { float i = floor( x ), f = fract( x ); f = f * f * ( 3.0 - 2.0 * f ); return mix( fract( sin( i * 12.9898 ) * 43758.5453 ), fract( sin( ( i + 1.0 ) * 12.9898 ) * 43758.5453 ), f ); }')
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float nearHair;\nattribute float beard;\nattribute float bald;\nattribute float stubble;\nvarying float vStubble;\nvarying float vBald;\nvarying float vNear;\nvarying float vBeard;\nvarying vec3 vHead;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvNear = nearHair; vBeard = beard; vBald = bald; vStubble = stubble; vHead = position;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vBald;\nvarying float vStubble;\nuniform vec3 bareSkin;\nvarying float vNear;\nvarying float vBeard;\nvarying vec3 vHead;\nuniform vec3 hairRoot;\nfloat fleck( vec3 p ) { vec3 q = fract( floor( p ) * 0.1031 ); q += dot( q, q.zyx + 31.32 ); return fract( ( q.x + q.y ) * q.z ); }\nfloat strand( float x ) { float i = floor( x ), f = fract( x ); f = f * f * ( 3.0 - 2.0 * f ); return mix( fract( sin( i * 12.9898 ) * 43758.5453 ), fract( sin( ( i + 1.0 ) * 12.9898 ) * 43758.5453 ), f ); }')
       .replace('#include <color_fragment>', `#include <color_fragment>
 \tvec3 plainSkin = bareSkin * diffuse;
 #ifdef USE_COLOR
 \tplainSkin *= vColor.rgb;   // in the same shade as the skin round it
 #endif
+\tdiffuseColor.rgb = mix( diffuseColor.rgb, max( diffuseColor.rgb, plainSkin ), vStubble );   // the stubble's faint last rim: only what is darker than her skin
 \tdiffuseColor.rgb = mix( diffuseColor.rgb, plainSkin, clamp( vBald, 0.0, 1.0 ) );   // plain skin over the hair stubble in the skin picture
 \tif (vNear > 0.0) {
 \t\tfloat hs = strand( vHead.x * 700.0 + vHead.y * 90.0 ) * 0.6 + strand( vHead.z * 700.0 + vHead.y * 90.0 + 40.0 ) * 0.4;
