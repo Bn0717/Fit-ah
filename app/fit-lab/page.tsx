@@ -40,6 +40,7 @@ import { applyLabLook, releaseLook, applyWalkLook, followHead, loadLooks, readLa
 import type { LookIndex } from '../fit-widget/look';
 import { roomFloor, roomLight } from '../fit-widget/light';
 import { trainers, walkShoeAt } from '../fit-widget/shoe';
+import { jerseyLegs, levelAnkles } from '../fit-widget/bandeau';
 import { type GarmentColour } from './garmentColour';
 import { useTopColours, currentHex, applyTopColour, ColourSwatches, pantsSwatches, pantsColourFiles, loadPantsColour, pantsTint, colourCard, userColourProduct, topTint, type PantsColour, type PantsColours } from './ColourSwatches';
 import { hideCoveredFeet } from './bodyCover';
@@ -505,6 +506,12 @@ function FitLab({ women, startOpen, onBody }: { women: boolean; startOpen: boole
           if (stand) for (const { mesh: o } of tracks) if (/shoe/i.test(o.name + (o.parent?.name || ''))) {
             const own = o.geometry.attributes, at = walkShoeAt(own.position.array, own.uv.array, stand.position.array, stand.uv.array);
             if (at) { o.geometry.setAttribute('shoe', new THREE.BufferAttribute(at, 3)); trainers(o.material); }
+          }
+          // her leggings as in the still pictures: the standing ones' first layer has the same points in the same order
+          const legs = women ? S.bodyMeshes?.find((m: { name: string }) => /^pants/i.test(m.name))?.geometry.attributes : null;
+          if (legs) for (const { mesh: o } of tracks) if (/pants/i.test(o.name + (o.parent?.name || ''))) {
+            const uv = o.geometry.attributes.uv.array as Float32Array, n = uv.length / 2, rest = (legs.position.array as Float32Array).slice(0, n * 3);
+            if (rest.length === n * 3 && uv.every((v, i) => Math.abs(v - legs.uv.array[i]) < 1e-4)) { o.geometry.setAttribute('legRest', new THREE.BufferAttribute(rest, 3)); jerseyLegs(o.material, levelAnkles(rest.slice()), 0.455, true); }
           }
           W.group.add(g.scene); W.fps = info.fps; W.frames = info.frames;
           W.loop = info.loop;

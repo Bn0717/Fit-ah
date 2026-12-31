@@ -29,9 +29,9 @@ export function walkShoeAt(P: ArrayLike<number>, uv: ArrayLike<number>, standP: 
   }
   return k === n ? out : null;
 }
-/** Paints them. mat has the shoes' own picture: its dark parts above the sole are the socks. */
+/** Paints them. mat has the shoes' own picture: of it only the dark parts above the sole stay, as a light shade (socks, lining). */
 export function trainers(mat: MeshStandardMaterial) {
-  mat.roughness = 0.5;
+  mat.roughness = 0.5; mat.transparent = false; mat.depthWrite = true;   // solid: as see-through things the floor was painted over them and their inside showed
   mat.onBeforeCompile = sh => {
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 shoe;\nvarying vec3 vShoe;').replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvShoe = shoe;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
@@ -57,7 +57,7 @@ float shHigh(vec3 s) {   // what stands out: laces, the edge of the sole, the to
 	shC *= 1.0 - 0.45 * (1.0 - smoothstep(0.0006, 0.0006 + shW, abs(vShoe.z - 0.0212)));   // where the leather meets the rubber
 	shC *= 1.0 - 0.22 * (1.0 - smoothstep(0.0005, 0.0005 + shW, abs(vShoe.z - 0.0145)));
 	shC *= mix(0.35, 1.0, smoothstep(0.0, 0.004, vShoe.z));
-	diffuseColor.rgb = mix(shC, diffuseColor.rgb, shSock);`)
+	diffuseColor.rgb = shC * (1.0 - 0.22 * shSock);   // the picture's dark streaks are only the rib of a white sock and the shade in the opening`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
 	{ // the raised parts catch the light (bump from the picture's own slope on the screen)
 		float h = shHigh(vShoe); vec3 px = dFdx(-vViewPosition), py = dFdy(-vViewPosition), r1 = cross(py, normal), r2 = cross(normal, px); float det = dot(px, r1);
