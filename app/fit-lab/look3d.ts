@@ -311,7 +311,12 @@ function dressHead(THREE: any, own: Head, P: Float32Array, E: Float32Array | nul
   if (fp) {
     const f = packMeshes(THREE, ix.face.pack, fp.pk, fp.tex, applyTex, fr, null), b: any = f.children[0], l: any = f.getObjectByName('eyelashes');
     if (b) { b.material.alphaTest = 0.04; const lift = L.hairColor === 'natural' || !colour ? 1 : 1 + 1.6 * Math.min(1, colour[1] / 0.25);   // light hair: lighter brows
-      b.material.color.setRGB(...(browColour(toneIx, SKIN_TONES.length, colour ? [...colour] : hp?.pk.scalpColor ?? null).map((v, k) => v * lift * (women ? [1.5, 1.06, 0.55][k] : 1)) as [number, number, number])); }   // hers read as grey pencil
+      b.material.color.setRGB(...(browColour(toneIx, SKIN_TONES.length, colour ? [...colour] : hp?.pk.scalpColor ?? null).map((v, k) => v * lift * (women ? [0.2, 0.135, 0.095][k] * (lift / 2.1) * (1 - 0.72 * toneT) : 1)) as [number, number, number]));
+      if (women) {   // the picture is nearly black: whatever its colour was multiplied with, it stayed black, and thin black over skin is grey. Only its shape is used
+        b.material.onBeforeCompile = (sh: any) => { sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', 'float browA = texture2D( map, vMapUv ).a; diffuseColor.rgb *= 1.25 - 0.45 * browA; diffuseColor.a *= browA;'); };
+        b.material.customProgramCacheKey = () => 'fitah-brow'; b.material.needsUpdate = true;
+      }
+    }
     if (l && women) l.material.color.setRGB(...lashColour(toneT)); else if (l) l.visible = false;   // on him the lash cards read as mascara
     const eye: any = f.getObjectByName('eyes'); if (eye?.material.userData.alive) eye.material.userData.alive.value = women ? 1 - 0.75 * Math.max(0, (toneT - 0.4) / 0.6) : 0;   // on deep skin the lightened irises glowed
     g.add(f);
