@@ -371,7 +371,10 @@ export async function applyWalkLook(S: any, L: LabLook, women: boolean, shirt: F
   const seq = (W.lookSeq = (W.lookSeq ?? 0) + 1), parts = await lookParts(THREE, L, women);
   const own = headMeshes(W.body.map((t: any) => t.mesh)), still = headMeshes(S.bodyMeshes ?? []);
   if (W.lookSeq !== seq || S.walk !== W || !own.skin || !still.skin) return;
-  const P = basePos(still.skin), g = dressHead(THREE, own, P, still.eyes && basePos(still.eyes), L, women, S.skinTone, shirt, parts);
+  const P = basePos(still.skin), g = dressHead(THREE, own, P, still.eyes && basePos(still.eyes), L, women, S.skinTone, shirt, parts), skin = own.skin;
+  if (women && !skin.material.userData.living && P.length === skin.geometry.attributes.position.array.length) {   // the same skin as standing; her walking body is slim (bust 84): no fuller face
+    skin.geometry.setAttribute('headRest', new THREE.BufferAttribute(P, 3)); skin.material.defines = { ...skin.material.defines, HEAD_REST: '' }; livingSkin(skin.material); skin.material.needsUpdate = true;
+  }
   if (W.look) retire(W.look);
   W.look = g; g.matrixAutoUpdate = false; W.group.add(g);
   const ids = parts.ix.head_frame.indices, now = own.skin.geometry.attributes.position;

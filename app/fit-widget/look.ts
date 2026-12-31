@@ -495,8 +495,8 @@ export function paintHairline(mat: import('three').MeshStandardMaterial, root: r
   mat.onBeforeCompile = (sh, r) => {
     band?.call(mat, sh, r);
     sh.uniforms.hairRoot = uniform; sh.uniforms.bareSkin = { value: [...bare] };
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float nearHair;\nattribute float beard;\nattribute float bald;\nattribute float stubble;\nvarying float vStubble;\nvarying float vBald;\nvarying float vNear;\nvarying float vBeard;\nvarying vec3 vHead;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvNear = nearHair; vBeard = beard; vBald = bald; vStubble = stubble; vHead = position;');
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float nearHair;\nattribute float beard;\nattribute float bald;\nattribute float stubble;\nvarying float vStubble;\nvarying float vBald;\nvarying float vNear;\nvarying float vBeard;\nvarying vec3 vHead;\n#ifdef HEAD_REST\nattribute vec3 headRest;\n#endif')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvNear = nearHair; vBeard = beard; vBald = bald; vStubble = stubble; vHead = position;\n#ifdef HEAD_REST\n\tvHead = headRest;   // walking: its place on her standing, or pores and hair roots swim over the skin\n#endif');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vBald;\nvarying float vStubble;\nuniform vec3 bareSkin;\nvarying float vNear;\nvarying float vBeard;\nvarying vec3 vHead;\nuniform vec3 hairRoot;\nfloat fleck( vec3 p ) { vec3 q = fract( floor( p ) * 0.1031 ); q += dot( q, q.zyx + 31.32 ); return fract( ( q.x + q.y ) * q.z ); }\nfloat strand( float x ) { float i = floor( x ), f = fract( x ); f = f * f * ( 3.0 - 2.0 * f ); return mix( fract( sin( i * 12.9898 ) * 43758.5453 ), fract( sin( ( i + 1.0 ) * 12.9898 ) * 43758.5453 ), f ); }')
       .replace('#include <color_fragment>', `#include <color_fragment>
 \tvec3 plainSkin = bareSkin * diffuse;
