@@ -484,7 +484,9 @@ async function applyLook(s: Stage, L: LookProp | null, alive: () => boolean, dre
     const still = () => alive() && s.ctx === c && c.seq === seq, g = await dress.put(s.THREE, c.head.own, c.head.P, c.head.E, still, c.shirtP).catch(e => { console.warn('look', e); return null; });   // no hair picture: the pants still show
     if (!g || !still()) { if (g) disposeTree(g); return; }
     if (c.look) { c.look.removeFromParent(); disposeTree(c.look); }
-    c.look = g; s.content?.add(g); hairShadeOn(s.THREE, c.head.own.skin, g); s.render(); return;
+    c.look = g; s.content?.add(g); hairShadeOn(s.THREE, c.head.own.skin, g);
+    const locks: import('three').Mesh[] = []; g.traverse(o => { const m = o as import('three').Mesh; if (m.isMesh && m.geometry.index && (m.material as { userData: { hair?: unknown } }).userData.hair) locks.push(m); }); for (const m of locks) drawRound(s.THREE, m);
+    s.render(); return;
   }
   const tone = L.idx.skins.find(k => k.id === L.skin) ?? L.idx.skins[0];
   if (c.skin && tone) {
