@@ -149,3 +149,26 @@ export function keepSleeves(before: ArrayLike<number>, after: Float32Array, idx:
     return;
   }
 }
+
+/** Small dents and lumps the simulation left in a tee (they show in its outline) evened out, folds kept: each point moves at most
+ *  `most` metres, and its edges (hems, collar) stay. For the picture only: the fit is judged from the simulation itself. Changes P. */
+export function evenCloth(P: Float32Array, idx: ArrayLike<number>, most = 0.004, passes = 12) {
+  const n = P.length / 3, at = new Map<string, number>(), same = new Int32Array(n), seen = new Map<number, number>();
+  for (let i = 0; i < n; i++) { const k = `${P[i * 3]},${P[i * 3 + 1]},${P[i * 3 + 2]}`, j = at.get(k); if (j === undefined) at.set(k, i); same[i] = j ?? i; }
+  for (let t = 0; t < idx.length; t += 3) for (let e = 0; e < 3; e++) {
+    const a = same[idx[t + e]], b = same[idx[t + (e + 1) % 3]]; if (a === b) continue;
+    const k = Math.min(a, b) * n + Math.max(a, b); seen.set(k, (seen.get(k) ?? 0) + 1);
+  }
+  const edge = new Uint8Array(n), pairs = new Int32Array(seen.size * 2), near = new Float32Array(n); let m = 0;
+  for (const [k, c] of seen) { const a = Math.floor(k / n), b = k % n; pairs[m++] = a; pairs[m++] = b; near[a]++; near[b]++; if (c === 1) edge[a] = edge[b] = 1; }
+  const Q = Float32Array.from(P), sum = new Float32Array(P.length);
+  for (let pass = 0; pass < passes * 2; pass++) {   // in, then a little further out again: small lumps go, the size stays
+    const f = pass % 2 ? -0.53 : 0.5; sum.fill(0);
+    for (let e = 0; e < m; e += 2) { const a = pairs[e] * 3, b = pairs[e + 1] * 3; for (let k = 0; k < 3; k++) { const d = Q[b + k] - Q[a + k]; sum[a + k] += d; sum[b + k] -= d; } }
+    for (let i = 0; i < n; i++) if (same[i] === i && near[i] && !edge[i]) for (let k = 0; k < 3; k++) Q[i * 3 + k] += f * sum[i * 3 + k] / near[i];
+  }
+  for (let i = 0; i < n; i++) {
+    const s = same[i] * 3, d = [Q[s] - P[s], Q[s + 1] - P[s + 1], Q[s + 2] - P[s + 2]], l = Math.hypot(...d), f = l > most ? most / l : 1;
+    if (s !== i * 3) { P[i * 3] = P[s]; P[i * 3 + 1] = P[s + 1]; P[i * 3 + 2] = P[s + 2]; } else for (let k = 0; k < 3; k++) P[s + k] += d[k] * f;
+  }
+}

@@ -8,7 +8,7 @@ import { beltGroup, type BeltLoop } from './beltMesh';
 import { drawRound, roundFresh } from './round';
 import { evenOut, floorShade, hairShadow, skyShade, softTurn, underHem } from './shade';
 import { hemDistance, turnBack } from './stitch';
-import { easeOver, keepSleeves, overSeat, uncoveredSkin } from './outfit';
+import { easeOver, evenCloth, keepSleeves, overSeat, uncoveredSkin } from './outfit';
 import { SKIN_VERTS, bandOf, drapeTop, jerseyLegs, levelAnkles, paintBand, torsoMask, tuckFeet } from './bandeau';
 import { browColour, easeArms, HAIR_COLOURS, hairShade, nearHair, paintHairline, headFrame, headTurn, turnHead, type HeadTurn, lashColour, pushHairOut, relaxHands, scalpColour, setHairShade, type LookIndex } from './look';
 import { packMeshes, scalpShell, type LookPack } from './lookMesh';
@@ -668,7 +668,7 @@ export function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, fr
       const both = teeP && teeL ? shapeCached(`outfit ${garment} ${tee!.garment} ${tee!.key} ${bodyKey}`, () => {
         const T = decode(teeP), D = decode(pantsP), own = T.P.slice(); layerShirtOverPants([T.P], [D.P]); pushOutsideLegs(T.P, D.P); easeOver(own, T.P);
         let band = 0; for (let i = 1; i < D.P.length; i += 3) band = Math.max(band, D.P[i]);
-        overSeat(T.P, band); keepSleeves(own, T.P, wholeIdx(teeL));
+        overSeat(T.P, band); keepSleeves(own, T.P, wholeIdx(teeL)); evenCloth(T.P, wholeIdx(teeL));
         return { tee: soften(teeL, shapeOf(teeL, T, () => false)), pants: shapeOf(pantsL, D, () => false), skin: uncoveredSkin(partAt(bodyL, bodyD.P, 0), arraysOf(bodyL)[0].idx, D.P) };
       }) : null;
       const gD = both?.pants ?? shapeCached(`garment ${garment} ${bodyDir} ${bodyKey} ${top} ${alone}`, () => {
@@ -680,6 +680,7 @@ export function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, fr
         const legs = top ? partOf(bodyL, bodyD.P, 'Pants') : null;
         // and a long hem (mid-thigh) over the thighs below the crotch, which the hip-only push missed (16 Dec 2026)
         if (legs) { pushOutside(D.P, legs); pushOutsideLegs(D.P, legs); }
+        if (alone) evenCloth(D.P, wholeIdx(pantsL));
         return alone ? soften(pantsL, shapeOf(pantsL, D, () => false)) : shapeOf(pantsL, D, () => false);
       });
       // the look's brows / lashes / eyes replace the body's own: those wait (hidden, no texture) for the look
