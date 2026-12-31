@@ -4,7 +4,7 @@
 // Hair comes from the shop widget's look packs (public/models/fitlab/widget/look, app/fit-widget/look.ts): each hair is
 // stored relative to 64 skull points, and every body (men, women, arms up or down) has the same points, so one file fits all.
 import { headFrame, HAIR_COLOURS, hairShade, nearHair, paintHairline, pushHairOut, scalpColour, browColour, lashColour, type LookIndex, strandHair } from '../fit-widget/look';
-import { packMeshes, scalpShell, fadeShell, type LookPack } from '../fit-widget/lookMesh';
+import { packMeshes, scalpShell, fadeShell, thinEdge, type LookPack } from '../fit-widget/lookMesh';
 import { livingSkin } from '../fit-widget/skin';
 import { type Hairs, hairlineHairs, hairsMesh, coils, wisps, looseHairs, paintedFlow } from '../fit-widget/strands';
 import { cpuMorphed } from './engine';
@@ -271,6 +271,7 @@ function dressHead(THREE: any, own: Head, P: Float32Array, E: Float32Array | nul
   if (style?.pack && hp) {
     const h = packMeshes(THREE, style.pack, hp.pk, hp.tex, applyTex, fr, shirt && style.push !== false ? (Q: Float32Array) => { pushHairOut(Q, shirt); } : null, { bodyP: P, toneT, colour });
     if (strands) strandHair(h, strands);
+    if (women && strands && style.id === 'ponytail01') { const done = new Map<unknown, unknown>(); h.traverse((o: any) => { if (!o.isMesh || !o.material.userData.hair) return; const A = o.geometry.attributes; if (!done.has(A.position)) done.set(A.position, new THREE.BufferAttribute(thinEdge(A.position.array, o.geometry.index.array, 0.036, (x, y, z) => z > fr.o[2] - 0.01 && Math.abs(x - fr.o[0]) > 0.03 && y > fr.o[1] - 0.09), 1)); o.geometry.setAttribute('hairThin', done.get(A.position)); }); }
     const shell = scalpShell(THREE, style.pack, hp.pk, { bodyP: P, bodyIdx: I }, fr, toneT, colour); h.add(women ? fadeShell(THREE, shell) : shell); g.add(h);
   }
   // painted on the skin: the soft hairline round the hair's roots, or the whole scalp for a buzz cut, and a beard

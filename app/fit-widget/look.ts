@@ -403,12 +403,12 @@ export function hairMaterial(THREE: typeof import('three'), map: import('three')
   mat.userData.hair = u; setHairShade(mat, h);
   mat.onBeforeCompile = sh => {
     Object.assign(sh.uniforms, u);
-    if (mat.userData.strands) { sh.uniforms.hairStrands = { value: mat.userData.strands }; sh.fragmentShader = '#define HAIR_STRANDS\n' + sh.fragmentShader; }
+    if (mat.userData.strands) { sh.uniforms.hairStrands = { value: mat.userData.strands }; sh.fragmentShader = '#define HAIR_STRANDS\n' + sh.fragmentShader; sh.vertexShader = '#define HAIR_STRANDS\n' + sh.vertexShader; }
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float hairDist;\nattribute vec3 hairFlow;\nattribute vec3 hairVol;\nvarying float vHairDist;\nvarying vec3 vHairFlow;\nvarying vec3 vHairVol;')
-      .replace('#include <project_vertex>', '#include <project_vertex>\n\tvHairDist = hairDist;\n\tvHairFlow = normalize( ( modelViewMatrix * vec4( hairFlow, 0.0 ) ).xyz );\n\tvHairVol = normalize( ( modelViewMatrix * vec4( hairVol, 0.0 ) ).xyz );');
+      .replace('#include <common>', '#include <common>\nattribute float hairDist;\nattribute vec3 hairFlow;\nattribute vec3 hairVol;\nvarying float vHairDist;\nvarying vec3 vHairFlow;\nvarying vec3 vHairVol;\n#ifdef HAIR_STRANDS\nattribute float hairThin;\nvarying float vHairThin;\n#endif')
+      .replace('#include <project_vertex>', '#include <project_vertex>\n#ifdef HAIR_STRANDS\n\tvHairThin = hairThin;\n#endif\n\tvHairDist = hairDist;\n\tvHairFlow = normalize( ( modelViewMatrix * vec4( hairFlow, 0.0 ) ).xyz );\n\tvHairVol = normalize( ( modelViewMatrix * vec4( hairVol, 0.0 ) ).xyz );');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform vec3 hairBase;\nuniform vec4 hairShade;\nuniform vec2 hairVolume;\n#ifdef HAIR_STRANDS\nuniform sampler2D hairStrands;\n#endif\nvarying float vHairDist;\nvarying vec3 vHairFlow;\nvarying vec3 vHairVol;')
+      .replace('#include <common>', '#include <common>\nuniform vec3 hairBase;\nuniform vec4 hairShade;\nuniform vec2 hairVolume;\n#ifdef HAIR_STRANDS\nuniform sampler2D hairStrands;\nvarying float vHairThin;\n#endif\nvarying float vHairDist;\nvarying vec3 vHairFlow;\nvarying vec3 vHairVol;')
       .replace('#include <map_fragment>', `
 	vec4 hTex = texture2D( map, vMapUv );
 	float hS = 0.0;   // which single hair: -1 a dark one lying deeper, 1 a light one on top
@@ -416,6 +416,7 @@ export function hairMaterial(THREE: typeof import('three'), map: import('three')
 	hS = clamp( texture2D( hairStrands, vMapUv ).g * 2.0 - 1.0, -1.0, 1.0 );
 	hTex.a *= smoothstep( 0.07, 0.24, hTex.a );   // the faintest paint ends in a straight cut: it was a thin line on her temple
 	hTex.a = clamp( hTex.a + 0.5 * hS * smoothstep( 0.0, 0.25, hTex.a ) * ( 1.0 - smoothstep( 0.75, 1.0, hTex.a ) ), 0.0, 1.0 );   // it ends in hairs
+	hTex.a *= smoothstep( 0.2, 1.0, 1.0 - vHairThin + 0.42 * hS * min( 1.0, vHairThin * 4.0 ) + 0.2 * step( vHairThin, 0.0 ) );   // towards a cut edge against her face: fewer and fewer hairs
 	#endif
 	float hL = dot( hTex.rgb, vec3( 0.2126, 0.7152, 0.0722 ) );
 	vec3 hCol = mix( hTex.rgb, hairBase * clamp( pow( hL / hairShade.y, 0.3 ), 0.75, 1.35 ), hairShade.x );

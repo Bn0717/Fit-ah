@@ -107,3 +107,21 @@ export function fadeShell(THREE: typeof import('three'), shell: import('three').
   const m = shell.material as import('three').MeshStandardMaterial; m.vertexColors = true; m.transparent = true; m.depthWrite = false; m.needsUpdate = true;
   return shell;
 }
+
+/** How close each point of a hair piece is to where the piece is cut off (1 = at the cut, 0 = `wide` metres and more inside; the cuts `where` picks):
+ *  the pieces stop while the hair painted on them is still solid, so at her temples they ended like cut card. */
+export function thinEdge(P: ArrayLike<number>, idx: ArrayLike<number>, wide: number, where: (x: number, y: number, z: number) => boolean): Float32Array {
+  const n = P.length / 3, at = new Map<string, number>(), same = new Int32Array(n), edges = new Map<string, number>(), next = new Map<number, Set<number>>();
+  for (let i = 0; i < n; i++) { const k = `${P[i * 3].toFixed(4)} ${P[i * 3 + 1].toFixed(4)} ${P[i * 3 + 2].toFixed(4)}`; let j = at.get(k); if (j === undefined) at.set(k, j = i); same[i] = j; }
+  const join = (a: number, b: number) => { let q = next.get(a); if (!q) next.set(a, q = new Set()); q.add(b); };
+  for (let t = 0; t < idx.length; t += 3) for (let e = 0; e < 3; e++) { const a = same[idx[t + e]], b = same[idx[t + (e + 1) % 3]], k = a < b ? `${a} ${b}` : `${b} ${a}`; edges.set(k, (edges.get(k) ?? 0) + 1); join(a, b); join(b, a); }
+  // the way along the piece, not through the air: another piece's cut does not count
+  const d = new Float32Array(n).fill(Infinity); let now: number[] = [];
+  for (const [k, c] of edges) if (c === 1) for (const v of k.split(' ').map(Number)) if (d[v] && where(P[v * 3], P[v * 3 + 1], P[v * 3 + 2])) { d[v] = 0; now.push(v); }
+  while (now.length) {
+    const then = new Set<number>();
+    for (const a of now) for (const b of next.get(a)!) { const l = d[a] + Math.hypot(P[a * 3] - P[b * 3], P[a * 3 + 1] - P[b * 3 + 1], P[a * 3 + 2] - P[b * 3 + 2]); if (l < d[b] && l < wide) { d[b] = l; then.add(b); } }
+    now = [...then];
+  }
+  return Float32Array.from(same, v => Math.max(0, 1 - d[v] / wide));
+}
