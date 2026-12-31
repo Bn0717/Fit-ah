@@ -8,6 +8,7 @@ import { beltGroup, type BeltLoop } from './beltMesh';
 import { drawRound, roundFresh } from './round';
 import { evenOut, floorShade, hairShadow, skyShade, softTurn, underHem } from './shade';
 import { hemDistance, turnBack } from './stitch';
+import { shoeAt, trainers } from './shoe';
 import { easeOver, evenCloth, keepSleeves, overSeat, uncoveredSkin } from './outfit';
 import { SKIN_VERTS, bandOf, drapeTop, jerseyLegs, levelAnkles, paintBand, torsoMask, tuckFeet } from './bandeau';
 import { browColour, easeArms, HAIR_COLOURS, hairShade, nearHair, paintHairline, headFrame, headTurn, turnHead, type HeadTurn, lashColour, pushHairOut, relaxHands, scalpColour, setHairShade, type LookIndex } from './look';
@@ -759,6 +760,10 @@ export function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, fr
         if (dead) { disposeTree(g); return; }
       }
       const turn = full && soft ? headTurn(partAt(bodyL, bodyD.P, 0), heightM) : null; if (turn) headTurned(THREE, [bodyG], turn);   // her hair is put on the straight head, then turned the same way
+      if (full && soft) {
+        const at = parts.findIndex(q => q.mesh.startsWith('shoes')), shoes = bodyG.children.find(o => o.userData.part === at) as import('three').Mesh | undefined;
+        if (shoes) { shoes.geometry.setAttribute('shoe', new THREE.BufferAttribute(shoeAt(partAt(bodyL, bodyD.P, at)), 3)); trainers(shoes.material as import('three').MeshStandardMaterial); }
+      }
       if (full && soft) {   // parts moved into place (the belt's buckle) are left out: their points are not where they are seen
         const ms: import('three').Mesh[] = []; g.traverse(o => { const m = o as import('three').Mesh; if (m.isMesh && m.visible && m.position.lengthSq() === 0 && m.geometry.index && m.geometry.getAttribute('normal')) ms.push(m); });
         shadeAll(THREE, ms, `${garment} ${bodyDir} ${bodyKey} ${tee ? `${tee.garment} ${tee.key}` : ''} ${belt} ${worn}`, both?.tee.P ?? null);
