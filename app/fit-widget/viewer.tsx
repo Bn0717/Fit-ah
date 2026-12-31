@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { layerShirtOverPants, pushOutside, pushOutsideLegs } from '../fit-lab/engine';
 import { crashedBefore, lastCrash, note, reloadLighter } from './crashGuard';
 import { beltGroup, type BeltLoop } from './beltMesh';
-import { evenOut, floorShade, skyShade, softTurn, underHem } from './shade';
+import { evenOut, floorShade, hairShadow, skyShade, softTurn, underHem } from './shade';
 import { hemDistance, turnBack } from './stitch';
 import { easeOver, keepSleeves, overSeat, uncoveredSkin } from './outfit';
 import { SKIN_VERTS, bandOf, drapeTop, paintBand, torsoMask, tuckFeet } from './bandeau';
@@ -348,13 +348,14 @@ function shadeAll(THREE: typeof import('three'), meshes: import('three').Mesh[],
 function hairShadeOn(THREE: typeof import('three'), skin: import('three').Mesh, look: import('three').Object3D) {
   const g = skin.geometry, c = g.getAttribute('color')?.array as Float32Array | undefined; if (!c) return;
   const own = (g.userData.shade ??= c.slice()) as Float32Array, P = g.getAttribute('position').array as Float32Array, N = g.getAttribute('normal').array as Float32Array;
-  const hair: Float32Array[] = []; look.traverse(o => { const m = o as import('three').Mesh; if (m.isMesh && (m.material as { userData: { hair?: unknown } }).userData.hair) hair.push(m.geometry.getAttribute('position').array as Float32Array); });
+  const hair: Float32Array[] = [], sheets = new Map<unknown, { P: Float32Array; idx: ArrayLike<number> }>(); look.traverse(o => { const m = o as import('three').Mesh; if (m.isMesh && (m.material as { userData: { hair?: unknown } }).userData.hair) { const Q = m.geometry.getAttribute('position').array as Float32Array; hair.push(Q); if (m.geometry.index) sheets.set(m.geometry, { P: Q, idx: m.geometry.index.array }); } });
   c.set(own);
   if (hair.length) {
     let lo = Infinity; for (const H of hair) for (let i = 1; i < H.length; i += 3) lo = Math.min(lo, H[i]);
     const at: number[] = []; for (let i = 0; i < P.length / 3; i++) if (P[i * 3 + 1] > lo - 0.06) at.push(i);
-    const pick = (A: Float32Array) => Float32Array.from(at.flatMap(i => [A[i * 3], A[i * 3 + 1], A[i * 3 + 2]])), [v] = skyShade([{ P: pick(P), N: pick(N) }], hair, 0.004, 0.01);
-    at.forEach((i, j) => { const f = 1 - 0.55 * (1 - v[j]); for (let a = 0; a < 3; a++) c[i * 3 + a] = own[i * 3 + a] * f; });
+    const pick = (A: Float32Array) => Float32Array.from(at.flatMap(i => [A[i * 3], A[i * 3 + 1], A[i * 3 + 2]])), Q = pick(P), [v] = skyShade([{ P: Q, N: pick(N) }], hair, 0.004, 0.01), cast = hairShadow(Q, [...sheets.values()]);
+    // the thrown shadow is a little warm: light still comes through skin, red the most
+    at.forEach((i, j) => { const f = 1 - 0.55 * (1 - v[j]); for (let a = 0; a < 3; a++) c[i * 3 + a] = own[i * 3 + a] * f * (1 - [0.62, 0.69, 0.72][a] * cast[j]); });
   }
   g.getAttribute('color').needsUpdate = true;
 }

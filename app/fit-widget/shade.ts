@@ -113,3 +113,36 @@ export function underHem(pants: ArrayLike<number>, tee: ArrayLike<number>, depth
     return 1 - depth * Math.min(1, Math.exp(-(y - pants[i * 3 + 1]) / reach));
   });
 }
+
+/** The soft shadow hair throws on the skin, from a wide light in front and above (30 Dec 2026 reviews: "helmet", "cut-out": the fringe lay on the
+ *  forehead without any shadow). For each skin point, 0 = lit, 1 = in full shadow. The hair is drawn as seen from the light, once for each of a few directions
+ *  across that light, on a CELL grid; hair further off than `reach` no longer counts. Metres. */
+export function hairShadow(P: ArrayLike<number>, hair: { P: ArrayLike<number>; idx: ArrayLike<number> }[], reach = 0.06, CELL = 0.0015): Float32Array {
+  const n = P.length / 3, out = new Float32Array(n), DIRS = [[0, 0.75], [0, 0.4], [0, 1.15], [0.3, 0.6], [-0.3, 0.6], [0.3, 0.95], [-0.3, 0.95], [0.55, 0.75], [-0.55, 0.75]];
+  for (const [dx, dy] of DIRS) {
+    const l = Math.hypot(dx, dy, 1), L = [dx / l, dy / l, 1 / l], k = Math.hypot(L[0], L[2]), U = [L[2] / k, 0, -L[0] / k], V = [L[1] * U[2], L[2] * U[0] - L[0] * U[2], -L[1] * U[0]];
+    const at = (A: ArrayLike<number>, i: number, W: number[]) => A[i * 3] * W[0] + A[i * 3 + 1] * W[1] + A[i * 3 + 2] * W[2];
+    let u0 = Infinity, v0 = Infinity, u1 = -Infinity, v1 = -Infinity;
+    for (const h of hair) for (let i = 0; i < h.P.length / 3; i++) { const u = at(h.P, i, U), v = at(h.P, i, V); u0 = Math.min(u0, u); u1 = Math.max(u1, u); v0 = Math.min(v0, v); v1 = Math.max(v1, v); }
+    if (!(u1 > u0)) return out;
+    const w = Math.ceil((u1 - u0) / CELL) + 1, H = Math.ceil((v1 - v0) / CELL) + 1, map = new Float32Array(w * H).fill(-Infinity);
+    for (const h of hair) for (let f = 0; f < h.idx.length; f += 3) {
+      const [a, b, c] = [0, 1, 2].map(e => { const i = h.idx[f + e]; return [(at(h.P, i, U) - u0) / CELL, (at(h.P, i, V) - v0) / CELL, at(h.P, i, L)]; });
+      const area = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]); if (Math.abs(area) < 1e-9) continue;
+      for (let y = Math.ceil(Math.min(a[1], b[1], c[1])); y <= Math.max(a[1], b[1], c[1]); y++) for (let x = Math.ceil(Math.min(a[0], b[0], c[0])); x <= Math.max(a[0], b[0], c[0]); x++) {
+        const s = ((x - a[0]) * (c[1] - a[1]) - (y - a[1]) * (c[0] - a[0])) / area, t = ((b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0])) / area;
+        if (s < 0 || t < 0 || s + t > 1) continue;
+        const d = a[2] + s * (b[2] - a[2]) + t * (c[2] - a[2]), q = y * w + x; if (d > map[q]) map[q] = d;
+      }
+    }
+    for (let i = 0; i < n; i++) {
+      const x = (at(P, i, U) - u0) / CELL, y = (at(P, i, V) - v0) / CELL, d = at(P, i, L); let hit = 0;
+      for (let j = -2; j <= 2; j += 2) for (let e = -2; e <= 2; e += 2) {   // 3 mm each way: no jagged edge between the skin's own points
+        const X = Math.round(x + e), Y = Math.round(y + j); if (X < 0 || Y < 0 || X >= w || Y >= H) continue;
+        const far = map[Y * w + X] - d; if (far > 0.0015 && far < reach) hit += 1 - (far / reach) ** 2;
+      }
+      out[i] += hit / 9 / DIRS.length;
+    }
+  }
+  return out;
+}

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { evenOut, floorShade, skyShade, softTurn, underHem } from '../app/fit-widget/shade.ts';
+import { evenOut, floorShade, hairShadow, skyShade, softTurn, underHem } from '../app/fit-widget/shade.ts';
 // a flat square sheet of points, 1 cm apart, at height y, facing up or down
 const sheet = (half, y, ny) => { const P = [], N = []; for (let x = -half; x <= half; x += 0.01) for (let z = -half; z <= half; z += 0.01) { P.push(x, y, z); N.push(0, ny, 0); } return { P, N }; };
 const at = (s, v, x, z) => { let b = 0, d = 9; for (let i = 0; i < s.P.length; i += 3) { const q = Math.hypot(s.P[i] - x, s.P[i + 2] - z); if (q < d) { d = q; b = i / 3; } } return v[b]; };
@@ -35,4 +35,12 @@ test('a sharp turn in the cloth is lit softly; directions stay one unit long', (
   for (let y = 0; y + 1 < n; y++) for (let x = 0; x < 2; x++) { const a = y * 3 + x; idx.push(a, a + 1, a + 3, a + 1, a + 4, a + 3); }
   const S = softTurn(N, idx, P), jump = A => Math.max(...Array.from({ length: n - 1 }, (_, y) => Math.abs(A[(y + 1) * 9 + 1] - A[y * 9 + 1])));
   assert.ok(jump(S) < jump(N) * 0.5, `${jump(S)}`); for (let i = 0; i < S.length; i += 3) assert.ok(Math.abs(Math.hypot(S[i], S[i + 1], S[i + 2]) - 1) < 1e-5);
+});
+
+test('hair throws a soft shadow on the skin under and behind it, none beside it or from far off', () => {
+  const fringe = z => [{ P: [-0.05, 0.02, z, 0.05, 0.02, z, 0.05, 0.08, z, -0.05, 0.08, z], idx: [0, 1, 2, 0, 2, 3] }];
+  const skin = [0, 0.04, 0, 0, 0.012, 0, 0, -0.03, 0, 0, 0.12, 0];   // under the fringe, just below its edge, well below, above
+  const [under, edge, below, above] = hairShadow(skin, fringe(0.01));
+  assert.ok(under > 0.6 && edge > 0.1 && edge < under && below === 0 && above === 0, `${under} ${edge} ${below} ${above}`);
+  assert.deepEqual([...hairShadow(skin, fringe(0.2))], [0, 0, 0, 0]); assert.deepEqual([...hairShadow(skin, [])], [0, 0, 0, 0]);
 });
