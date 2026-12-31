@@ -12,7 +12,7 @@ import { evenOut, floorShade, hairShadow, skyShade, spareCloth, softTurn, underH
 import { hemDistance, seamDistance, turnBack, type Seams, pressSeams } from './stitch';
 import { shoeAt, trainers } from './shoe';
 import { leanIn, stanceOf } from './stance';
-import { fullFace, fullness } from './face';
+import { fullFace, fullness, calmFace } from './face';
 import { easeOver, evenCloth, keepSleeves, overSeat, uncoveredSkin } from './outfit';
 import { SKIN_VERTS, bandOf, drapeTop, jerseyLegs, levelAnkles, paintBand, torsoMask, tuckFeet } from './bandeau';
 import { browColour, easeArms, settleHands, HAIR_COLOURS, hairShade, nearHair, paintHairline, headFrame, headTurn, turnHead, type HeadTurn, lashColour, pushHairOut, relaxHands, scalpColour, setHairShade, type LookIndex } from './look';
@@ -837,7 +837,7 @@ export function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, fr
       }
       if (full && soft) {   // fuller cheeks on a fuller body (a copy: the body is shared)
         const skin = bodyG.children.find(o => o.userData.part === 0) as import('three').Mesh, pos = Float32Array.from(skin.geometry.getAttribute('position').array);
-        const own = partAt(bodyL, bodyD.P, 0); fullFace(own, heightM, fullness(own, heightM), pos); skin.geometry.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+        const own = partAt(bodyL, bodyD.P, 0); fullFace(own, heightM, fullness(own, heightM), pos); calmFace(pos, heightM); skin.geometry.setAttribute('position', new THREE.BufferAttribute(pos, 3));
       }
       const turn = full && soft ? headTurn(partAt(bodyL, bodyD.P, 0), heightM) : null; if (turn) headTurned(THREE, [bodyG], turn);   // her hair is put on the straight head, then turned the same way
       if (full && soft) {

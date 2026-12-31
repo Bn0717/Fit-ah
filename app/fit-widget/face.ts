@@ -23,3 +23,18 @@ export function fullFace(P: ArrayLike<number>, heightM: number, full: number, Q:
     Q[i] += Math.sign(Q[i]) * full * 0.0044 * heightM * w;
   }
 }
+
+/** Her mouth and chin at rest: the lips stood 1-3 mm outside the line from the tip of her nose to her chin (they lie 2-4 mm inside it on most
+ *  faces) and their corners 3 mm above the middle, which read as a smirk. Lips back, chin out, corners down. Changes P. Picture only. */
+export function calmFace(P: Float32Array, heightM: number) {
+  let tip = -1; for (let i = 0; i < P.length; i += 3) if (Math.abs(P[i]) < 0.005 && P[i + 1] > 0.87 * heightM && (tip < 0 || P[i + 2] > P[tip + 2])) tip = i;
+  if (tip < 0) return;
+  const y0 = P[tip + 1], z0 = P[tip + 2];
+  for (let i = 0; i < P.length; i += 3) {
+    const d = (y0 - P[i + 1]) / heightM; if (d < 0.004 || d > 0.05 || z0 - P[i + 2] > 0.06) continue;
+    const x = Math.abs(P[i]) / heightM, lips = smooth(0.005, 0.013, d) * (1 - smooth(0.024, 0.031, d)) * (1 - smooth(0.008, 0.021, x));
+    const chin = smooth(0.023, 0.032, d) * (1 - smooth(0.038, 0.05, d)) * (1 - smooth(0.008, 0.028, x));
+    P[i + 2] += (chin - lips) * 0.0019 * heightM;
+    P[i + 1] -= 0.0019 * heightM * (1 - smooth(0, 0.011, Math.hypot(x - 0.0115, d - 0.0172)));
+  }
+}
