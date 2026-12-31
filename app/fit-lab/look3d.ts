@@ -234,6 +234,7 @@ async function lookParts(THREE: any, L: LabLook, women: boolean) {
 
 // single fine hairs over the cards and along the hairline (strands.ts), in the hair's own colour
 const flows = new WeakMap<object, ReturnType<typeof paintedFlow> & { mean: number[] }>(), FLOW = 512;
+// 14000 = the whole head in single hairs (0.2 s once): the painted sheets read as a helmet. Not the long bob (a tiny fringe grew) or the short cut (patchy).
 function looseOn(THREE: any, hp: Loaded, hair: any, skin: any, P: Float32Array, I: ArrayLike<number>, fr: { o: number[] }, root: readonly number[], colour: readonly number[] | null, shade: ReturnType<typeof hairShade>, id: string) {
   const out: any[] = [], c = fr.o as [number, number, number], seen = new Set<unknown>();
   let top: [number, number, number] = [0, -Infinity, 0]; for (const v of hp.pk.scalp) if (P[v * 3 + 1] > top[1]) top = [P[v * 3], P[v * 3 + 1], P[v * 3 + 2]];
@@ -243,7 +244,7 @@ function looseOn(THREE: any, hp: Loaded, hair: any, skin: any, P: Float32Array, 
     if (!f) { const cv = document.createElement('canvas'); cv.width = cv.height = FLOW; const x = cv.getContext('2d', { willReadFrequently: true }); if (!x) return; x.drawImage(im, 0, 0, FLOW, FLOW); 
       const px = x.getImageData(0, 0, FLOW, FLOW).data, mean = [0, 0, 0]; let n = 0; for (let i = 0; i < px.length; i += 52) if (px[i + 3] > 230) { n++; for (let k = 0; k < 3; k++) mean[k] += (px[i + k] / 255) ** 2.2; }
       flows.set(t, f = { ...paintedFlow(px, FLOW), mean: mean.map(v => v / Math.max(1, n)) }); }
-    out.push(hairsMesh(THREE, looseHairs(o.geometry.attributes.position.array, o.geometry.attributes.uv.array, o.geometry.index.array, f, FLOW, c, top, 1500, 7, id === 'lob01' || id === 'bob02' ? 2500 : 0), c, colour || shade.recolour ? shade.base : f.mean));
+    out.push(hairsMesh(THREE, looseHairs(o.geometry.attributes.position.array, o.geometry.attributes.uv.array, o.geometry.index.array, f, FLOW, c, top, ['bob02', 'ponytail01', 'braid01'].includes(id) ? 14000 : 1500, 7, id === 'lob01' || id === 'bob02' ? 2500 : 0), c, colour || shade.recolour ? shade.base : f.mean));
   });
   const near = skin.userData.near;
   if (near) out.push(hairsMesh(THREE, hairlineHairs(P, I, near, c, c[1] - (id === 'ponytail01' ? 0.02 : 0), top[1] - (id === 'ponytail01' ? 0.02 : 0.042), id === 'ponytail01' ? 2200 : 700), c, root));
