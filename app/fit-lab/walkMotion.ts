@@ -42,6 +42,8 @@ function dress(W: Any, f: number) {
   const layered = W.size.includes('_j'), at = (t: WalkTrack) => t.mesh.geometry.attributes.position.array as Float32Array;
   const all = J ? joinParts(pants.map(at)) : null;
   for (const t of shirts) applyFrame(t, f, fit, 'jersey', all && !layered && !W.productPants ? (a => { pushOutside(a, all); }) : undefined);
+  const press = W.shirts[W.size].press;   // her tee: the crinkled sewn edges evened out (fit-widget/stitch.ts)
+  if (press) { press(shirts.map(at)); for (const t of shirts) refreshWalkNormals(t); }
   // Unpaired product walks need both steps: move the shirt out, then press residual pants folds underneath it.
   if (J && W.productPants && !layered && W.shirts[W.size].root.visible) {
     layerShirtOverPants(shirts.map(at), pants.map(at));

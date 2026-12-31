@@ -33,3 +33,14 @@ test('front and back meet at the side; far from every seam nothing is drawn', ()
   assert.ok(mid > 100);
 });
 test('cloth of one piece has no known seams', () => { const { P, idx } = make(0, false), one = idx.slice(0, W * H * 6), n = Math.max(...one) + 1; assert.equal(seamDistance(P.slice(0, n * 3), one), null); });
+
+test('pressed seams: a crinkle at the seam goes, cloth further off and the open edge stay', async () => {
+  const { pressSeams } = await import('../app/fit-widget/stitch.ts');
+  const W = 20, P = [], idx = [];   // a flat 20 x 20 cm piece, seam at x = 0.1
+  for (let y = 0; y <= W; y++) for (let x = 0; x <= W; x++) P.push(x * 0.01, y * 0.01, 0);
+  for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) { const a = y * (W + 1) + x; idx.push(a, a + 1, a + W + 1, a + 1, a + W + 2, a + W + 1); }
+  const now = Float32Array.from(P), id = (x, y) => y * (W + 1) + x; for (let y = 0; y <= W; y++) { now[id(10, y) * 3 + 2] = y % 2 ? 0.003 : -0.003; now[id(3, y) * 3 + 2] = 0.003; }
+  pressSeams(P, idx, i => P[i * 3] - 0.1)(now);
+  assert.ok(Math.abs(now[id(10, 9) * 3 + 2]) < 0.0004, `${now[id(10, 9) * 3 + 2]}`);
+  assert.equal(now[id(3, 9) * 3 + 2], Math.fround(0.003)); assert.equal(now[id(10, 0) * 3 + 2], Math.fround(-0.003));
+});

@@ -98,3 +98,26 @@ export function seamDistance(P: ArrayLike<number>, idx: ArrayLike<number>, far =
   for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) d[i * 3 + k] = d[same[i] * 3 + k];
   return { d, neck: [cx, cz] };
 }
+
+/** Her walking tee's sewn edges, pressed: the simulation leaves the cloth crinkled in the few rows of points where sleeve and body meet.
+ *  strength = per point how much it takes part (1 at the seam, 0 from 3 cm on). Returns a function that evens those points out in place. */
+export function pressSeams(rest: ArrayLike<number>, idx: ArrayLike<number>, armhole: (i: number) => number, passes = 12): (P: Float32Array) => void {
+  const n = rest.length / 3, at = new Map<string, number>(), same = new Int32Array(n), near = new Map<number, Set<number>>();
+  for (let i = 0; i < n; i++) { const k = `${rest[i * 3].toFixed(4)},${rest[i * 3 + 1].toFixed(4)},${rest[i * 3 + 2].toFixed(4)}`, j = at.get(k) ?? i; at.set(k, j); same[i] = j; }
+  const part = (i: number) => { const v = Math.max(0, 1 - Math.abs(armhole(i)) / 0.03); return v * v * (3 - 2 * v); }, open = new Map<number, number>();
+  for (let t = 0; t < idx.length; t += 3) for (let e = 0; e < 3; e++) {
+    const a = same[idx[t + e]], b = same[idx[t + (e + 1) % 3]]; if (a === b) continue;
+    for (const [x, y] of [[a, b], [b, a]]) if (part(x) > 0) { const l = near.get(x); if (l) l.add(y); else near.set(x, new Set([y])); }
+    const k = Math.min(a, b) * n + Math.max(a, b); open.set(k, (open.get(k) ?? 0) + 1);
+  }
+  for (const [k, c] of open) if (c === 1) { near.delete(Math.floor(k / n)); near.delete(k % n); }   // the open edges (neck, sleeves) stay where they are
+  const who = [...near].map(([i, l]) => ({ i, l: [...l], f: 0.6 * part(i) })), next = new Float32Array(who.length * 3);
+  const twins: number[] = []; for (let i = 0; i < n; i++) if (same[i] !== i && near.has(same[i])) twins.push(i, same[i]);
+  return P => {
+    for (let q = 0; q < passes; q++) {
+      who.forEach(({ i, l, f }, j) => { for (let k = 0; k < 3; k++) { let s = 0; for (const b of l) s += P[b * 3 + k]; next[j * 3 + k] = P[i * 3 + k] + f * (s / l.length - P[i * 3 + k]); } });
+      who.forEach(({ i }, j) => { P[i * 3] = next[j * 3]; P[i * 3 + 1] = next[j * 3 + 1]; P[i * 3 + 2] = next[j * 3 + 2]; });
+    }
+    for (let e = 0; e < twins.length; e += 2) for (let k = 0; k < 3; k++) P[twins[e] * 3 + k] = P[twins[e + 1] * 3 + k];
+  };
+}

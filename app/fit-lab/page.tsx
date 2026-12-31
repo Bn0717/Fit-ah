@@ -28,7 +28,8 @@ import { applyStaticLayers, refreshStaticNormals, elasticBandColor, blendFitAttr
 import { guessTape } from './pantsBody';
 import { again } from './download';
 import { KNIT_STRETCH_MAX } from '../fit-widget/outfit';
-import { useTeeAlone, useTeeOver, useWomenBottoms, useWomenPants, useWomenTees, WomenPantsPanel, WomenPantsView, WomenTeeView } from './WomenPants';
+import { useTeeAlone, useTeeOver, useWomenBottoms, useWomenPants, useWomenTees, WomenPantsPanel, WomenPantsView, WomenTeeView, skinTint } from './WomenPants';
+import { dyeOne, sewTee } from '../fit-widget/viewer';
 import { WardrobeGrid, AddItemModal, ItemModal, PantsModal, type PantsChart, type PantsSizeFit, loadStored, storeItem, unstoreItem, type LabItem, type SizeFit } from './Wardrobe';
 import { XIN_GRID_DIR, xinWalkAssets } from './xinAssets';
 import { BODY_GRID_DIR, BODY_WALK_DIR, WOMEN_WALK_DIR, GRID_META_URL, WOMEN_BODY_DIR, WOMEN_ARMSDOWN_DIR, PRODUCTS_INDEX_URL, TOPS_INDEX_URL, GON as GON_FILES, XIN } from './paths';
@@ -37,6 +38,8 @@ import { SkinTonePicker } from './SkinTonePicker';
 import { LookPicker } from './LookPicker';
 import { applyLabLook, releaseLook, applyWalkLook, followHead, loadLooks, readLabLook, saveLabLook, type LabLook } from './look3d';
 import type { LookIndex } from '../fit-widget/look';
+import { roomFloor, roomLight } from '../fit-widget/light';
+import { shoeAt, trainers } from '../fit-widget/shoe';
 import { type GarmentColour } from './garmentColour';
 import { useTopColours, currentHex, applyTopColour, ColourSwatches, pantsSwatches, pantsColourFiles, loadPantsColour, pantsTint, colourCard, userColourProduct, topTint, type PantsColour, type PantsColours } from './ColourSwatches';
 import { hideCoveredFeet } from './bodyCover';
@@ -328,22 +331,26 @@ function FitLab({ women, startOpen, onBody }: { women: boolean; startOpen: boole
       const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
       renderer.setSize(W, H, false);
       renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-      renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.9;
+      renderer.toneMapping = women ? THREE.NeutralToneMapping : THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = women ? 1 : 0.9;
       renderer.shadowMap.enabled = true;
       const scene = new THREE.Scene(); scene.background = new THREE.Color(C.cream);
-      const pmrem = new THREE.PMREMGenerator(renderer);
-      scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+      const pmrem = women ? null : new THREE.PMREMGenerator(renderer);
+      if (pmrem) scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
       const camera = new THREE.PerspectiveCamera(30, W / H, 0.05, 50);
       camera.position.set(1.7, 1.2, 4.3);
       const controls = new OrbitControls(camera, renderer.domElement);
       controls.enableDamping = true; controls.minDistance = 0.8; controls.maxDistance = 6;
       controls.target.set(0, 0.92, 0);
-      const key = new THREE.DirectionalLight(0xffffff, 1.6); key.position.set(-2, 4, 3); key.castShadow = true;
-      key.shadow.mapSize.set(2048, 2048); key.shadow.camera.left = -1.2; key.shadow.camera.right = 1.2;
-      key.shadow.camera.top = 2.2; key.shadow.camera.bottom = -0.2; key.shadow.bias = -0.0005;
-      scene.add(key); scene.add(new THREE.HemisphereLight(0xffffff, 0xd8cfc0, 0.5));
-      const floor = new THREE.Mesh(new THREE.CircleGeometry(1.4, 64), new THREE.MeshStandardMaterial({ color: 0xece4d6, roughness: 1 }));
-      floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
+      let floor;
+      if (women) { roomLight(THREE, scene, camera); floor = roomFloor(THREE, scene); }   // hers: the light of the still pictures
+      else {
+        const key = new THREE.DirectionalLight(0xffffff, 1.6); key.position.set(-2, 4, 3); key.castShadow = true;
+        key.shadow.mapSize.set(2048, 2048); key.shadow.camera.left = -1.2; key.shadow.camera.right = 1.2;
+        key.shadow.camera.top = 2.2; key.shadow.camera.bottom = -0.2; key.shadow.bias = -0.0005;
+        scene.add(key); scene.add(new THREE.HemisphereLight(0xffffff, 0xd8cfc0, 0.5));
+        floor = new THREE.Mesh(new THREE.CircleGeometry(1.4, 64), new THREE.MeshStandardMaterial({ color: 0xece4d6, roughness: 1 }));
+        floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
+      }
       sceneRef.current.floor = floor;
 
       const loader = new GLTFLoader();
@@ -392,7 +399,7 @@ function FitLab({ women, startOpen, onBody }: { women: boolean; startOpen: boole
       tick();
       cleanup = () => {
         cancelAnimationFrame(frame); window.removeEventListener('resize', onResize); ro?.disconnect();
-        releaseLook(S); controls.dispose(); pmrem.dispose(); renderer.dispose();
+        releaseLook(S); controls.dispose(); pmrem?.dispose(); renderer.dispose();
       };
     });
     return () => { cancelled = true; cleanup(); };
@@ -501,6 +508,8 @@ function FitLab({ women, startOpen, onBody }: { women: boolean; startOpen: boole
             tracks.push(makeTrack(o, buf, m.offset, { n: m.n, min: m.min, scale: m.scale, frames: info.frames }));
           });
           realisticSkin(g.scene, S.THREE); applySkinTone(g.scene, S.skinTone, women); hideCoveredFeet(g.scene);
+          // her white trainers, worked out from the shoes as they are in the file (before a step bends them)
+          if (women) for (const { mesh: o } of tracks) if (/shoe/i.test(o.name + (o.parent?.name || ''))) { o.geometry.setAttribute('shoe', new THREE.BufferAttribute(shoeAt(o.geometry.attributes.position.array), 3)); trainers(o.material); }
           W.group.add(g.scene); W.fps = info.fps; W.frames = info.frames;
           W.loop = info.loop;
           W.body = tracks;
@@ -524,7 +533,9 @@ function FitLab({ women, startOpen, onBody }: { women: boolean; startOpen: boole
             o.material = fabric;
             tracks.push(makeTrack(o, buf, 0, info, info.strain_offset, info.gap_offset));
           });
-          g.scene.visible = false; W.group.add(g.scene); W.shirts[sk] = { root: g.scene, tracks }; applyColourway(S);
+          let press;   // hers is painted as in the still pictures, its sewn edges pressed
+          if (women) { const sewn = sewTee(THREE, tracks.map(t => t.mesh), null); press = sewn.press; sewn.mats.forEach((m, i) => { tracks[i].mesh.userData.fabric = tracks[i].mesh.material = m; }); }
+          g.scene.visible = false; W.group.add(g.scene); W.shirts[sk] = { root: g.scene, tracks, press }; applyColourway(S);
         }).catch(e => { delete W.loading[sk]; throw e; });   // so the next try downloads again
     }
     if (W.loading[sk]) jobs.push(W.loading[sk]);
@@ -690,7 +701,8 @@ function FitLab({ women, startOpen, onBody }: { women: boolean; startOpen: boole
   useEffect(() => {
     const grp = sceneRef.current.shirts?.[shirtKey];
     const walkShirt = topProduct?.walk?.loop ? sceneRef.current.walk?.shirts?.[`${topProduct.walk.dir}/${size}`] : null;   // the same shirt on the catwalk
-    if (walkShirt) applyTopColour(walkShirt.tracks.map((t: WalkTrack) => ({ fabric: t.mesh.userData.fabric })), topProduct, currentHex(topProduct!, topColour));
+    if (walkShirt && women) { for (const t of walkShirt.tracks as WalkTrack[]) dyeOne(t.mesh.userData.fabric, topColour[topProduct!.id] ? currentHex(topProduct!, topColour) : null); }
+    else if (walkShirt) applyTopColour(walkShirt.tracks.map((t: WalkTrack) => ({ fabric: t.mesh.userData.fabric })), topProduct, currentHex(topProduct!, topColour));
     if (!grp || typeof grp === 'string') return;
     if (topProduct) { applyTopColour(grp.userData.parts, topProduct, currentHex(topProduct, topColour)); return; }
     // a user's own shirt in another of its colours (recoloured photo); none chosen / no colours: as photographed
@@ -703,7 +715,13 @@ function FitLab({ women, startOpen, onBody }: { women: boolean; startOpen: boole
       if (t) f.color.setRGB(t[0], t[1], t[2]); else f.color.copy(f.userData.ownColor);
       f.needsUpdate = true;
     }
-  }, [shirtKey, size, topColour, topProduct, ready, activeId, items]);
+  }, [shirtKey, size, topColour, topProduct, ready, activeId, items, women]);
+  // her skin in the still pictures' light (applySkinTone is worked out for the light of the men's room)
+  useEffect(() => {
+    if (!women || !looks) return;
+    const c = skinTint(looks, skinTone), S = sceneRef.current;
+    for (const root of [S.bodyRoot, S.walk?.group]) root?.traverse((o: { material?: { name?: string; color: { setRGB: (...v: number[]) => void } } }) => { if (/^Human\.body/i.test(o.material?.name ?? '')) o.material!.color.setRGB(...c); });
+  }, [women, looks, skinTone, ready, walking]);
 
   // the body in the pose of the shown top (arms down / out); the morphs are re-applied by the effect below
   useEffect(() => {

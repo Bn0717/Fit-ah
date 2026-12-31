@@ -143,7 +143,7 @@ export type WomenPants = ReturnType<typeof useWomenPants>;
 
 // her skin in this viewer's light: the shop page's six tones were matched by eye to their swatches here; the room's ten
 // tones take the same correction (how much lighter / darker the picture must be than plain swatch / skin picture)
-function skinTint(ix: LookIndex, tone: SkinToneId | null): [number, number, number] {
+export function skinTint(ix: LookIndex, tone: SkinToneId | null): [number, number, number] {
   const hex = toneHex(tone); if (!hex) return [1, 1, 1];
   const c = hexToLinear(hex), lum = (v: readonly number[]) => Math.log(0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]);
   const pts = ix.skins.map(k => { const l = hexToLinear(k.swatch); return { x: lum(l), f: l.map((v, i) => k.tint[i] / (v / TEXTURE_AVG[i])) }; }).sort((a, b) => a.x - b.x);

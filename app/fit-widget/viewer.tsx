@@ -4,11 +4,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { FABRIC, FIT_COLLISION_CM, FIT_CONTACT_CM, FIT_LEGEND, layerShirtOverPants, pushOutside, pushOutsideLegs } from '../fit-lab/engine';
 import { heatLook, heatOf } from './heat';
+import { ROOM, roomLight } from './light';
 import { crashedBefore, lastCrash, note, reloadLighter } from './crashGuard';
 import { beltGroup, type BeltLoop } from './beltMesh';
 import { drawRound, roundFresh } from './round';
 import { evenOut, floorShade, hairShadow, skyShade, softTurn, underHem } from './shade';
-import { hemDistance, seamDistance, turnBack, type Seams } from './stitch';
+import { hemDistance, seamDistance, turnBack, type Seams, pressSeams } from './stitch';
 import { shoeAt, trainers } from './shoe';
 import { easeOver, evenCloth, keepSleeves, overSeat, uncoveredSkin } from './outfit';
 import { SKIN_VERTS, bandOf, drapeTop, jerseyLegs, levelAnkles, paintBand, torsoMask, tuckFeet } from './bandeau';
@@ -266,6 +267,29 @@ float cottonNoise(vec3 p) {
 }
 float cottonHeight(vec3 p) { return cottonNoise(p * vec3(34.0, 9.0, 34.0) + 50.0) * 0.0024 + cottonNoise(p * vec3(85.0, 60.0, 85.0) + 90.0) * 0.00045; }`;
 const OVER = 0.005;   // 5 mm: the leggings were up to 4 mm outside (XS on 145 cm / bust 80); 3 mm left specks
+/** How cloth is painted: darker inside, its sewn hem and seams, small folds; still = its points stay where they are (not walking). */
+function clothLook(mat: import('three').MeshStandardMaterial, inside: { glow: number; shade: number }, overM: number, sheen: number, folds: number, sewn: Sewn | null, still = true) {
+  mat.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n\tif (!gl_FrontFacing) { diffuseColor.rgb *= ${inside.shade.toFixed(2)}; totalEmissiveRadiance += diffuseColor.rgb * ${inside.glow.toFixed(2)}; }${sheen ? `\n\ttotalEmissiveRadiance += vec3(${sheen.toFixed(3)});` : ''}${folds ? `\n\ttotalEmissiveRadiance += vec3(${folds.toFixed(3)}) * (1.0 - min(1.0, 2.0 * dot(diffuseColor.rgb, vec3(0.33)))) * (0.25 + pow(max(dot(normal, vec3(0.51, 0.56, 0.65)), 0.0), 3.0));` : ''}`);
+    if (sewn) {   // the sewn hem: a thin darker line 2 cm above the edge (lighter on black), softer the smaller the picture (a line under one pixel would flicker)
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float hemD;\nvarying float vHem;').replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvHem = hemD;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vHem;').replace('#include <map_fragment>', `#include <map_fragment>
+\tfloat px = max(fwidth(vHem), 1e-5), line = 1.0 - smoothstep(0.0, max(px, 0.0009), abs(vHem - 0.02));
+\tfloat seen = line * clamp(0.0022 / px, 0.4, 1.0), dark = 1.0 - smoothstep(0.02, 0.12, dot(diffuseColor.rgb, vec3(0.33)));
+\tdiffuseColor.rgb = diffuseColor.rgb * (1.0 - 0.3 * seen) + vec3(0.05) * seen * dark;`);
+      if (sewn.seams) seamLook(sh, sewn.seams.neck, still);
+    }
+    if (folds) {
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vCloth;').replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvCloth = position;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>${COTTON}`).replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+\t{ float e = 0.003, h = cottonHeight(vCloth); vec3 lean = vec3(cottonHeight(vCloth + vec3(e, 0, 0)), cottonHeight(vCloth + vec3(0, e, 0)), cottonHeight(vCloth + vec3(0, 0, e))) - h;
+\tnormal = normalize(normal - mat3(viewMatrix) * (lean / e)); }`);
+    }
+    if (overM) sh.vertexShader = sh.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
+\tvec4 nearer = projectionMatrix * (mvPosition + vec4(0.0, 0.0, ${overM.toFixed(4)}, 0.0));
+\tgl_Position.z = nearer.z / nearer.w * gl_Position.w;`);
+  };
+  mat.customProgramCacheKey = () => `fitah-inside ${inside.glow} ${inside.shade} ${overM} ${sheen} ${folds} ${!!sewn} ${sewn?.seams?.neck.map(v => v.toFixed(3))} ${still}`;
+}
 function build(THREE: typeof import('three'), L: Loaded, sh: Shape, tex: Map<string, Tex | null>, inside: { glow: number; shade: number } | null = null, overM = 0, sheen = 0, folds = 0, sewn: Sewn | null = null) {
   const { P, N } = sh, arrays = arraysOf(L);
   const group = new THREE.Group(); let vo = 0;
@@ -278,28 +302,7 @@ function build(THREE: typeof import('three'), L: Loaded, sh: Shape, tex: Map<str
       g.setAttribute('normal', new THREE.BufferAttribute(Np, 3));
       const mat = new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0, side: THREE.DoubleSide, color: p.color ? new THREE.Color(p.color[0], p.color[1], p.color[2]) : 0xffffff });
       const t = p.texture ? tex.get(p.texture) : null; if (t) applyTex(mat, t);
-      if (inside) {
-        mat.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n\tif (!gl_FrontFacing) { diffuseColor.rgb *= ${inside.shade.toFixed(2)}; totalEmissiveRadiance += diffuseColor.rgb * ${inside.glow.toFixed(2)}; }${sheen ? `\n\ttotalEmissiveRadiance += vec3(${sheen.toFixed(3)});` : ''}${folds ? `\n\ttotalEmissiveRadiance += vec3(${folds.toFixed(3)}) * (1.0 - min(1.0, 2.0 * dot(diffuseColor.rgb, vec3(0.33)))) * (0.25 + pow(max(dot(normal, vec3(0.51, 0.56, 0.65)), 0.0), 3.0));` : ''}`);
-          if (sewn) {   // the sewn hem: a thin darker line 2 cm above the edge (lighter on black), softer the smaller the picture (a line under one pixel would flicker)
-            sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float hemD;\nvarying float vHem;').replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvHem = hemD;');
-            sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vHem;').replace('#include <map_fragment>', `#include <map_fragment>
-\tfloat px = max(fwidth(vHem), 1e-5), line = 1.0 - smoothstep(0.0, max(px, 0.0009), abs(vHem - 0.02));
-\tfloat seen = line * clamp(0.0022 / px, 0.4, 1.0), dark = 1.0 - smoothstep(0.02, 0.12, dot(diffuseColor.rgb, vec3(0.33)));
-\tdiffuseColor.rgb = diffuseColor.rgb * (1.0 - 0.3 * seen) + vec3(0.05) * seen * dark;`);
-            if (sewn.seams) seamLook(sh, sewn.seams.neck);
-          }
-          if (folds) {
-            sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vCloth;').replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvCloth = position;');
-            sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>${COTTON}`).replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-\t{ float e = 0.003, h = cottonHeight(vCloth); vec3 lean = vec3(cottonHeight(vCloth + vec3(e, 0, 0)), cottonHeight(vCloth + vec3(0, e, 0)), cottonHeight(vCloth + vec3(0, 0, e))) - h;
-\tnormal = normalize(normal - mat3(viewMatrix) * (lean / e)); }`);
-          }
-          if (overM) sh.vertexShader = sh.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
-\tvec4 nearer = projectionMatrix * (mvPosition + vec4(0.0, 0.0, ${overM.toFixed(4)}, 0.0));
-\tgl_Position.z = nearer.z / nearer.w * gl_Position.w;`);
-        };
-        mat.customProgramCacheKey = () => `fitah-inside ${inside.glow} ${inside.shade} ${overM} ${sheen} ${folds} ${!!sewn} ${sewn?.seams?.neck.map(v => v.toFixed(3))}`;
-      }
+      if (inside) clothLook(mat, inside, overM, sheen, folds, sewn);
       const m = new THREE.Mesh(g, mat); m.name = p.mesh; m.userData.part = pi; m.userData.material = p.material; m.userData.texture = p.texture;
       group.add(m);
     }
@@ -326,8 +329,8 @@ function sewn(L: Loaded, P: Float32Array, seams = false) {
   return d;
 }
 /** A tee as it is sewn (31 Dec 2026 reviews: "smooth plastic"): a ribbed collar, its seams, and the hem's second line of stitching. Light and colour only. */
-function seamLook(sh: { vertexShader: string; fragmentShader: string }, neck: [number, number]) {
-  sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 seamD;\nvarying vec3 vSeam;\nvarying vec3 vSewn;').replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvSeam = seamD; vSewn = position;');
+function seamLook(sh: { vertexShader: string; fragmentShader: string }, neck: [number, number], still: boolean) {
+  sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>\nattribute vec3 seamD;${still ? '' : '\nattribute vec3 rest;'}\nvarying vec3 vSeam;\nvarying vec3 vSewn;`).replace('#include <begin_vertex>', `#include <begin_vertex>\n\tvSeam = seamD; vSewn = ${still ? 'position' : 'rest'};`);
   sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
 varying vec3 vSeam;
 varying vec3 vSewn;
@@ -343,14 +346,27 @@ float seamLine(float d, float w, float least) { float px = max(fwidth(d), 1e-5);
 	normal = normalize(abs(det) * normal - tilt * sign(det) * (dFdx(h) * r1 + dFdy(h) * r2)); }`);
 }
 
+/** Her walking tee (all its parts, as they are in the file) painted like the still one; colour = what she chose, null = as photographed. */
+export function sewTee(THREE: typeof import('three'), parts: import('three').Mesh[], colour: string | null) {
+  const pos = parts.map(m => m.geometry.getAttribute('position').array), P = new Float32Array(pos.reduce((t, a) => t + a.length, 0)), idx: number[] = []; let vo = 0;
+  parts.forEach((m, i) => { P.set(pos[i], vo * 3); for (const v of m.geometry.index!.array) idx.push(v + vo); vo += pos[i].length / 3; });
+  const at: Sewn = { hem: hemDistance(P, idx), seams: seamDistance(P, idx) }, flat = pressSeams(P, idx, i => at.seams?.d[i * 3] ?? 1);
+  const mats = parts.map((m, i) => {
+    const n = pos[i].length / 3, own = m.material as import('three').MeshStandardMaterial, g = m.geometry;
+    g.setAttribute('hemD', new THREE.BufferAttribute(at.hem.slice(vo, vo + n), 1)); g.setAttribute('seamD', new THREE.BufferAttribute(at.seams!.d.slice(vo * 3, (vo + n) * 3), 3)); g.setAttribute('rest', new THREE.BufferAttribute(P.slice(vo * 3, (vo + n) * 3), 3)); vo += n;
+    const mat = new THREE.MeshStandardMaterial({ name: own.name, map: own.map, roughness: 0.85, metalness: 0, side: THREE.DoubleSide });
+    clothLook(mat, INSIDE.shaded, 0, 0, 0, at, false); dyeOne(mat, colour); return mat;
+  });
+  const press = (now: Float32Array[]) => { let o = 0; for (const a of now) { P.set(a, o); o += a.length; } flat(P); o = 0; for (const a of now) { a.set(P.subarray(o, o + a.length)); o += a.length; } };
+  return { mats, press };
+}
 // the tee in the colour she chose (null = as photographed / simulated); the shared texture itself is never changed
 type Dyed = import('three').MeshStandardMaterial & { userData: { made?: { map: import('three').Texture | null; color: import('three').Color } } };
-function dye(tee: import('three').Object3D, hex: string | null) {
-  for (const o of tee.children) {
-    const m = (o as import('three').Mesh).material as Dyed, made = (m.userData.made ??= { map: m.map, color: m.color.clone() });
-    const map = hex ? null : made.map; if (m.map !== map) { m.map = map; m.needsUpdate = true; }
-    if (hex) m.color.set(hex); else m.color.copy(made.color);
-  }
+function dye(tee: import('three').Object3D, hex: string | null) { for (const o of tee.children) dyeOne((o as import('three').Mesh).material as Dyed, hex); }
+export function dyeOne(mat: import('three').MeshStandardMaterial, hex: string | null) {
+  const m = mat as Dyed, made = (m.userData.made ??= { map: m.map, color: m.color.clone() });
+  const map = hex ? null : made.map; if (m.map !== map) { m.map = map; m.needsUpdate = true; }
+  if (hex) m.color.set(hex); else m.color.copy(made.color);
 }
 
 // (a real shadow from the main light was tried, 30 Dec 2026: her hand's shadow lay on the tee like a stain)
@@ -463,7 +479,6 @@ export function DebugBox() {
   }, []);
   return <pre className="whitespace-pre-wrap rounded p-2 text-[10px]" style={{ background: '#1c1917', color: '#fafaf9' }}>{t}</pre>;
 }
-const ROOM = '#F8F3EA';   // the fitting room's own background
 // one scene / camera per view, kept while the view is on the page (a new size or body only swaps the meshes)
 type Stage = {
   THREE: typeof import('three'); scene: import('three').Scene; cam: import('three').PerspectiveCamera;
@@ -607,11 +622,15 @@ export function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, fr
       el.replaceChildren(cv);
       // light (round 2, 16 Dec 2026): a soft sky + key / fill / rim that turn with the camera (the side being looked
       // at is always lit the same way). Women (25 Dec 2026): lower and less in all, white cloth facing up was clipped and hid the collar and the folds
-      const scene = new THREE.Scene(); if (dressRef.current) scene.background = new THREE.Color(ROOM); scene.add(new THREE.HemisphereLight(0xffffff, soft && dressRef.current ? 0xe2dcd3 : 0xb8afa2, 1.1));
+      const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(28, 3 / 4, 0.1, 20);
       // (women's fitting room: more light from below, a hard line lay under the bust; the dark places come from shadeAll there)
-      const cam = new THREE.PerspectiveCamera(28, 3 / 4, 0.1, 20); scene.add(cam);
-      for (const [c, i, x, y, z] of [[soft ? 0xfffaf5 : 0xfff4e8, soft ? 1.4 : 2.1, 1.6, soft ? 1.4 : 2.2, 2.6], [soft ? 0xf4f3f2 : 0xe6eeff, soft ? 1.0 : 0.7, -2.4, soft ? -0.3 : 0.6, 1.8], [0xffffff, soft ? 1.2 : 1.5, -0.8, 2.4, -3]] as const) {
-        const l = new THREE.DirectionalLight(c, i); l.position.set(x, y, z); l.target.position.set(0, 0, -3); cam.add(l, l.target);
+      if (soft && dressRef.current) roomLight(THREE, scene, cam);
+      else {
+        if (dressRef.current) scene.background = new THREE.Color(ROOM);
+        scene.add(new THREE.HemisphereLight(0xffffff, 0xb8afa2, 1.1), cam);
+        for (const [c, i, x, y, z] of [[soft ? 0xfffaf5 : 0xfff4e8, soft ? 1.4 : 2.1, 1.6, soft ? 1.4 : 2.2, 2.6], [soft ? 0xf4f3f2 : 0xe6eeff, soft ? 1.0 : 0.7, -2.4, soft ? -0.3 : 0.6, 1.8], [0xffffff, soft ? 1.2 : 1.5, -0.8, 2.4, -3]] as const) {
+          const l = new THREE.DirectionalLight(c, i); l.position.set(x, y, z); l.target.position.set(0, 0, -3); cam.add(l, l.target);
+        }
       }
       const ctl = new OrbitControls(cam, cv); ctl.enablePan = false; ctl.enableZoom = false;
       ctl.minPolarAngle = ctl.maxPolarAngle = Math.PI / 2 - 0.02;
