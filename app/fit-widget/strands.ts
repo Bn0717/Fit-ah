@@ -47,8 +47,9 @@ function ribbons(lines: { P: V[]; light: number; from: number; to: number; alpha
   return { pos, along, side, tone, idx, count: lines.length };
 }
 
-/** Loose hairs over one hair mesh (metres). flow = paintedFlow of its picture (n x n), centre = the middle of the head, crown = its top. */
-export function looseHairs(P: ArrayLike<number>, uv: ArrayLike<number>, idx: ArrayLike<number>, flow: ReturnType<typeof paintedFlow>, n: number, centre: V, crown: V, many = 1500, seed = 7): Hairs {
+/** tips = this many more that start just above the hair's lower edge, all round: a long bob ended like cut card.
+ *  Loose hairs over one hair mesh (metres). flow = paintedFlow of its picture (n x n), centre = the middle of the head, crown = its top. */
+export function looseHairs(P: ArrayLike<number>, uv: ArrayLike<number>, idx: ArrayLike<number>, flow: ReturnType<typeof paintedFlow>, n: number, centre: V, crown: V, many = 1500, seed = 7, tips = 0): Hairs {
   const rand = rng(seed), T = idx.length / 3, p = (i: number): V => [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]];
   // neighbours over shared edges, by place (points are doubled along the picture's seams)
   const id = new Map<string, number>(), w = Array.from({ length: P.length / 3 }, (_, i) => { const k = `${Math.round(P[i * 3] * 2e4)},${Math.round(P[i * 3 + 1] * 2e4)},${Math.round(P[i * 3 + 2] * 2e4)}`; let v = id.get(k); if (v === undefined) id.set(k, v = id.size); return v; });
@@ -67,12 +68,15 @@ export function looseHairs(P: ArrayLike<number>, uv: ArrayLike<number>, idx: Arr
     return { d: [d[0] / l, d[1] / l, d[2] / l], db: [x / l, y / l] };
   };
   const lines: Parameters<typeof ribbons>[0] = [];
-  for (let k = 0; k < many * 4 && lines.length < many; k++) {
+  const round = (q: V) => Math.floor((Math.atan2(q[0] - centre[0], q[2] - centre[2]) / Math.PI + 1) * 20) % 40, low = new Float32Array(40).fill(Infinity);
+  if (tips) for (let t = 0; t < T; t++) for (let k = 0; k < 3; k++) { const i = idx[t * 3 + k], b: V = [0, 0, 0]; b[k] = 1; const q = p(i), o = round(q); if (flow.a[at(t, b)] > 0.5) low[o] = Math.min(low[o], q[1]); }
+  for (let k = 0; k < many * 4 + tips * 40 && lines.length < many + tips; k++) {
+    const tip = lines.length >= many || k >= many * 4;
     let lo = 0, hi = T - 1; const r = rand() * sum; while (lo < hi) { const m = (lo + hi) >> 1; if (area[m] < r) lo = m + 1; else hi = m; }
     let t = lo, u = rand(), v = rand(); if (u + v > 1) { u = 1 - u; v = 1 - v; }
     let b: V = [1 - u - v, u, v]; if (flow.a[at(t, b)] < 0.8) continue;
     const want = 0.035 + 0.09 * rand(), Q: V[] = [], place = (): V => { const [a, c, d] = [p(idx[t * 3]), p(idx[t * 3 + 1]), p(idx[t * 3 + 2])]; return [0, 1, 2].map(j => a[j] * b[0] + c[j] * b[1] + d[j] * b[2]) as V; };
-    const from = sub(place(), crown); if (Math.hypot(...from) < 0.045) continue;   // on the crown the hair runs every way: hairs there were scribbles
+    const from = sub(place(), crown); if (Math.hypot(...from) < 0.045 || (tip && place()[1] > Math.min(low[round(place())] + 0.03, centre[1] - 0.02))) continue;   // on the crown the hair runs every way: hairs there were scribbles
     let dir: V = unit(from), len = 0, off = false; Q.push(place());
     for (let step = 0; step < 40 && len < want; step++) {
       const g = way(t, at(t, b)); if (!g) break;
@@ -87,15 +91,15 @@ export function looseHairs(P: ArrayLike<number>, uv: ArrayLike<number>, idx: Arr
         const m = nb[0] + nb[1] + nb[2] || 1; b = [nb[0] / m, nb[1] / m, nb[2] / m]; t = next;
       }
     }
-    if (len < 0.015) continue;
+    if (len < (tip ? 0.004 : 0.015) || (tip && !off)) continue;
     // where the sheet ends the hair goes on a little, thinner, bending down: ends of different lengths
-    if (off) { const more = 0.004 + 0.014 * rand() ** 2; for (let j = 1; j <= 3; j++) { const e = Q[Q.length - 1]; dir = unit([dir[0], dir[1] - 0.12, dir[2]]); Q.push([e[0] + dir[0] * more / 3, e[1] + dir[1] * more / 3, e[2] + dir[2] * more / 3]); } }
+    if (off) { const more = tip ? 0.003 + 0.013 * rand() : 0.004 + 0.014 * rand() ** 2; for (let j = 1; j <= 3; j++) { const e = Q[Q.length - 1]; dir = unit([dir[0], dir[1] - 0.12, dir[2]]); Q.push([e[0] + dir[0] * more / 3, e[1] + dir[1] * more / 3, e[2] + dir[2] * more / 3]); } }
     // the sheet is a few flat pieces: the hair over it bends softly
     for (let q = 0; q < 6; q++) for (let j = 1; j + 1 < Q.length; j++) for (let a = 0; a < 3; a++) Q[j][a] = (Q[j - 1][a] + 2 * Q[j][a] + Q[j + 1][a]) / 4;
     // off the sheet: most lie on it (under 1 mm), a few lift away along the way
     const lift = rand() < 0.16 ? 0.0015 + 0.006 * rand() ** 2 : 0.0004 + 0.0007 * rand(), turn = (rand() - 0.5) * lift * 1.2, m = Q.length - 1;
     const R = Q.map((q, i): V => { const o = unit([q[0] - centre[0], (q[1] - centre[1]) * 0.5, q[2] - centre[2]]), f = i / m, h = 0.0004 + lift * Math.sin(Math.min(1, f * 1.15) * Math.PI * 0.75); return [q[0] + o[0] * h - o[2] * turn * f, q[1] + o[1] * h, q[2] + o[2] * h + o[0] * turn * f]; });
-    lines.push({ P: R, light: 1.0 + 1.1 * rand(), from: 0.25, to: off ? 0.45 : 0.3, alpha: 0.35 + 0.4 * rand() });
+    lines.push({ P: R, light: 1.0 + 1.1 * rand(), from: 0.25, to: tip ? 0.3 : off ? 0.45 : 0.3, alpha: (tip ? 0.6 : 0.35) + 0.4 * rand() });
   }
   return ribbons(lines);
 }

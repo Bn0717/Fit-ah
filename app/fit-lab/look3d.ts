@@ -243,7 +243,7 @@ function looseOn(THREE: any, hp: Loaded, hair: any, skin: any, P: Float32Array, 
     if (!f) { const cv = document.createElement('canvas'); cv.width = cv.height = FLOW; const x = cv.getContext('2d', { willReadFrequently: true }); if (!x) return; x.drawImage(im, 0, 0, FLOW, FLOW); 
       const px = x.getImageData(0, 0, FLOW, FLOW).data, mean = [0, 0, 0]; let n = 0; for (let i = 0; i < px.length; i += 52) if (px[i + 3] > 230) { n++; for (let k = 0; k < 3; k++) mean[k] += (px[i + k] / 255) ** 2.2; }
       flows.set(t, f = { ...paintedFlow(px, FLOW), mean: mean.map(v => v / Math.max(1, n)) }); }
-    out.push(hairsMesh(THREE, looseHairs(o.geometry.attributes.position.array, o.geometry.attributes.uv.array, o.geometry.index.array, f, FLOW, c, top), c, colour || shade.recolour ? shade.base : f.mean));
+    out.push(hairsMesh(THREE, looseHairs(o.geometry.attributes.position.array, o.geometry.attributes.uv.array, o.geometry.index.array, f, FLOW, c, top, 1500, 7, id === 'lob01' || id === 'bob02' ? 2500 : 0), c, colour || shade.recolour ? shade.base : f.mean));
   });
   const near = skin.userData.near;
   if (near) out.push(hairsMesh(THREE, hairlineHairs(P, I, near, c, c[1] - (id === 'ponytail01' ? 0.02 : 0), top[1] - (id === 'ponytail01' ? 0.02 : 0.042), id === 'ponytail01' ? 2200 : 700), c, root));

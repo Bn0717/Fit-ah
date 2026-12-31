@@ -44,3 +44,9 @@ test('coils: small springs on the outside of an afro, none on the cards inside i
   assert.equal(h.count, 200);
   for (let i = 2; i < h.pos.length; i += 3) assert.ok(h.pos[i] > 0.1 && h.pos[i] < 0.14, `z ${h.pos[i]}`);
 });
+
+test('tips: more hairs past the lower edge of a bob, none higher than just under the eyes', () => {
+  const { P, uv, idx } = sheet(), flow = paintedFlow(stripes(x => x * 1.1), n), ends = (tips, many) => { const H = looseHairs(P, uv, idx, flow, n, [0, 0, 0], [0, 0.12, 0], many, 7, tips); let past = 0, top = -Infinity; for (let i = 1; i < H.pos.length; i += 3) { past += H.pos[i] < -0.102; top = Math.max(top, H.pos[i]); } return { count: H.count, past, top }; };
+  const was = ends(0, 100), more = ends(200, 100), only = ends(200, 0);
+  assert.ok(more.count > was.count + 150, `${more.count}`); assert.ok(more.past > was.past * 2, `${was.past} ${more.past}`); assert.ok(only.count > 150 && only.top < -0.01, `${only.count} ${only.top}`);
+});
