@@ -238,7 +238,7 @@ function FitLab({ women, startOpen, onBody }: { women: boolean; startOpen: boole
   const pickLook = (c: Partial<LabLook>) => setLook(cur => { if (!cur) return cur; const n = { ...cur, ...c }; saveLabLook(n, women); return n; });
   const pickSkinTone = async (id: SkinToneId | null) => {
     const S = sceneRef.current; setSkinTone(id);
-    S.skinTone = id; applySkinTone(S.bodyRoot, id); applySkinTone(S.walk?.group, id);
+    S.skinTone = id; applySkinTone(S.bodyRoot, id, women); applySkinTone(S.walk?.group, id, women);
     const r = await saveSkinTone(userId, id);
     setToast(r.success ? 'Skin tone saved' : 'Could not save the skin tone. Please try again.');
   };
@@ -279,7 +279,7 @@ function FitLab({ women, startOpen, onBody }: { women: boolean; startOpen: boole
       if (profile.tape) setTapeM(profile.tape);
       // skin tone (set on the Profile page): the static and the walking body, now and when they load later
       const S = sceneRef.current, tone = isSkinTone(profile.skinTone) ? profile.skinTone : null;
-      S.skinTone = tone; applySkinTone(S.bodyRoot, tone); applySkinTone(S.walk?.group, tone); setSkinTone(tone);
+      S.skinTone = tone; applySkinTone(S.bodyRoot, tone, women); applySkinTone(S.walk?.group, tone, women); setSkinTone(tone);
     });
     return () => { alive = false; };
   }, [userId, women]);
@@ -362,7 +362,7 @@ function FitLab({ women, startOpen, onBody }: { women: boolean; startOpen: boole
           if (cancelled) return;
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
           g.scene.traverse((o: any) => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; if (o.morphTargetDictionary) S.bodyMeshes.push(o); } });
-          realisticSkin(g.scene, S.THREE); applySkinTone(g.scene, S.skinTone); hideCoveredFeet(g.scene);   // no skin poking through the shoes
+          realisticSkin(g.scene, S.THREE); applySkinTone(g.scene, S.skinTone, women); hideCoveredFeet(g.scene);   // no skin poking through the shoes
           scene.add(g.scene); S.bodyRoot = g.scene; setLoading(false); setReady(r => r + 1);
         }, undefined, () => !cancelled && setError('Could not load the body model.'));
 
@@ -500,7 +500,7 @@ function FitLab({ women, startOpen, onBody }: { women: boolean; startOpen: boole
             o.castShadow = o.receiveShadow = true;
             tracks.push(makeTrack(o, buf, m.offset, { n: m.n, min: m.min, scale: m.scale, frames: info.frames }));
           });
-          realisticSkin(g.scene, S.THREE); applySkinTone(g.scene, S.skinTone); hideCoveredFeet(g.scene);
+          realisticSkin(g.scene, S.THREE); applySkinTone(g.scene, S.skinTone, women); hideCoveredFeet(g.scene);
           W.group.add(g.scene); W.fps = info.fps; W.frames = info.frames;
           W.loop = info.loop;
           W.body = tracks;

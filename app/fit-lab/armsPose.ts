@@ -49,7 +49,7 @@ function activate(S: any, next: BodySet): boolean {
   cur?.traverse((o: any) => { if (o.isMesh) shown.set(o.name, o.visible); });
   next.root.traverse((o: any) => { if (o.isMesh && shown.has(o.name)) o.visible = shown.get(o.name)!; });
   next.root.visible = cur ? cur.visible : true;
-  applySkinTone(next.root, S.skinTone);
+  applySkinTone(next.root, S.skinTone, !!S.armsDownDir);   // armsDownDir: only the women's room sets it
   if (cur) cur.visible = false;
   S.bodyRoot = next.root; S.bodyMeshes = next.meshes;
   return true;

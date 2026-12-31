@@ -11,7 +11,7 @@ import { atLargest, herHem, hemText, hipText, waistAndHips, herTone, jeansState,
 import { fit, json } from './download';
 import { bodyCloseness, pickPantsBody, type PantsWant } from './pantsBody';
 import { lookFor, type LabLook } from './look3d';
-import { hexToLinear, toneHex, TEXTURE_AVG, type SkinToneId } from './skinTone';
+import { hexToLinear, toneHex, TEXTURE_AVG, warmer, type SkinToneId } from './skinTone';
 import type { LabItem } from './Wardrobe';
 import type { LookIndex } from '../fit-widget/look';
 import { KNIT_STRETCH_MAX, teeBody } from '../fit-widget/outfit';
@@ -122,11 +122,7 @@ function skinTint(ix: LookIndex, tone: SkinToneId | null): [number, number, numb
   const pts = ix.skins.map(k => { const l = hexToLinear(k.swatch); return { x: lum(l), f: l.map((v, i) => k.tint[i] / (v / TEXTURE_AVG[i])) }; }).sort((a, b) => a.x - b.x);
   const x = lum(c), hi = Math.max(1, pts.findIndex(p => p.x >= x) < 0 ? pts.length - 1 : pts.findIndex(p => p.x >= x)), a = pts[hi - 1], b = pts[hi];
   const t = Math.min(1, Math.max(0, (x - a.x) / (b.x - a.x)));
-  const plain = c.map((v, i) => (v / TEXTURE_AVG[i]) * (a.f[i] + t * (b.f[i] - a.f[i])));
-  // the swatches are flat, yellowish paint; on a whole person that read as unwell (30 Dec 2026 review). A third of the way back to the
-  // skin picture's own warm hue, exactly as light or dark as the chosen tone
-  const light = (v: number[]) => 0.2126 * v[0] * TEXTURE_AVG[0] + 0.7152 * v[1] * TEXTURE_AVG[1] + 0.0722 * v[2] * TEXTURE_AVG[2], even = light(plain) / light([1, 1, 1]);
-  return plain.map(v => v + (even - v) * 0.35) as [number, number, number];
+  return warmer(c.map((v, i) => (v / TEXTURE_AVG[i]) * (a.f[i] + t * (b.f[i] - a.f[i]))));
 }
 
 /** The picture: her body in this size, over the room's own 3D. */
