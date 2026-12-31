@@ -4,7 +4,7 @@
 // Hair comes from the shop widget's look packs (public/models/fitlab/widget/look, app/fit-widget/look.ts): each hair is
 // stored relative to 64 skull points, and every body (men, women, arms up or down) has the same points, so one file fits all.
 import { headFrame, HAIR_COLOURS, hairShade, nearHair, paintHairline, pushHairOut, scalpColour, browColour, lashColour, type LookIndex, strandHair } from '../fit-widget/look';
-import { packMeshes, scalpShell, type LookPack } from '../fit-widget/lookMesh';
+import { packMeshes, scalpShell, fadeShell, type LookPack } from '../fit-widget/lookMesh';
 import { hairlineHairs, hairsMesh, wisps, looseHairs, paintedFlow } from '../fit-widget/strands';
 import { cpuMorphed } from './engine';
 import { SKIN_TONES } from './skinTone';
@@ -261,7 +261,7 @@ function dressHead(THREE: any, own: Head, P: Float32Array, E: Float32Array | nul
   if (style?.pack && hp) {
     const h = packMeshes(THREE, style.pack, hp.pk, hp.tex, applyTex, fr, shirt && style.push !== false ? (Q: Float32Array) => { pushHairOut(Q, shirt); } : null, { bodyP: P, toneT, colour });
     if (strands) strandHair(h, strands);
-    h.add(scalpShell(THREE, style.pack, hp.pk, { bodyP: P, bodyIdx: I }, fr, toneT, colour)); g.add(h);
+    const shell = scalpShell(THREE, style.pack, hp.pk, { bodyP: P, bodyIdx: I }, fr, toneT, colour); h.add(women ? fadeShell(THREE, shell) : shell); g.add(h);
   }
   // painted on the skin: the soft hairline round the hair's roots, or the whole scalp for a buzz cut, and a beard
   const skin = own.skin.userData, beard = L.beard !== 'none' && !!E, buzz = L.hair === 'buzz' && !!E, near = hp && style && !buzz ? style.id : '';
@@ -278,7 +278,11 @@ function dressHead(THREE: any, own: Head, P: Float32Array, E: Float32Array | nul
     skin.shortKey = shortKey; put('beard', a);
   }
   const bare = L.hair !== 'own' && !!E;
-  if (!!skin.bald !== bare) { skin.bald = bare; put('bald', bare ? buzzMask(P, E!, fr, 0.16) : new Float32Array(P.length / 3)); }
+  if (!!skin.bald !== bare) { skin.bald = bare; 
+    const a = bare ? buzzMask(P, E!, fr, 0.16) : new Float32Array(P.length / 3);
+    if (women) for (let i = 0; i < a.length; i++) if (a[i] && P[i * 3 + 2] < fr.o[2]) a[i] = Math.min(1, a[i]) * Math.min(1, Math.max(0, (P[i * 3 + 1] - fr.o[1] + 0.03) / 0.05));   // forehead skin on her nape was a pale patch
+    put('bald', a);
+  }
   const root = scalpColour(hairShade(style?.pack ?? 'hair_short02', hp?.pk.scalpColor ?? null, toneT, 0, colour), !!colour);
   if (women && hp && style?.pack && style.id !== 'afro01') g.add(...looseOn(THREE, hp, g, own.skin, P, I, fr, root, colour, hairShade(style.pack, hp.pk.scalpColor ?? null, toneT, 0, colour), style.id));
   if (hp || beard || buzz || bare) paintHairline(own.skin.material, L.hair === 'buzz' && colour ? colour : root, E ? foreheadSkin(own.skin.material, own.skin.geometry.attributes.uv.array, P, E) : undefined);

@@ -91,3 +91,17 @@ export function scalpShell(THREE: typeof import('three'), id: string, pk: LookPa
   const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: new THREE.Color(col[0], col[1], col[2]), roughness: 0.95, metalness: 0, side: THREE.DoubleSide }));
   m.userData.scalp = true; return m;
 }
+
+/** The shell's edge fades out over the last points before its border (women: behind the ear it ended in the skin's own triangles, like cut card). */
+export function fadeShell(THREE: typeof import('three'), shell: import('three').Mesh) {
+  const g = shell.geometry, P = g.getAttribute('position'), idx = g.index!.array, n = P.count, at = new Map<string, number>(), same = new Int32Array(n), edges = new Map<string, number>();
+  for (let i = 0; i < n; i++) { const k = `${P.getX(i).toFixed(4)} ${P.getY(i).toFixed(4)} ${P.getZ(i).toFixed(4)}`; let j = at.get(k); if (j === undefined) at.set(k, j = i); same[i] = j; }   // split points (texture seams) are one
+  const each = (f: (a: number, b: number) => void) => { for (let t = 0; t < idx.length; t += 3) for (let e = 0; e < 3; e++) f(same[idx[t + e]], same[idx[t + (e + 1) % 3]]); };
+  each((a, b) => { const k = a < b ? `${a} ${b}` : `${b} ${a}`; edges.set(k, (edges.get(k) ?? 0) + 1); });
+  const d = new Float32Array(n).fill(9); for (const [k, c] of edges) if (c === 1) for (const v of k.split(' ')) d[+v] = 0;
+  for (let r = 0; r < 3; r++) { const was = d.slice(); each((a, b) => { d[a] = Math.min(d[a], was[b] + 1); d[b] = Math.min(d[b], was[a] + 1); }); }
+  const c = new Float32Array(n * 4).fill(1); for (let i = 0; i < n; i++) c[i * 4 + 3] = [0, 0.45, 0.85, 1][Math.min(3, d[same[i]])];
+  g.setAttribute('color', new THREE.BufferAttribute(c, 4));
+  const m = shell.material as import('three').MeshStandardMaterial; m.vertexColors = true; m.transparent = true; m.depthWrite = false; m.needsUpdate = true;
+  return shell;
+}
