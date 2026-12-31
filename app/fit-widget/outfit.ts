@@ -18,6 +18,13 @@ export function teeBody(height: number, bust: number, keys: string[]): { key: st
   return best;
 }
 
+/** A tee worn alone: the simulated body nearest to her height, then to her bust (null = never simulated, or more than 7 cm of height or bust away). */
+export function teeAlone(height: number, bust: number, keys: string[]): { key: string; height: number; bust: number } | null {
+  const hs = [...new Set(keys.flatMap(k => { const m = /^h(\d+)_c\d{2,3}$/.exec(k); return m ? [+m[1]] : []; }))].sort((a, b) => Math.abs(a - height) - Math.abs(b - height) || a - b);
+  const at = hs.length ? teeBody(hs[0], bust, keys) : null;
+  return at && Math.abs(hs[0] - height) <= 7 && Math.abs(at.off) <= 7 ? { key: at.key, height: hs[0], bust: bust + at.off } : null;
+}
+
 /** Her skin without the part both garments cover: the legs and hips from 8 cm above the pants' hem up to 4 cm under their
  *  waistband. The tee's body may be wider at the hips than the pants' own, and would show through the denim. Hands hang at
  *  the same height: only skin joined to her feet below the waistband counts. P: x y z in metres; returns the kept triangles. */

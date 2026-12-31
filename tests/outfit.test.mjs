@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { easeOver, keepSleeves, overSeat, teeBody, uncoveredSkin } from '../app/fit-widget/outfit.ts';
+import { easeOver, keepSleeves, overSeat, teeAlone, teeBody, uncoveredSkin } from '../app/fit-widget/outfit.ts';
 import { hemDistance, turnBack } from '../app/fit-widget/stitch.ts';
 
 // a tube of skin (or cloth) from y0 to y1 round (cx, 0)
@@ -68,4 +68,11 @@ test('sleeves below the armpit stay on her arms when the tee moves out over the 
   const moved = i => Math.abs(after[i * 3] - own[i * 3]), n = torso.P.length / 3;
   for (let i = n; i < own.length / 3; i++) if (own[i * 3 + 1] < 1.25) assert.ok(moved(i) < 1e-6, 'sleeve stays');
   for (let i = 0; i < n; i++) if (own[i * 3 + 1] < 1.2) assert.ok(Math.abs(moved(i) - Math.abs(own[i * 3]) * 0.1) < 1e-5, 'body moves');
+});
+
+test('a tee alone: her nearest height first, then bust; nothing when the nearest body is far', () => {
+  const K = ['h160_c84', 'h160_c94', 'h170_c88', 'h170_c94', 'h180_c94'];
+  assert.deepEqual(teeAlone(171, 92, K), { key: 'h170_c94', height: 170, bust: 94 });
+  assert.equal(teeAlone(175, 94, K).key, 'h170_c94');   // half way: the shorter one, always the same
+  assert.equal(teeAlone(171, 110, K), null); assert.equal(teeAlone(145, 84, K), null); assert.equal(teeAlone(160, 84, []), null);
 });

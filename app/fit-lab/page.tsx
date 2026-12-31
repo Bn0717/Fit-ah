@@ -28,7 +28,7 @@ import { applyStaticLayers, refreshStaticNormals, elasticBandColor, blendFitAttr
 import { guessTape } from './pantsBody';
 import { again } from './download';
 import { KNIT_STRETCH_MAX } from '../fit-widget/outfit';
-import { useTeeOver, useWomenBottoms, useWomenPants, useWomenTees, WomenPantsPanel, WomenPantsView } from './WomenPants';
+import { useTeeAlone, useTeeOver, useWomenBottoms, useWomenPants, useWomenTees, WomenPantsPanel, WomenPantsView, WomenTeeView } from './WomenPants';
 import { WardrobeGrid, AddItemModal, ItemModal, PantsModal, type PantsChart, type PantsSizeFit, loadStored, storeItem, unstoreItem, type LabItem, type SizeFit } from './Wardrobe';
 import { XIN_GRID_DIR, xinWalkAssets } from './xinAssets';
 import { BODY_GRID_DIR, BODY_WALK_DIR, WOMEN_WALK_DIR, GRID_META_URL, WOMEN_BODY_DIR, WOMEN_ARMSDOWN_DIR, PRODUCTS_INDEX_URL, TOPS_INDEX_URL, GON as GON_FILES, XIN } from './paths';
@@ -851,7 +851,10 @@ function FitLab({ women, startOpen, onBody }: { women: boolean; startOpen: boole
   const herTee = React.useMemo(() => (herPantsOn && shirtOn && teeDir ? { dir: teeDir, size, color: teeHex } : null), [herPantsOn, shirtOn, teeDir, size, teeHex]);
   const teeOver = useTeeOver(herTee, herPants, herWant.bust);
   useEffect(() => { if (women && shirtOn && herTees && !teeDir) setJeansSize(null); }, [women, shirtOn, herTees, teeDir]);
-  useEffect(() => { sceneRef.current.paused = !roomOpen || herPantsOn; }, [roomOpen, herPantsOn]);
+  // a tee alone in the plain view: the same picture as with pants (fit map, catwalk and the exact simulation stay in the main 3D)
+  const loneTee = React.useMemo(() => (women && roomOpen && !herPantsOn && !jeansSize && shirtOn && teeDir && mode === 'fabric' && !walking && !exact?.showing ? { dir: teeDir, size, color: teeHex } : null), [women, roomOpen, herPantsOn, jeansSize, shirtOn, teeDir, mode, walking, exact?.showing, size, teeHex]);
+  const teeAlone = useTeeAlone(loneTee, height, chest), teePic = !!teeAlone && !!looks && !!look && !noLooks;
+  useEffect(() => { sceneRef.current.paused = !roomOpen || herPantsOn || teePic; }, [roomOpen, herPantsOn, teePic]);
   const varDelta = (v: Variant, m: keyof ShirtNums) => {
     const g = meta!.shirt_var_grid?.[size];
     return g && Object.keys(w).every(k => g[k]?.[v]) ? blend(w, k => g[k][v]![m]) : (meta!.shirt_var?.[size]?.[v]?.[m] ?? 0);
@@ -1433,6 +1436,7 @@ function FitLab({ women, startOpen, onBody }: { women: boolean; startOpen: boole
           {/* absolute: the canvas's own pixel size never feeds back into the layout */}
           <canvas ref={canvasRef} className="absolute inset-0 block h-full w-full touch-none" />
           {herPantsOn && roomOpen && <WomenPantsView tee={teeOver} p={herPants} size={jeansSize!} belt={belt} looks={looks} look={look} noLooks={noLooks} tone={skinTone} height={herH} leg={herLeg} />}
+          {teePic && <WomenTeeView tee={teeAlone!} looks={looks!} look={look!} tone={skinTone} height={height} bust={chest} />}
             {(loading || error) && (
                 <div className="absolute inset-0 flex items-center justify-center text-sm" style={{ color: error ? C.red : C.navy }}>
                   {error || <ModelSkeleton />}
@@ -1459,7 +1463,7 @@ function FitLab({ women, startOpen, onBody }: { women: boolean; startOpen: boole
                   )}
                 </div>
               )}
-              {shirtOn && !walking && shirtProg?.size === size && (
+              {shirtOn && !walking && !teePic && shirtProg?.size === size && (
                 <div className="pointer-events-none absolute left-1/2 top-1/2 flex -translate-x-1/2 -translate-y-1/2 items-center gap-2 whitespace-nowrap rounded-full px-4 py-2 text-xs font-semibold shadow" style={{ background: '#fff', color: C.navy }}>
                   <span className="h-4 w-4 animate-spin rounded-full border-2" style={{ borderColor: C.navy, borderTopColor: 'transparent' }} />
                   Putting on size {shirtProg.size}…{shirtProg.pct > 0 && ` ${shirtProg.pct} %`}

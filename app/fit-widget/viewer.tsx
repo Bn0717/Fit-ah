@@ -305,6 +305,13 @@ function build(THREE: typeof import('three'), L: Loaded, sh: Shape, tex: Map<str
 
 // the triangles of all parts together (points counted through the parts)
 function wholeIdx(L: Loaded) { const idx: number[] = []; let vo = 0; arraysOf(L).forEach((a, i) => { for (const v of a.idx) idx.push(v + vo); vo += L.base.parts[i].verts; }); return idx; }
+// a tee's shape with its light evened out where the cloth leaves the bust (shade.ts softTurn)
+function soften(L: Loaded, sh: Shape): Shape {
+  const all = new Float32Array(sh.P.length); let vo = 0;
+  L.base.parts.forEach((p, i) => { all.set(sh.N[i]!, vo * 3); vo += p.verts; }); vo = 0;
+  const turn = softTurn(all, wholeIdx(L), sh.P); L.base.parts.forEach((p, i) => { sh.N[i] = turn.slice(vo * 3, (vo + p.verts) * 3); vo += p.verts; });
+  return sh;
+}
 const sewnOf = new WeakMap<Float32Array, Float32Array>();
 /** The distance to the sewn edges for a tee's points (all its parts are one piece of cloth). */
 function sewn(L: Loaded, P: Float32Array) {
@@ -532,12 +539,12 @@ function setContent(s: Stage, g: import('three').Group | null) {
 // look (women): hair / brows / skin tone on the body, and the picture framed from the hair down to below the hem
 /** key: the tee's own body (outfit.ts); color: the colour she chose (null = the tee's own) */
 export type Over = { garment: string; key: string; centre: string; bodyDir: string; color: string | null };
-export function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, frame, side, onReach, dress, belt = false, over = null }: { over?: Over | null; belt?: boolean; dress?: Dress | null; side?: { back: boolean; turn: () => void }; garment: string; top: boolean; bodyKey: string; centre: string; bodyDir: string; heightM: number; look?: LookProp | null; frame?: { bot?: number; r?: number; wide: boolean } | null; onReach?: (bot: number, r: number) => void }) {
+export function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, frame, side, onReach, dress, belt = false, over = null, color = null }: { color?: string | null; over?: Over | null; belt?: boolean; dress?: Dress | null; side?: { back: boolean; turn: () => void }; garment: string; top: boolean; bodyKey: string; centre: string; bodyDir: string; heightM: number; look?: LookProp | null; frame?: { bot?: number; r?: number; wide: boolean } | null; onReach?: (bot: number, r: number) => void }) {
   const ref = useRef<HTMLDivElement>(null); const [err, setErr] = useState(''), [lookErr, setLookErr] = useState(false);
   const stage = useRef<Promise<Stage | null> | null>(null);
   const lookRef = useRef<LookProp | null>(null), dressRef = useRef<Dress | null>(null), colourRef = useRef<string | null>(null), full = !!dress;
   const backRef = useRef(!!side?.back);
-  const ownBody = bodyDir, overG = over?.garment, overK = over?.key, overC = over?.centre, overB = over?.bodyDir, overColor = over?.color ?? null;
+  const ownBody = bodyDir, overG = over?.garment, overK = over?.key, overC = over?.centre, overB = over?.bodyDir, overColor = over?.color ?? color;
   const soft = bodyDir.includes('women');   // women: a gentler key light and more fill, so the face has no hard shadows round the nose and mouth
   // the page's shared frame (lowest point and widest reach over every shown card, metres, rounded to mm so a re-report
   // never loops); this card reports its own through onReach (a ref: not a picture dependency)
@@ -623,6 +630,7 @@ export function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, fr
       const [bodyL, pantsL] = await bases;
       // the product's textures and the body's skin (always in the picture) start now; the body's other textures wait
       // until the framing is known (a part that is hidden or never in the picture is not downloaded)
+      const alone = top && full && soft;   // the fitting room, a tee without pants
       const loopsP = belt && !tee ? loadLoops(garment) : Promise.resolve([]); let worn = 0;
       const pantsTP = loadTextures(THREE, pantsL); void loadTextures(THREE, bodyL, i => i === 0);
       const [bodyP, pantsP, teeP, teeL] = await Promise.all([bodyF.p, garmentF.p, teeF?.p, teeBase]);
@@ -643,12 +651,9 @@ export function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, fr
         const T = decode(teeP), D = decode(pantsP), own = T.P.slice(); layerShirtOverPants([T.P], [D.P]); pushOutsideLegs(T.P, D.P); easeOver(own, T.P);
         let band = 0; for (let i = 1; i < D.P.length; i += 3) band = Math.max(band, D.P[i]);
         overSeat(T.P, band); keepSleeves(own, T.P, wholeIdx(teeL));
-        const cloth = shapeOf(teeL, T, () => false), all = new Float32Array(T.P.length); let vo = 0;
-        teeL.base.parts.forEach((p, i) => { all.set(cloth.N[i]!, vo * 3); vo += p.verts; }); vo = 0;
-        const turn = softTurn(all, wholeIdx(teeL), T.P); teeL.base.parts.forEach((p, i) => { cloth.N[i] = turn.slice(vo * 3, (vo + p.verts) * 3); vo += p.verts; });
-        return { tee: cloth, pants: shapeOf(pantsL, D, () => false), skin: uncoveredSkin(partAt(bodyL, bodyD.P, 0), arraysOf(bodyL)[0].idx, D.P) };
+        return { tee: soften(teeL, shapeOf(teeL, T, () => false)), pants: shapeOf(pantsL, D, () => false), skin: uncoveredSkin(partAt(bodyL, bodyD.P, 0), arraysOf(bodyL)[0].idx, D.P) };
       }) : null;
-      const gD = both?.pants ?? shapeCached(`garment ${garment} ${bodyDir} ${bodyKey} ${top}`, () => {
+      const gD = both?.pants ?? shapeCached(`garment ${garment} ${bodyDir} ${bodyKey} ${top} ${alone}`, () => {
         const D = decode(pantsP);
         // a top was simulated on the skin: it is moved out over the body's basic leggings (engine.ts pushOutside), or
         // they poke through its hem. Only the shirt moves: the leggings are painted on the skin, so pressing them in
@@ -657,7 +662,7 @@ export function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, fr
         const legs = top ? partOf(bodyL, bodyD.P, 'Pants') : null;
         // and a long hem (mid-thigh) over the thighs below the crotch, which the hip-only push missed (16 Dec 2026)
         if (legs) { pushOutside(D.P, legs); pushOutsideLegs(D.P, legs); }
-        return shapeOf(pantsL, D, () => false);
+        return alone ? soften(pantsL, shapeOf(pantsL, D, () => false)) : shapeOf(pantsL, D, () => false);
       });
       // the look's brows / lashes / eyes replace the body's own: those wait (hidden, no texture) for the look
       const own = (p: Part) => !!L && (p.mesh === L.idx.face.replaces || p.material === L.idx.face.replaces_material);
@@ -680,7 +685,7 @@ export function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, fr
       const view = () => {
         // pants: from the floor to just under the chin at every height (a head is about as tall on a
         // short body as on a tall one), with room under the shoes for the turn button
-        if (!top && full) { const yTop = headTop + 0.09, yBot = -0.09; return { ty: (yTop + yBot) / 2, dist: Math.max((yTop - yBot) / 2, 0.33 / s.cam.aspect) / tvf + 0.1 }; }
+        if (full) { const yTop = headTop + 0.09, yBot = -0.09; return { ty: (yTop + yBot) / 2, dist: Math.max((yTop - yBot) / 2, 0.33 / s.cam.aspect) / tvf + 0.1 }; }
         if (!ext && !top) { const yTop = heightM - 0.235, yBot = -0.16; return { ty: (yTop + yBot) / 2, dist: (yTop - yBot) / 2 / tvf + 0.05 }; }
         if (!ext) return { ty: 0.6 * heightM, dist: 1.05 * heightM };
         const { fb, fr, fw } = frameRef.current;
@@ -719,7 +724,8 @@ export function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, fr
         skin.geometry.setAttribute('position', new THREE.BufferAttribute(d.pos, 3)); skin.geometry.setAttribute('normal', new THREE.BufferAttribute(d.nor, 3));
         topM.visible = false;
       }
-      g.add(bodyG); const lower = build(THREE, pantsL, gD, pantsT, INSIDE[soft && top ? 'shaded' : 'lit'], top ? OVER : 0, soft && !top ? SHEEN : 0, 0, soft && top ? sewn(pantsL, gD.P) : null); lower.name = 'pants'; g.add(lower);
+      g.add(bodyG); const lower = build(THREE, pantsL, gD, pantsT, INSIDE[soft && top ? 'shaded' : 'lit'], top ? OVER : 0, soft && !top ? SHEEN : 0, alone ? FOLDS : 0, soft && top ? sewn(pantsL, gD.P) : null); lower.name = alone ? 'tee' : 'pants'; g.add(lower);
+      if (alone) { dye(lower, colourRef.current); const skin = bodyG.children.find(o => o.userData.part === 0) as import('three').Mesh, pos = partAt(bodyL, bodyD.P, 0).slice(), nor = bodyD.N[0]!.slice(); feetIn(pos, nor); skin.geometry.setAttribute('position', new THREE.BufferAttribute(pos, 3)); skin.geometry.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); }
       if (both) {
         const T = build(THREE, teeL!, both.tee, teeT!, INSIDE[soft ? 'shaded' : 'lit'], OVER, 0, FOLDS, sewn(teeL!, both.tee.P)); T.name = 'tee'; dye(T, colourRef.current); g.add(T);
         const skin = bodyG.children.find(o => o.userData.part === 0) as import('three').Mesh; skin.geometry.setIndex(new THREE.BufferAttribute(both.skin, 1));

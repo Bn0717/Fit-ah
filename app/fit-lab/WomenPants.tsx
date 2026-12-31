@@ -14,7 +14,7 @@ import { lookFor, type LabLook } from './look3d';
 import { hexToLinear, toneHex, TEXTURE_AVG, warmer, type SkinToneId } from './skinTone';
 import type { LabItem } from './Wardrobe';
 import type { LookIndex } from '../fit-widget/look';
-import { KNIT_STRETCH_MAX, teeBody } from '../fit-widget/outfit';
+import { KNIT_STRETCH_MAX, teeAlone, teeBody } from '../fit-widget/outfit';
 import { ROOT, View, type Dress, type Over } from '../fit-widget/viewer';
 
 type Row = { id: string; product: string; front: string; back: string };
@@ -79,6 +79,33 @@ export function useTeeOver(tee: Tee, p: WomenPants, bust: number): TeeOver {
   const [kept, setKept] = useState<Over | null>(null);
   if (now?.state === 'on' && now.over !== kept) setKept(now.over);
   return now?.state === 'loading' && kept?.key.startsWith(`h${height}_`) ? { state: 'loading', over: kept } : now;
+}
+/** A tee worn without pants, drawn by the same viewer as with them (30 Dec 2026: the room's main 3D showed another light, other seams, "another
+ *  product"). null = not in light files, not simulated near her size, or too small to put on: the main 3D stays, with its own words. */
+export type TeeAlone = { over: Over; height: number; bust: number } | null;
+export function useTeeAlone(tee: Tee, height: number, bust: number): TeeAlone {
+  const [got, setGot] = useState<Record<string, { bodies: TeeFit['bodies']; centre: string; body: string } | 'none'>>({}), id = tee && `${tee.dir}/${tee.size}`, dir = tee?.dir;
+  useEffect(() => {
+    if (!id || !dir || got[id]) return;
+    let live = true;
+    (async () => {
+      const [info, f] = await Promise.all([json(`${ROOT}/${dir}/info.json`), fit(`${ROOT}/${id}/fit.json`)]), meta: GridMeta = await json(info.meta);
+      if (live) setGot(g => ({ ...g, [id]: f?.bodies ? { bodies: f.bodies, centre: meta.centre, body: info.body } : 'none' }));
+    })().catch(() => {});   // no connection: the main 3D stays
+    return () => { live = false; };
+  }, [id, dir, got]);
+  const t = id ? got[id] : null, color = tee?.color ?? null;
+  return useMemo(() => {
+    if (!t || t === 'none') return null;
+    const at = teeAlone(height, bust, Object.keys(t.bodies)); if (!at || (t.bodies[at.key].stretch_p95 ?? 0) > KNIT_STRETCH_MAX) return null;
+    return { height: at.height, bust: at.bust, over: { garment: `${ROOT}/${id}`, key: at.key, centre: t.centre, bodyDir: t.bodies[at.key].pose === 'apose' ? `${t.body}_apose` : t.body, color } };
+  }, [t, height, bust, id, color]);
+}
+export function WomenTeeView({ tee, looks, look, tone, height, bust }: { tee: NonNullable<TeeAlone>; looks: LookIndex; look: LabLook; tone: SkinToneId | null; height: number; bust: number }) {
+  const dress = useMemo<Dress>(() => ({ key: JSON.stringify([look, tone]), tint: skinTint(looks, tone), put: (T, own, P, E, still, shirt) => lookFor(T, own, P, E, look, true, tone, still, shirt) }), [looks, look, tone]);
+  const lookProp = useMemo(() => ({ idx: looks, hair: look.hair, hairColor: look.hairColor, skin: looks.default.skin }), [looks, look]), { over } = tee;
+  return <><View key="tee" garment={over.garment} top color={over.color} dress={dress} look={lookProp} bodyKey={over.key} centre={over.centre} bodyDir={over.bodyDir} heightM={tee.height / 100} />
+    {(tee.height !== Math.round(height) || Math.abs(tee.bust - bust) >= 2) && <p className="pointer-events-none absolute bottom-3 left-3 max-w-[60%] rounded-lg px-2 py-1.5 text-[10px] leading-snug shadow-sm sm:px-3 sm:py-2 sm:text-xs" style={{ background: '#fff', color: '#0B1957' }}>Shown on the nearest body: {tee.height} cm, bust {Math.round(tee.bust)}. You: {Math.round(height)} cm, bust {Math.round(bust)}.</p>}</>;
 }
 const TEE_NOTE = { loading: 'Putting the tee on…', small: 'This tee size is too small to put on, so the pants are shown with a basic top.',
   none: 'This tee was not simulated for the body you see, so the pants are shown with a basic top.', failed: 'The tee could not be loaded, so the pants are shown with a basic top. Check your connection, then tap another size and back.' };
