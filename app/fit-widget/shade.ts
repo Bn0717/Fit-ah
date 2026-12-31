@@ -139,7 +139,7 @@ export function hairShadow(P: ArrayLike<number>, hair: { P: ArrayLike<number>; i
       const x = (at(P, i, U) - u0) / CELL, y = (at(P, i, V) - v0) / CELL, d = at(P, i, L); let hit = 0;
       for (let j = -2; j <= 2; j += 2) for (let e = -2; e <= 2; e += 2) {   // 3 mm each way: no jagged edge between the skin's own points
         const X = Math.round(x + e), Y = Math.round(y + j); if (X < 0 || Y < 0 || X >= w || Y >= H) continue;
-        const far = map[Y * w + X] - d; if (far > 0.0015 && far < reach) hit += 1 - (far / reach) ** 2;
+        const far = map[Y * w + X] - d; if (far > 0.0015 && far < reach) hit += Math.min(1, far / 0.008) * (1 - (far / reach) ** 2);   // hair lying flat on the skin throws hardly any (a brown band beside a ponytail)
       }
       out[i] += hit / 9 / DIRS.length;
     }

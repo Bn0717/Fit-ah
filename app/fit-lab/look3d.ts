@@ -244,8 +244,8 @@ function looseOn(THREE: any, hp: Loaded, hair: any, skin: any, P: Float32Array, 
       flows.set(t, f = { ...paintedFlow(px, FLOW), mean: mean.map(v => v / Math.max(1, n)) }); }
     out.push(hairsMesh(THREE, looseHairs(o.geometry.attributes.position.array, o.geometry.attributes.uv.array, o.geometry.index.array, f, FLOW, c, top), c, colour || shade.recolour ? shade.base : f.mean));
   });
-  const near = skin.geometry.attributes.nearHair?.array;
-  if (near) out.push(hairsMesh(THREE, hairlineHairs(P, I, near, c, c[1], top[1] - 0.042), c, root));
+  const near = skin.userData.near;
+  if (near) out.push(hairsMesh(THREE, hairlineHairs(P, I, near, c, c[1] - (id === 'ponytail01' ? 0.02 : 0), top[1] - (id === 'ponytail01' ? 0.02 : 0.042), id === 'ponytail01' ? 2200 : 700), c, root));
   if (near && id === 'bob02') out.push(hairsMesh(THREE, wisps(P, I, near, c, c[1], 0.035), c, colour || shade.recolour ? shade.base : root));   // the only one with a straight edge on the forehead
   return out;
 }
@@ -266,7 +266,10 @@ function dressHead(THREE: any, own: Head, P: Float32Array, E: Float32Array | nul
   // painted on the skin: the soft hairline round the hair's roots, or the whole scalp for a buzz cut, and a beard
   const skin = own.skin.userData, beard = L.beard !== 'none' && !!E, buzz = L.hair === 'buzz' && !!E, near = hp && style && !buzz ? style.id : '';
   const put = (name: string, a: Float32Array) => own.skin.geometry.setAttribute(name, new THREE.BufferAttribute(a, 1));
-  if ((skin.nearKey ?? '') !== near) { skin.nearKey = near; put('nearHair', !near ? new Float32Array(P.length / 3) : softNape(nearHair(P, I, hp!.pk.scalp), P, fr.o)); }
+  if ((skin.nearKey ?? '') !== near) {
+    skin.nearKey = near; const a = !near ? new Float32Array(P.length / 3) : softNape(nearHair(P, I, hp!.pk.scalp), P, fr.o);
+    skin.near = a; put('nearHair', women ? a.map(v => v > 1 ? v : v ** 2.4) : a);   // hers: a narrow shade; the wide one was a flat brown band at the temples (31 Dec 2026)
+  }
   // short hairs drawn on the skin: a beard and a buzz cut
   const shortKey = `${beard ? L.beard : ''}|${buzz}`;
   if ((skin.shortKey ?? '|false') !== shortKey) {

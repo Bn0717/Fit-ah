@@ -420,7 +420,7 @@ function hairShadeOn(THREE: typeof import('three'), skin: import('three').Mesh, 
     const at: number[] = []; for (let i = 0; i < P.length / 3; i++) if (P[i * 3 + 1] > lo - 0.06) at.push(i);
     const pick = (A: Float32Array) => Float32Array.from(at.flatMap(i => [A[i * 3], A[i * 3 + 1], A[i * 3 + 2]])), Q = pick(P), [v] = skyShade([{ P: Q, N: pick(N) }], hair, 0.004, 0.01), cast = hairShadow(Q, [...sheets.values()]);
     // the thrown shadow is a little warm: light still comes through skin, red the most
-    at.forEach((i, j) => { const f = 1 - 0.55 * (1 - v[j]); for (let a = 0; a < 3; a++) c[i * 3 + a] = own[i * 3 + a] * f * (1 - [0.62, 0.69, 0.72][a] * cast[j]); });
+    at.forEach((i, j) => { const f = 1 - 0.3 * (1 - v[j]); for (let a = 0; a < 3; a++) c[i * 3 + a] = own[i * 3 + a] * f * (1 - [0.5, 0.57, 0.6][a] * cast[j]); });
   }
   g.getAttribute('color').needsUpdate = true;
 }
