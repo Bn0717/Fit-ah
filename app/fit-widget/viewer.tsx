@@ -316,6 +316,36 @@ ${sewn?.seams && still ? `	float gather = 0.0019 * max(mix(vSeam.x < 0.0 ? 0.45 
   };
   mat.customProgramCacheKey = () => `fitah-inside ${inside.glow} ${inside.shade} ${inside.hem ?? ''} ${overM} ${sheen} ${folds} ${!!sewn} ${sewn?.seams?.neck.map(v => v.toFixed(3))} ${still}`;
 }
+/** The small folds of worn pants the simulated sheet is too smooth for (a print hid what shading it had, 31 Dec 2026): long ones down the leg, short
+ *  ones across behind the knee's height and where the leg meets the shoe. Light only: no point moves. lo, hi = the pants' lowest and highest point (m). */
+function legFolds(mat: import('three').Material, lo: number, hi: number) {
+  const before = mat.onBeforeCompile, key = mat.customProgramCacheKey();
+  mat.onBeforeCompile = (sh, renderer) => {
+    before.call(mat, sh, renderer); sh.uniforms.legSpan = { value: [lo, hi] };
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vLeg;').replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvLeg = position;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+varying vec3 vLeg;
+uniform float legSpan[2];
+float legHash(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }
+float legNoise(vec3 p) {
+	vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(mix(legHash(i), legHash(i + vec3(1, 0, 0)), f.x), mix(legHash(i + vec3(0, 1, 0)), legHash(i + vec3(1, 1, 0)), f.x), f.y),
+		mix(mix(legHash(i + vec3(0, 0, 1)), legHash(i + vec3(1, 0, 1)), f.x), mix(legHash(i + vec3(0, 1, 1)), legHash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+}
+float legRidge(vec3 q) { float n = 2.0 * legNoise(q) - 1.0, v = 1.0 - sqrt(n * n + 0.03); return v * v; }   // a round top: a sharp one looked like bent card
+float legHigh(vec3 p) {   // height in m
+	float at = (p.y - legSpan[0]) / (legSpan[1] - legSpan[0]), side = abs(p.x), knee = exp(-pow((at - 0.42) / 0.09, 2.0)), foot = 1.0 - smoothstep(0.04, 0.17, at);
+	vec3 bend = vec3(1.4 * legNoise(p * vec3(8.0, 7.0, 8.0) + 15.0));
+	float down = legRidge(vec3(p.x * 30.0, p.y * 3.0, p.z * 24.0) + bend + 40.0) * smoothstep(0.3, 0.7, legNoise(p * vec3(9.0, 5.0, 9.0) + 71.0)) * (1.0 - smoothstep(0.8, 0.95, at));
+	float across = legRidge(vec3(p.x * 9.0, (p.y + 0.5 * side) * 34.0, p.z * 9.0) + bend + 90.0) * smoothstep(0.3, 0.65, legNoise(p * vec3(12.0, 9.0, 12.0) + 33.0));
+	return 0.0065 * down + 0.0034 * across * max(knee, foot);
+}`).replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+	{ float k = 0.002, h = legHigh(vLeg); vec3 lean = vec3(legHigh(vLeg + vec3(k, 0, 0)), legHigh(vLeg + vec3(0, k, 0)), legHigh(vLeg + vec3(0, 0, k))) - h;
+	normal = normalize(normal - mat3(viewMatrix) * (lean / k)); diffuseColor.rgb *= 0.93 + min(0.07, 22.0 * h); }   // the dips between folds are a little in the shade
+`);
+  };
+  mat.customProgramCacheKey = () => `${key} legs`;
+}
 /** How strongly a tee's loose folds are drawn: none up to 10 cm of spare cloth round her waist, all from 28 cm. */
 const hangs = (tee: ArrayLike<number>, skin: ArrayLike<number>) => { const t = Math.min(1, Math.max(0, (spareCloth(tee, skin) - 10) / 18)); return t * t * (3 - 2 * t); };
 function build(THREE: typeof import('three'), L: Loaded, sh: Shape, tex: Map<string, Tex | null>, inside: Inside | null = null, overM = 0, sheen = 0, folds = 0, sewn: Sewn | null = null, spare = 0) {
@@ -822,6 +852,10 @@ export function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, fr
         topM.visible = false;
       }
       g.add(bodyG); const lower = build(THREE, pantsL, gD, pantsT, INSIDE[soft && top ? (full ? 'room' : 'shaded') : 'lit'], top ? OVER : 0, soft && !top ? SHEEN : 0, alone ? FOLDS : 0, soft && top ? sewn(pantsL, gD.P, alone) : null, alone ? hangs(gD.P, partAt(bodyL, bodyD.P, 0)) : 0); lower.name = alone ? 'tee' : 'pants'; g.add(lower);
+      if (full && soft && !alone) {   // the women's fitting room
+        let lo = Infinity, hi = -Infinity; for (let i = 1; i < gD.P.length; i += 3) { lo = Math.min(lo, gD.P[i]); hi = Math.max(hi, gD.P[i]); }
+        lower.children.forEach(o => legFolds((o as import('three').Mesh).material as import('three').Material, lo, hi));
+      }
       if (alone && heatP) {
         // no numbers for this size: the plain tee, and it is said (a missing file took the whole picture away)
         const file = await heatP.catch(() => null); if (dead) { disposeTree(g); return; }
