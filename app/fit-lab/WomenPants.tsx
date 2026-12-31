@@ -101,10 +101,10 @@ export function useTeeAlone(tee: Tee, height: number, bust: number): TeeAlone {
     return { height: at.height, bust: at.bust, over: { garment: `${ROOT}/${id}`, key: at.key, centre: t.centre, bodyDir: t.bodies[at.key].pose === 'apose' ? `${t.body}_apose` : t.body, color } };
   }, [t, height, bust, id, color]);
 }
-export function WomenTeeView({ tee, looks, look, tone, height, bust }: { tee: NonNullable<TeeAlone>; looks: LookIndex; look: LabLook; tone: SkinToneId | null; height: number; bust: number }) {
+export function WomenTeeView({ tee, looks, look, tone, height, bust, heat }: { heat: boolean; tee: NonNullable<TeeAlone>; looks: LookIndex; look: LabLook; tone: SkinToneId | null; height: number; bust: number }) {
   const dress = useMemo<Dress>(() => ({ key: JSON.stringify([look, tone]), tint: skinTint(looks, tone), put: (T, own, P, E, still, shirt) => lookFor(T, own, P, E, look, true, tone, still, shirt) }), [looks, look, tone]);
   const lookProp = useMemo(() => ({ idx: looks, hair: look.hair, hairColor: look.hairColor, skin: looks.default.skin }), [looks, look]), { over } = tee;
-  return <><View key="tee" garment={over.garment} top color={over.color} dress={dress} look={lookProp} bodyKey={over.key} centre={over.centre} bodyDir={over.bodyDir} heightM={tee.height / 100} />
+  return <><View key="tee" garment={over.garment} heat={heat} top color={over.color} dress={dress} look={lookProp} bodyKey={over.key} centre={over.centre} bodyDir={over.bodyDir} heightM={tee.height / 100} />
     {(tee.height !== Math.round(height) || Math.abs(tee.bust - bust) >= 2) && <p className="pointer-events-none absolute bottom-3 left-3 max-w-[60%] rounded-lg px-2 py-1.5 text-[10px] leading-snug shadow-sm sm:px-3 sm:py-2 sm:text-xs" style={{ background: '#fff', color: '#0B1957' }}>Shown on the nearest body: {tee.height} cm, bust {Math.round(tee.bust)}. You: {Math.round(height)} cm, bust {Math.round(bust)}.</p>}</>;
 }
 const TEE_NOTE = { loading: 'Putting the tee on…', small: 'This tee size is too small to put on, so the pants are shown with a basic top.',

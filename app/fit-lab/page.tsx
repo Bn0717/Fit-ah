@@ -855,8 +855,8 @@ function FitLab({ women, startOpen, onBody }: { women: boolean; startOpen: boole
   const herTee = React.useMemo(() => (herPantsOn && shirtOn && teeDir ? { dir: teeDir, size, color: teeHex } : null), [herPantsOn, shirtOn, teeDir, size, teeHex]);
   const teeOver = useTeeOver(herTee, herPants, herWant.bust);
   useEffect(() => { if (women && shirtOn && herTees && !teeDir) setJeansSize(null); }, [women, shirtOn, herTees, teeDir]);
-  // a tee alone in the plain view: the same picture as with pants (fit map, catwalk and the exact simulation stay in the main 3D)
-  const loneTee = React.useMemo(() => (women && roomOpen && !herPantsOn && !jeansSize && shirtOn && teeDir && mode === 'fabric' && !walking && !exact?.showing ? { dir: teeDir, size, color: teeHex } : null), [women, roomOpen, herPantsOn, jeansSize, shirtOn, teeDir, mode, walking, exact?.showing, size, teeHex]);
+  // a tee alone, plain or as fit map: the same picture as with pants (catwalk and the exact simulation stay in the main 3D)
+  const loneTee = React.useMemo(() => (women && roomOpen && !herPantsOn && !jeansSize && shirtOn && teeDir && !walking && !exact?.showing ? { dir: teeDir, size, color: teeHex } : null), [women, roomOpen, herPantsOn, jeansSize, shirtOn, teeDir, walking, exact?.showing, size, teeHex]);
   const teeAlone = useTeeAlone(loneTee, height, chest), teePic = !!teeAlone && !!looks && !!look && !noLooks;
   useEffect(() => { sceneRef.current.paused = !roomOpen || herPantsOn || teePic; }, [roomOpen, herPantsOn, teePic]);
   const varDelta = (v: Variant, m: keyof ShirtNums) => {
@@ -1081,7 +1081,9 @@ function FitLab({ women, startOpen, onBody }: { women: boolean; startOpen: boole
   };
   const shRange = sb?.ok ? [Math.ceil(sb.range.shoulder[0] * 2) / 2, Math.floor(sb.range.shoulder[1] * 2) / 2] : null;
   const wRange = sb?.ok ? [Math.ceil(sb.range.waist[0]), Math.floor(sb.range.waist[1])] : null;
-  const ease = bodyNow && shirtNow ? shirtNow.chest - bodyNow.chest : null;
+  // her tee pulled wide over the bust has no more room for it: the chest of the tee as sold counts, or a smaller one if it lies in folds
+  const atRest = (sz: Size, cm: number) => (women && meta?.chart[sz] ? Math.min(cm, meta.chart[sz].chest * 2) : cm);
+  const ease = bodyNow && shirtNow ? atRest(size, shirtNow.chest) - bodyNow.chest : null;
   // style tier: chest ease as % of the body chest (the Gon Tee has a dropped shoulder, so "Oversized" is allowed)
   const verdictOf = (e: number) => fitTier(e, bodyNow?.chest ?? 100).label;
   const colorOf = (e: number) => fitTier(e, bodyNow?.chest ?? 100).color;
@@ -1096,7 +1098,8 @@ function FitLab({ women, startOpen, onBody }: { women: boolean; startOpen: boole
     if (!m || !sh || !bodyNow || !Object.keys(w).every(k => sh[k])) return [sz, null];
     const g = m.shirt_var_grid?.[sz as Size];
     const vd = (v: Variant) => g && Object.keys(w).every(k => g[k]?.[v]) ? blend(w, k => g[k][v]!.chest_cm) : (m.shirt_var?.[sz as Size]?.[v]?.chest_cm ?? 0);
-    const e = blend(w, k => sh[k].chest_cm) + VARIANTS.reduce((t, v) => t + (sb?.vw[v] ?? 0) * vd(v), 0) - bodyNow.chest;
+    const on = blend(w, k => sh[k].chest_cm) + VARIANTS.reduce((t, v) => t + (sb?.vw[v] ?? 0) * vd(v), 0), chart = women ? m.chart?.[sz as Size]?.chest : undefined;
+    const e = (chart ? Math.min(on, chart * 2) : on) - bodyNow.chest;
     return [sz, { ease: e, verdict: verdictOf(e), color: colorOf(e) }];
   })) as SizeFit;
   const sizeFit = fitsOf(meta, topSizes);
@@ -1440,7 +1443,7 @@ function FitLab({ women, startOpen, onBody }: { women: boolean; startOpen: boole
           {/* absolute: the canvas's own pixel size never feeds back into the layout */}
           <canvas ref={canvasRef} className="absolute inset-0 block h-full w-full touch-none" />
           {herPantsOn && roomOpen && <WomenPantsView tee={teeOver} p={herPants} size={jeansSize!} belt={belt} looks={looks} look={look} noLooks={noLooks} tone={skinTone} height={herH} leg={herLeg} />}
-          {teePic && <WomenTeeView tee={teeAlone!} looks={looks!} look={look!} tone={skinTone} height={height} bust={chest} />}
+          {teePic && <WomenTeeView tee={teeAlone!} looks={looks!} look={look!} tone={skinTone} height={height} bust={chest} heat={mode === 'fit'} />}
             {(loading || error) && (
                 <div className="absolute inset-0 flex items-center justify-center text-sm" style={{ color: error ? C.red : C.navy }}>
                   {error || <ModelSkeleton />}

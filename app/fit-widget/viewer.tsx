@@ -2,7 +2,8 @@
 // The 3D picture of one garment on one simulated body, as light files (scripts/fitlab/split_bodies.mjs): used by the shop
 // widget (page.tsx) and by the fitting room for women's pants. One WebGL renderer for every view on the page.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { layerShirtOverPants, pushOutside, pushOutsideLegs } from '../fit-lab/engine';
+import { FABRIC, FIT_COLLISION_CM, FIT_CONTACT_CM, FIT_LEGEND, layerShirtOverPants, pushOutside, pushOutsideLegs } from '../fit-lab/engine';
+import { heatLook, heatOf } from './heat';
 import { crashedBefore, lastCrash, note, reloadLighter } from './crashGuard';
 import { beltGroup, type BeltLoop } from './beltMesh';
 import { drawRound, roundFresh } from './round';
@@ -574,7 +575,7 @@ function setContent(s: Stage, g: import('three').Group | null) {
 // look (women): hair / brows / skin tone on the body, and the picture framed from the hair down to below the hem
 /** key: the tee's own body (outfit.ts); color: the colour she chose (null = the tee's own) */
 export type Over = { garment: string; key: string; centre: string; bodyDir: string; color: string | null };
-export function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, frame, side, onReach, dress, belt = false, over = null, color = null }: { color?: string | null; over?: Over | null; belt?: boolean; dress?: Dress | null; side?: { back: boolean; turn: () => void }; garment: string; top: boolean; bodyKey: string; centre: string; bodyDir: string; heightM: number; look?: LookProp | null; frame?: { bot?: number; r?: number; wide: boolean } | null; onReach?: (bot: number, r: number) => void }) {
+export function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, frame, side, onReach, dress, belt = false, over = null, color = null, heat = false }: { heat?: boolean; color?: string | null; over?: Over | null; belt?: boolean; dress?: Dress | null; side?: { back: boolean; turn: () => void }; garment: string; top: boolean; bodyKey: string; centre: string; bodyDir: string; heightM: number; look?: LookProp | null; frame?: { bot?: number; r?: number; wide: boolean } | null; onReach?: (bot: number, r: number) => void }) {
   const ref = useRef<HTMLDivElement>(null); const [err, setErr] = useState(''), [lookErr, setLookErr] = useState(false);
   const stage = useRef<Promise<Stage | null> | null>(null);
   const lookRef = useRef<LookProp | null>(null), dressRef = useRef<Dress | null>(null), colourRef = useRef<string | null>(null), full = !!dress;
@@ -656,6 +657,7 @@ export function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, fr
       if (b.base.parts[0].texture) urls.push(`${b.dir}/${b.base.parts[0].texture}`);
       for (const u of urls) { const v = prefetchTex(u); if (v) early.push(v); }
     }).catch(() => {});
+    const heatP = heat ? once(`heat ${garment} ${bodyKey}`, () => gunzip(`${garment}/heat_${bodyKey}.bin.gz`)) : null; heatP?.catch(() => {});   // the fit map's numbers for this size and body
     const teeBase = tee && loadBase(tee.garment); teeBase?.catch(() => {});
     (async () => {
       const s = await ready; if (!s || dead) return;
@@ -764,6 +766,10 @@ export function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, fr
         topM.visible = false;
       }
       g.add(bodyG); const lower = build(THREE, pantsL, gD, pantsT, INSIDE[soft && top ? 'shaded' : 'lit'], top ? OVER : 0, soft && !top ? SHEEN : 0, alone ? FOLDS : 0, soft && top ? sewn(pantsL, gD.P, alone) : null); lower.name = alone ? 'tee' : 'pants'; g.add(lower);
+      if (alone && heatP) {
+        const file = await heatP, h = shapeCached(`heat ${garment} ${bodyKey}`, () => heatOf(file, decode(pantsP).P, wholeIdx(pantsL), FIT_COLLISION_CM.jersey, i => (sewn(pantsL, gD.P, true).seams?.d[i * 3] ?? 1) < 0)); let vo = 0; if (dead) { disposeTree(g); return; }
+        pantsL.base.parts.forEach((p, i) => { const m = lower.children.find(o => o.userData.part === i) as import('three').Mesh | undefined; if (m) { m.geometry.setAttribute('heat', new THREE.BufferAttribute(h.slice(vo * 2, (vo + p.verts) * 2), 2)); heatLook(m.material as import('three').MeshStandardMaterial, FIT_LEGEND.map(q => q[0]), { ...FABRIC.jersey, collision: FIT_COLLISION_CM.jersey, contact: FIT_CONTACT_CM }); } vo += p.verts; });
+      }
       if (alone) { dye(lower, colourRef.current); const skin = bodyG.children.find(o => o.userData.part === 0) as import('three').Mesh, pos = partAt(bodyL, bodyD.P, 0).slice(), nor = bodyD.N[0]!.slice(); feetIn(pos, nor); skin.geometry.setAttribute('position', new THREE.BufferAttribute(pos, 3)); skin.geometry.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
         const at = parts.findIndex(p => p.mesh === 'Pants'), legs = bodyG.children.find(o => o.userData.part === at) as import('three').Mesh | undefined;
         if (legs) { const Q = partAt(bodyL, bodyD.P, at).slice(), edge = levelAnkles(Q); legs.geometry.setAttribute('position', new THREE.BufferAttribute(Q, 3)); jerseyLegs(legs.material as import('three').MeshStandardMaterial, edge, 0.275 * heightM); }
@@ -825,7 +831,7 @@ export function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, fr
       // early pictures this picture never made: their bytes are let go (a later load downloads them again)
       for (const u of early) if (!cache.has(`tex ${u}`)) cache.delete(`texfile ${u}`);
     };
-  }, [garment, top, bodyKey, centre, ownBody, heightM, soft, full, belt, overG, overK, overC, overB]);
+  }, [garment, top, bodyKey, centre, ownBody, heightM, soft, full, belt, overG, overK, overC, overB, heat]);
   // another colour on the same tee: only its fabric changes, she keeps her pose and her hair
   useEffect(() => { let live = true; stage.current?.then(s => { const T = s?.content?.getObjectByName('tee'); if (live && s && T) { dye(T, overColor); s.render(); } }).catch(() => {}); return () => { live = false; }; }, [overColor]);
   // the page's shared frame changed (another card reported its reach): only the camera moves
