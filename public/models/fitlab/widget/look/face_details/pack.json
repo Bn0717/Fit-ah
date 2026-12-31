@@ -1,0 +1,40 @@
+{
+ "id": "face_details",
+ "parts": [
+  {
+   "name": "eyebrows",
+   "verts": 124,
+   "indices": 576,
+   "texture": "tex_0.webp",
+   "alphaTest": 0.3,
+   "transparent": true,
+   "opacity": 0.85
+  },
+  {
+   "name": "eyelashes",
+   "verts": 250,
+   "indices": 1104,
+   "texture": "tex_1.webp",
+   "color": [
+    0.12,
+    0.1,
+    0.1
+   ],
+   "alphaTest": 0.15
+  },
+  {
+   "name": "eyes",
+   "verts": 96,
+   "indices": 516,
+   "texture": "tex_2.webp",
+   "roughness": 0.18,
+   "opaque": true,
+   "color": [
+    0.8,
+    0.76,
+    0.7
+   ]
+  }
+ ],
+ "layout": "per part: uint16 indices, uint16 uv x2 (/65535), 6 float32 (min xyz, step xyz) + uint16 xyz = head-frame local position"
+}

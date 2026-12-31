@@ -12,7 +12,7 @@
 
 import { ModelSkeleton } from '@/components/ui/Skeleton';
 import { WardrobeSkeleton } from '@/components/ui/PageSkeletons';
-import { getAvatar } from '@/lib/firebase/firestore';
+import { getAvatar, saveSkinTone } from '@/lib/firebase/firestore';
 import { SavedSizeControl } from './SavedSizeControl';
 import { useSizePreferences } from './useSizePreferences';
 import { initialSize, recommendedTop, recommendedBottom, brandBodySize } from './sizePreferences';
@@ -23,25 +23,42 @@ import type { StoredItem, StoredUvMap } from './wardrobeStorage';
 import { useAuth } from '@/lib/contexts/AuthContext';
 import { loadImage, loadRef, makeTexture, type Ref, type Result } from './colourway';
 import { makePantsTexture, loadPantsRef, type PantsResult, type PantsOutline } from './pantsSwap';
-import { applyStaticLayers, elasticBandColor, blendFitAttribute, selectWalk, loadPacked, fetchBin, cpuMorphed, pushOutside, layerShirtOverPants, joinParts, shirtShapeOk, fitColor, fitTier, FIT_LEGEND, applyColourway, applyPantsSkin, SIZES, VARIANTS, gridWeights, blend, clamp, makeTrack, applyFrame, refreshWalkNormals, rootPath, solveBody,
-  type Size, type ViewMode, type GridMeta, withShirt, type ShirtProduct, type Tape, type ShirtNums, type Variant, type ProductWalk, type WalkTrack, type JeansSim, type JeansBody, jeansVarWeights } from './engine';
+import { applyStaticLayers, refreshStaticNormals, elasticBandColor, blendFitAttribute, selectWalk, loadPacked, fetchBin, cpuMorphed, pushOutside, pushOutsideLegs, shirtShapeOk, fitColor, fitTier, FIT_LEGEND, applyColourway, applyPantsSkin, SIZES, VARIANTS, gridWeights, blend, clamp, makeTrack, solveBody,
+  type Size, type ViewMode, type GridMeta, withShirt, type ShirtProduct, type Tape, type ShirtNums, type Variant, type ProductWalk, type WalkTrack, type JeansSim, type JeansBody, jeansVarWeights, shirtPose, shirtGrid } from './engine';
+import { guessTape } from './pantsBody';
+import { again } from './download';
+import { KNIT_STRETCH_MAX } from '../fit-widget/outfit';
+import { useTeeAlone, useTeeOver, useWomenBottoms, useWomenPants, useWomenTees, WomenPantsPanel, WomenPantsView, WomenTeeView, skinTint } from './WomenPants';
+import { dyeOne, sewTee } from '../fit-widget/viewer';
 import { WardrobeGrid, AddItemModal, ItemModal, PantsModal, type PantsChart, type PantsSizeFit, loadStored, storeItem, unstoreItem, type LabItem, type SizeFit } from './Wardrobe';
 import { XIN_GRID_DIR, xinWalkAssets } from './xinAssets';
-import { BODY_GRID_DIR, BODY_WALK_DIR, GRID_META_URL, PRODUCTS_INDEX_URL, TOPS_INDEX_URL, GON as GON_FILES, XIN } from './paths';
-import { applySkinTone, isSkinTone, realisticSkin } from './skinTone';
-import { useTopColours, currentHex, applyTopColour, ColourSwatches, pantsSwatches, pantsColourFiles, loadPantsColour, pantsTint, type PantsColour } from './ColourSwatches';
+import { BODY_GRID_DIR, BODY_WALK_DIR, WOMEN_WALK_DIR, GRID_META_URL, WOMEN_BODY_DIR, WOMEN_ARMSDOWN_DIR, PRODUCTS_INDEX_URL, TOPS_INDEX_URL, GON as GON_FILES, XIN } from './paths';
+import { applySkinTone, isSkinTone, realisticSkin, type SkinToneId } from './skinTone';
+import { SkinTonePicker } from './SkinTonePicker';
+import { LookPicker } from './LookPicker';
+import { applyLabLook, releaseLook, applyWalkLook, followHead, loadLooks, readLabLook, saveLabLook, type LabLook } from './look3d';
+import type { LookIndex } from '../fit-widget/look';
+import { roomFloor, roomLight } from '../fit-widget/light';
+import { trainers, walkShoeAt } from '../fit-widget/shoe';
+import { jerseyLegs, levelAnkles } from '../fit-widget/bandeau';
+import { type GarmentColour } from './garmentColour';
+import { useTopColours, currentHex, applyTopColour, ColourSwatches, pantsSwatches, pantsColourFiles, loadPantsColour, pantsTint, colourCard, userColourProduct, topTint, type PantsColour, type PantsColours } from './ColourSwatches';
 import { hideCoveredFeet } from './bodyCover';
-import { jeansState, wornBody, type PantsData } from './jeansFit';
+import { setBodyPose } from './armsPose';
+import { bodyRelativePantsAll, shirtOffSkin } from './pantsBlend';
+import { jeansState, wornBody, type PantsData, type TapeMeasures } from './jeansFit';
+import { makeRunway, playWalk } from './walkMotion';
+import { keepUnderTop } from './underTop';
 import { useStored, matchChart, notSimText, OutfitCard, UserGuideModal, type Outfit, type SizeChartData, type SizeMatch } from './WardrobeExtras';
 // a pants product made by blender/new_pants.sh (public/models/fitlab/brands/<brand>/<id>/product.json, listed in brands/index.json)
 // a pants photo swap: new photos on the simulated Xin jeans (pantsSwap.ts)
-type PantsItem = { id: string; brand: string; name: string; frontUrl: string; backUrl: string; tex?: { front: PantsResult; back: PantsResult }; chart?: SizeChartData };
+type PantsItem = { colours?: GarmentColour[]; id: string; brand: string; name: string; frontUrl: string; backUrl: string; tex?: { front: PantsResult; back: PantsResult }; chart?: SizeChartData };
 const PANTS_REF = XIN.outline;
 // OFF for now (user wants to see any pants on the Xin pattern); set true to refuse a different cut again
 const CHECK_SAME_CUT = false;
 // tops: most fabric stretch (95th percentile, % over the pattern) a size can show and still be worn. Measured on the
 // Uniqlo tees: sizes that fit stretch at most ~15 %; sizes 20+ cm too small for the chest 40-87 % (would not go on)
-const SHIRT_STRETCH_MAX = 25;
+const SHIRT_STRETCH_MAX = KNIT_STRETCH_MAX;
 const SAME_CUT_MAX = 0.05;   // mean proportion difference allowed vs the Xin outline (pantsSwap.ts compare): Xin's own photos 0.7-1.6 %, Stallion (another cut) 6.6-7.5 %
 type PantsProduct = { source?: Record<string, Record<string, string>>; walk?: ProductWalk; id: string; name: string; brand: string; fabric: string; dir: string; belt: Record<string, JeansSim>; drop: Record<string, JeansSim>; waist_type?: string; elastic_stretch?: number | null; colours?: PantsColour[]; base_colour?: string };
 
@@ -74,24 +91,44 @@ export default function FitLabPage() {
   if (loading || !user) {
     return <WardrobeSkeleton />;
   }
-  return <FitLab key={user.uid} />;
+  return <FitLabBody key={user.uid} />;
 }
 
-function FitLab() {
+// Men's / women's body: each is its own fitting room (clothes, sizes, 3D scene). Switching swaps it in place, with the fitting
+// room still open; the address keeps ?body=women so a reload or a shared link shows the same one.
+function FitLabBody() {
+  const [women, setWomen] = useState(() => new URLSearchParams(window.location.search).get('body') === 'women');
+  const [open, setOpen] = useState(false);
+  const address = (w: boolean) => {
+    const u = new URL(window.location.href); if (w) u.searchParams.set('body', 'women'); else u.searchParams.delete('body');
+    try { if (u.href !== window.location.href) history.replaceState(history.state, '', u); } catch { /* history blocked */ }
+  };
+  const pick = (w: boolean) => { address(w); setOpen(true); setWomen(w); };
+  // closing the room goes one step back in the history, to an address written before the switch
+  useEffect(() => { const fix = () => address(women); window.addEventListener('popstate', fix); return () => window.removeEventListener('popstate', fix); }, [women]);
+  return <FitLab key={women ? 'women' : 'men'} women={women} startOpen={open} onBody={pick} />;
+}
+
+function FitLab({ women, startOpen, onBody }: { women: boolean; startOpen: boolean; onBody: (women: boolean) => void }) {
   const { user } = useAuth();
   const userId = user!.uid;
-  const sizeRecords = useSizePreferences(userId);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const allSizes = useSizePreferences(userId);
+  // the same product is sold for men and women: her saved sizes are kept apart from his
+  const sizeRecords = women ? { ...allSizes, sizes: Object.fromEntries(Object.entries(allSizes.sizes).filter(([k]) => k.endsWith('__women')).map(([k, v]) => [k.slice(0, -7), v])),
+    saveSize: (id: string, z: string | null) => allSizes.saveSize(`${id}__women`, z) } : allSizes;
+  const canvasRef = useRef<HTMLCanvasElement>(null), lookCard = useRef<HTMLElement>(null);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const sceneRef = useRef<any>({});
+  // the women's bodies (/fit-lab?body=women, Dec 2026 preview): their own body grid and the women's sims of the brand
+  // tops; the TNT Gon tee, the jeans, the catwalk and photo garments are men's-only so far and are left out
   const [baseMeta, setMeta] = useState<GridMeta | null>(null);       // the body grid (+ the TNT Gon tee's numbers)
   const [size, setSize] = useState<Size>('M');
   const [mode, setMode] = useState<ViewMode>('fabric');
   const [shirtOn, setShirtOn] = useState(true);                       // false = shirt taken off (bare body)
   const [jeansSize, setJeansSize] = useState<string | null>(null);   // null = basic pants
-  const [belt, setBelt] = useState(false);                            // jeans held up by a belt
+  const [belt, setBelt] = useState(women);                            // jeans held up by a belt
   // which pants: the Xin jeans (grid data in meta) or a product made by blender/new_pants.sh (size chart + photos)
-  const [pantsId, setPantsId] = useState('xin');
+  const [pantsId, setPantsId] = useState(women ? '' : 'xin');
   const [pantsItems, setPantsItems] = useState<PantsItem[]>([]);
   const [pantsLoading, setPantsLoading] = useState<string[]>([]);
   const [openPants, setOpenPants] = useState<LabItem | null>(null);     // bottoms item window
@@ -109,7 +146,7 @@ function FitLab() {
     return () => { alive = false; };
   }, [products]);
   // products flagged "hidden" in products/index.json (not ready for shoppers yet, e.g. simulated on one body only) are left out
-  useEffect(() => { fetch(PRODUCTS_INDEX_URL).then(r => r.ok ? r.json() : []).then(l => setProducts(l.filter((p: { hidden?: boolean }) => !p.hidden))).catch(() => {}); }, []);
+  useEffect(() => { if (women) return; fetch(PRODUCTS_INDEX_URL).then(r => r.ok ? r.json() : []).then(l => setProducts(l.filter((p: { hidden?: boolean }) => !p.hidden))).catch(() => {}); }, [women]);
   useEffect(() => {
     const it = products.find(p => p.id === openPants?.id);
     if (!it) { setOpenProduct(null); return; }
@@ -128,22 +165,25 @@ function FitLab() {
   const [exact, setExact] = useState<{ id?: string; step?: string; pct?: number; msg?: string; glb?: string | null;
     body?: Record<string, number>; shirt?: Record<string, number | null>; size?: string; showing?: boolean; error?: string } | null>(null);
 
-  const [height, setHeight] = useState(175);
+  const [height, setHeight] = useState(women ? 160 : 175);
   const [hasProfile, setHasProfile] = useState(false);
-  const [chest, setChest] = useState(101);
+  const [chest, setChest] = useState(women ? 84 : 101);
   const [shoulder, setShoulder] = useState<number | null>(null);   // null = this body's natural value
   const [waist, setWaist] = useState<number | null>(null);
+  // the shopper's own tape measurements (Profile page), when given: the pants advice uses them (jeansFit.ts)
+  const [tapeM, setTapeM] = useState<TapeMeasures>({});
   const preWalkBody = useRef<{ height: number; chest: number; shoulder: number | null; waist: number | null } | null>(null);
+  const [profileH, setProfileH] = useState<number | null>(null);   // her real height when it is past the women's bodies (145-180)
   const savedBody = useRef<{ height: number; chest: number; shoulder: number; waist: number } | null>(null);
   const [walking, setWalking] = useState(false);
   const [walkStatus, setWalkStatus] = useState<string | null>(null);
   const GON: LabItem = { id: 'gon', brand: 'TNT CO', name: 'Gon Tee (green)', frontUrl: GON_FILES.front, backUrl: GON_FILES.back, builtin: true };
-  const [items, setItems] = useState<LabItem[]>([GON]);
+  const [items, setItems] = useState<LabItem[]>(women ? [] : [GON]);
   // built-in wardrobe items the user removed (kept on disk, only hidden; "Restore" brings them back)
   const [hidden, setHidden] = useState<string[]>([]);
   useEffect(() => { try { setHidden(JSON.parse(localStorage.getItem('fitlab_hidden') || '[]')); } catch { /* storage blocked */ } }, []);
   const saveHidden = (h: string[]) => { setHidden(h); try { localStorage.setItem('fitlab_hidden', JSON.stringify(h)); } catch { /* storage blocked */ } };
-  const [activeId, setActiveId] = useState('gon');
+  const [activeId, setActiveId] = useState(women ? '' : 'gon');
   // shirt products (brands/tops.json -> <dir>/product.json, made by blender/new_shirt.sh): loaded with the wardrobe.
   // The worn one's sizes and simulated numbers replace the Gon tee's in `meta`, so every fit calculation reads the
   // shirt that is on; topFitOf() does the same for any other top (cards, recommendations).
@@ -155,23 +195,27 @@ function FitLab() {
   const meta = React.useMemo(() => baseMeta && withShirt(baseMeta, topProduct), [baseMeta, topProduct]);
   const sizesOfTop = (it?: LabItem | null) => (topProductOf(it)?.sizes ?? SIZES) as Size[];
   const topSizes = sizesOfTop(items.find(i => i.id === activeId));
-  const shirtKey = `${topProduct?.id ?? 'gon'}:${size}`;              // loaded shirt files: one per product and size
+  // arms-down tops: this size on the arms-down body, or (a snug size here) its all-arms-out export (armsPose.ts)
+  const pose = shirtPose(topProduct ?? meta, meta, size, height, chest);   // no product: the Gon mesh (Gon / photo shirts)
+  const shirtKey = `${topProduct?.id ?? 'gon'}:${size}${pose === 'apose' ? ':apose' : ''}`;   // loaded shirt files: one per product, size and pose
   // colour of a shirt product (same cut, same fit), remembered in this browser and shared with My fitting room
   const { chosen: topColour, pick: pickTopColour } = useTopColours();
+  const [hasWomen, setHasWomen] = useState(women);   // a site without women's clothes does not offer the women's body
   // shirt products into the wardrobe (built-in tops next to the Gon tee); hidden ones stay out until checked
   useEffect(() => {
     let stop = false;
     fetch(TOPS_INDEX_URL).then(r => r.ok ? r.json() : []).then(async (list: { id: string; name: string; brand: string; dir: string; hidden?: boolean }[]) => {
-      const shown = list.filter(p => !p.hidden);
-      const loaded = await Promise.all(shown.map(p => fetch(`${p.dir}/product.json`).then(r => r.ok ? r.json() as Promise<ShirtProduct> : null).catch(() => null)));
+      const shown = list.filter(p => !p.hidden); setHasWomen(shown.length > 0);
+      const loaded = await Promise.all(shown.map(p => fetch(`${p.dir}${women ? '/women' : ''}/product.json`).then(r => r.ok ? r.json() as Promise<ShirtProduct> : null).catch(() => null)));
       if (stop) return;
       const ok = loaded.filter((p): p is ShirtProduct => !!p);
       setTopProducts(cur => ({ ...cur, ...Object.fromEntries(ok.map(p => [p.id, p])) }));
       setItems(cur => [...cur, ...ok.filter(p => !cur.some(i => i.id === p.id)).map(p => ({ id: p.id, brand: p.brand, name: p.name,
         frontUrl: `${p.dir}/front.png`, backUrl: `${p.dir}/back.png`, builtin: true, topDir: p.dir }))]);
+      if (women && ok.length) setActiveId(a => a || ok[0].id);   // no Gon tee for women: wear the first brand top
     }).catch(() => {});
     return () => { stop = true; };
-  }, []);
+  }, [women]);
   const [openItem, setOpenItem] = useState<LabItem | null>(null);
   const [addKind, setAddKind] = useState<'shirt' | 'pants' | null>(null);   // which wardrobe section the add window is for
   const [loadingIds, setLoadingIds] = useState<string[]>([]);
@@ -182,14 +226,27 @@ function FitLab() {
   const [shirtProg, setShirtProg] = useState<{ size: string; pct: number } | null>(null);
   // ── the page is the wardrobe (like /items: tabs, favourites, recent, outfits); the fitting room is a full-screen
   // layer on top of it, opened by "" (the 3D scene stays loaded underneath, paused while it is closed) ──
-  const [roomOpen, setRoomOpen] = useState(false);
+  const [roomOpen, setRoomOpen] = useState(startOpen);
   const [tab, setTab] = useState<'all' | 'fav' | 'recent' | 'outfits'>('all');
   const [kindFilter, setKindFilter] = useState<'all' | 'tops' | 'bottoms'>('all');
   const [favs, setFavs] = useStored<string[]>('fitlab_favs', []);
   const [recent, setRecent] = useStored<string[]>('fitlab_recent', []);
-  const [outfits, setOutfits] = useStored<Outfit[]>('fitlab_outfits', []);
+  const [allOutfits, setOutfits] = useStored<Outfit[]>('fitlab_outfits', []);
+  const outfits = allOutfits.filter(o => !!o.women === women);   // made on this body
   const [guide, setGuide] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  // skin tone of the 3D body: picked here or on the Profile page, saved to the account straight away
+  const [skinTone, setSkinTone] = useState<SkinToneId | null>(null);
+  // hairstyle, hair colour, glasses (look3d.ts): remembered on this device, one look for each body
+  const [looks, setLooks] = useState<LookIndex | null>(null), [look, setLook] = useState<LabLook | null>(null), [noLooks, setNoLooks] = useState(false);
+  useEffect(() => { let live = true; again(loadLooks).then(ix => { if (!live) return; setNoLooks(false); setLooks(ix); setLook(readLabLook(ix, women)); }).catch(() => { if (live) setNoLooks(true); }); return () => { live = false; }; }, [women]);   // the body then keeps its own hair
+  const pickLook = (c: Partial<LabLook>) => setLook(cur => { if (!cur) return cur; const n = { ...cur, ...c }; saveLabLook(n, women); return n; });
+  const pickSkinTone = async (id: SkinToneId | null) => {
+    const S = sceneRef.current; setSkinTone(id);
+    S.skinTone = id; if (!women || !looks) { applySkinTone(S.bodyRoot, id, women); applySkinTone(S.walk?.group, id, women); }   // hers: skinTint, below
+    const r = await saveSkinTone(userId, id);
+    setToast(r.success ? 'Skin tone saved' : 'Could not save the skin tone. Please try again.');
+  };
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 4500); return () => clearTimeout(t); }, [toast]);
   // the fitting room is a page on top of the wardrobe: the phone's back gesture / browser back closes it
   // (Next's own history state is kept in the pushed entry, so its router is not disturbed)
@@ -219,14 +276,18 @@ function FitLab() {
       if (!alive || !profile) return;
       const saved = { height: profile.height, chest: profile.chest * 2, shoulder: profile.shoulder, waist: profile.waist * 2 };
       savedBody.current = saved;
-      setHeight(saved.height); setChest(saved.chest); setWaist(saved.waist); setShoulder(saved.shoulder);
+      const fits = women ? { height: clamp(saved.height, 145, 180), chest: clamp(saved.chest, 76, 124), shoulder: null, waist: null } : saved;   // the women's grid range
+      if (preWalkBody.current) preWalkBody.current = fits;   // already walking (on the walk's own body): for when it stops
+      else if (women) { setHeight(fits.height); setChest(fits.chest); setProfileH(saved.height > 0 && fits.height !== saved.height ? saved.height : null); }
+      else { setHeight(saved.height); setChest(saved.chest); setWaist(saved.waist); setShoulder(saved.shoulder); }
       setHasProfile(true);
+      if (profile.tape) setTapeM(profile.tape);
       // skin tone (set on the Profile page): the static and the walking body, now and when they load later
       const S = sceneRef.current, tone = isSkinTone(profile.skinTone) ? profile.skinTone : null;
-      S.skinTone = tone; applySkinTone(S.bodyRoot, tone); applySkinTone(S.walk?.group, tone);
+      S.skinTone = tone; applySkinTone(S.bodyRoot, tone, women); applySkinTone(S.walk?.group, tone, women); setSkinTone(tone);
     });
     return () => { alive = false; };
-  }, [userId]);
+  }, [userId, women]);
 
   // the pants rules are shared with /fit-lab-profile (jeansFit.ts), so both pages show the same thing:
   // wornBody = the body used while these pants are worn (natural waist / belly for pants simulated only there),
@@ -238,7 +299,7 @@ function FitLab() {
   const wb = meta ? wornBody(meta, pantsData, jeansSize, height, chest, shoulderNow, shirtLock ? null : waist, shirtLock ? 0 : belly)
     : { waist, belly, lock: false, snap: false };
   const jeansLock = wb.lock, waistNow = wb.waist, bellyNow = wb.belly;
-  const jst = meta ? jeansState(meta, pantsData, jeansSize, belt, height, chest, shoulderNow, waistNow, bellyNow) : null;
+  const jst = meta ? jeansState(meta, pantsData, jeansSize, belt, height, chest, shoulderNow, waistNow, bellyNow, tapeM) : null;
   const elasticW = jeansSize ? pants?.sizes[jeansSize]?.chart.elastic_waist : undefined;
   const noSim = !!jst?.noSim;
   const jeansVariant: 'held' | 'drop' | 'belt' = jst?.variant ?? 'held';
@@ -248,8 +309,10 @@ function FitLab() {
   const jeansHide = !!jst?.hide;
 
   useEffect(() => {
-    fetch(GRID_META_URL).then(r => r.json()).then(setMeta).catch(() => setError('Could not load the size grid.'));
-  }, []);
+    // the women's meta has the bodies only: the worn top's product gives chart and sims (withShirt)
+    fetch(women ? `${WOMEN_BODY_DIR}/meta.json` : GRID_META_URL).then(r => r.json())
+      .then(m => setMeta(women ? { chart: {}, shirt: {}, ...m } : m)).catch(() => setError('Could not load the size grid.'));
+  }, [women]);
 
   // ── scene setup + body ──────────────────────────────────────────────────────
   useEffect(() => {
@@ -270,38 +333,45 @@ function FitLab() {
       const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
       renderer.setSize(W, H, false);
       renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-      renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.9;
+      renderer.toneMapping = women ? THREE.NeutralToneMapping : THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = women ? 1 : 0.9;
       renderer.shadowMap.enabled = true;
       const scene = new THREE.Scene(); scene.background = new THREE.Color(C.cream);
-      const pmrem = new THREE.PMREMGenerator(renderer);
-      scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+      const pmrem = women ? null : new THREE.PMREMGenerator(renderer);
+      if (pmrem) scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
       const camera = new THREE.PerspectiveCamera(30, W / H, 0.05, 50);
       camera.position.set(1.7, 1.2, 4.3);
       const controls = new OrbitControls(camera, renderer.domElement);
       controls.enableDamping = true; controls.minDistance = 0.8; controls.maxDistance = 6;
       controls.target.set(0, 0.92, 0);
-      const key = new THREE.DirectionalLight(0xffffff, 1.6); key.position.set(-2, 4, 3); key.castShadow = true;
-      key.shadow.mapSize.set(2048, 2048); key.shadow.camera.left = -1.2; key.shadow.camera.right = 1.2;
-      key.shadow.camera.top = 2.2; key.shadow.camera.bottom = -0.2; key.shadow.bias = -0.0005;
-      scene.add(key); scene.add(new THREE.HemisphereLight(0xffffff, 0xd8cfc0, 0.5));
-      const floor = new THREE.Mesh(new THREE.CircleGeometry(1.4, 64), new THREE.MeshStandardMaterial({ color: 0xece4d6, roughness: 1 }));
-      floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
+      let floor;
+      if (women) { roomLight(THREE, scene, camera); floor = roomFloor(THREE, scene); }   // hers: the light of the still pictures
+      else {
+        const key = new THREE.DirectionalLight(0xffffff, 1.6); key.position.set(-2, 4, 3); key.castShadow = true;
+        key.shadow.mapSize.set(2048, 2048); key.shadow.camera.left = -1.2; key.shadow.camera.right = 1.2;
+        key.shadow.camera.top = 2.2; key.shadow.camera.bottom = -0.2; key.shadow.bias = -0.0005;
+        scene.add(key); scene.add(new THREE.HemisphereLight(0xffffff, 0xd8cfc0, 0.5));
+        floor = new THREE.Mesh(new THREE.CircleGeometry(1.4, 64), new THREE.MeshStandardMaterial({ color: 0xece4d6, roughness: 1 }));
+        floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
+      }
+      sceneRef.current.floor = floor;
 
       const loader = new GLTFLoader();
       const draco = new DRACOLoader(); draco.setDecoderPath('/draco/'); loader.setDRACOLoader(draco);   // exact-fit models are Draco-compressed
       const S = sceneRef.current;
       // gen: which scene this is; a shirt / jeans download that finishes for an older scene is dropped (it would
       // otherwise land in this scene untracked: never recoloured, shaped or hidden)
-      Object.assign(S, { THREE, scene, loader, gen: (S.gen ?? 0) + 1, bodyMeshes: [], shirts: {} as Record<string, unknown>, jeans: {} as Record<string, unknown> });
+      Object.assign(S, { THREE, scene, loader, gen: (S.gen ?? 0) + 1, bodyMeshes: [], bodySets: {}, bodyRoot: null, shirts: {} as Record<string, unknown>, jeans: {} as Record<string, unknown> });
       // development only: lets automated checks turn the camera (front / side / back views); not in the live build
       if (process.env.NODE_ENV !== 'production') Object.assign(S, { camera, controls }), Object.assign(window, { __fitlabScene: S });
-      loader.load(`${BODY_GRID_DIR}/body.glb`,
+      S.armsDownDir = women ? WOMEN_ARMSDOWN_DIR : undefined;
+      loadPacked(THREE, loader, `${women ? WOMEN_BODY_DIR : BODY_GRID_DIR}/body.glb.gz`,   // packed (blender/pack_web.sh); falls back to the .glb
+       
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         (g: any) => {
           if (cancelled) return;
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
           g.scene.traverse((o: any) => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; if (o.morphTargetDictionary) S.bodyMeshes.push(o); } });
-          realisticSkin(g.scene, S.THREE); applySkinTone(g.scene, S.skinTone); hideCoveredFeet(g.scene);   // no skin poking through the shoes
+          realisticSkin(g.scene, S.THREE); applySkinTone(g.scene, S.skinTone, women); hideCoveredFeet(g.scene);   // no skin poking through the shoes
           scene.add(g.scene); S.bodyRoot = g.scene; setLoading(false); setReady(r => r + 1);
         }, undefined, () => !cancelled && setError('Could not load the body model.'));
 
@@ -324,42 +394,19 @@ function FitLab() {
         if (S.paused) return;
         const W = S.walk;
         if (W?.active && W.body && W.shirts[W.size]) {
-          if (W.t0 === undefined) W.t0 = clock.getElapsedTime();
-          const f = Math.floor((clock.getElapsedTime() - W.t0) * W.fps) % W.frames;
-          if (f !== W.last) {
-            W.last = f;
-            const [rx, ry] = W.root.path[f];
-            const hd = W.root.heading[f];
-            const off = new THREE.Vector3(rx, 0, -ry).applyAxisAngle(new THREE.Vector3(0, 1, 0), hd);
-            W.group.position.set(-off.x, 0, -off.z); W.group.rotation.y = hd;
-            for (const t of W.body) applyFrame(t, f, false);
-            // jeans first: the shirt (walked over thin leggings) is then pushed out over them, frame by frame
-            const J = W.jeansSize && W.jeans?.[W.jeansSize];
-            if (J) for (const t of J.tracks) applyFrame(t, f, W.mode === 'fit', 'denim');
-            const jp = J ? joinParts(J.tracks.map((t: WalkTrack) => t.mesh.geometry.attributes.position.array as Float32Array)) : null;   // all panels: one garment
-            // a shirt walked over these jeans in the simulation already rests on them; others are pushed out
-            const layered = W.size.includes('_j');
-            for (const t of W.shirts[W.size].tracks) applyFrame(t, f, W.mode === 'fit', 'jersey', jp && !layered && !W.productPants ? (a => { pushOutside(a, jp); }) : undefined);
-            // Unpaired product walks need both steps: move the shirt out, then press residual
-            // shorts folds underneath it. pushOutside alone deliberately caps its correction.
-            if (J && W.productPants && !layered && W.shirts[W.size].root.visible) {
-              const shirts: WalkTrack[] = W.shirts[W.size].tracks, pants: WalkTrack[] = J.tracks;
-              layerShirtOverPants(shirts.map(t => t.mesh.geometry.attributes.position.array as Float32Array),
-                pants.map(t => t.mesh.geometry.attributes.position.array as Float32Array));
-              for (const t of [...shirts, ...pants]) refreshWalkNormals(t);
-            }
-          }
+          playWalk(W, clock.getElapsedTime());
         }
+        if (women) keepUnderTop(S);
         controls.update(); renderer.render(scene, camera);
       };
       tick();
       cleanup = () => {
         cancelAnimationFrame(frame); window.removeEventListener('resize', onResize); ro?.disconnect();
-        controls.dispose(); pmrem.dispose(); renderer.dispose();
+        releaseLook(S); controls.dispose(); pmrem?.dispose(); renderer.dispose();
       };
     });
     return () => { cancelled = true; cleanup(); };
-  }, [baseMeta]);
+  }, [baseMeta, women]);
 
   // ── load the selected size's shirt on demand ───────────────────────────────────
   useEffect(() => {
@@ -373,7 +420,7 @@ function FitLab() {
     S.shirts[key] = 'loading';
     const gen = S.gen;
     setShirtProg({ size, pct: 0 });
-    loadPacked(S.THREE, S.loader, `${topProduct ? `${topProduct.dir}/grid` : GON_FILES.grid}/shirt_${size}.glb.gz`,
+    loadPacked(S.THREE, S.loader, `${shirtGrid(topProduct, pose, meta) ?? GON_FILES.grid}/shirt_${size}.glb.gz`,
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       (g: any) => {
         if (S.gen !== gen) return;               // a download that finishes after the scene was rebuilt (page reload / live edit): its scene is gone, drop it
@@ -411,12 +458,14 @@ function FitLab() {
     // walking jeans for this size; with the belt on, the walk held at the waist when the plain one has slid down
     const jz = pantsId === 'xin' && jeansSize && belt && meta.walk?.jeans?.[jeansSize + 'belt'] ? jeansSize + 'belt' : jeansSize;
     const originalWalk = selectWalk(meta, size, jz, pantsId === 'xin', product?.id === pantsId ? product.walk : undefined, { shirt: GON_FILES.walk, pants: XIN.walk });
-    const selected = xinWalkAssets(originalWalk, xinOn);
+    const topWalk = topProduct?.walk?.loop ? topProduct.walk : null;   // a shirt product with its own walk (over the body's basic pants)
+    const selected = topWalk ? { js: null, sk: `${topWalk.dir}/${size}`, pantsFile: null, pantsDir: '', shirtFile: size, shirtDir: topWalk.dir, packedPants: false, packedShirt: false } : xinWalkAssets(originalWalk, xinOn);
     const { js, sk } = selected;
-    W.size = sk; W.mode = mode; W.last = -1; W.jeansSize = js; W.productPants = originalWalk.packedPants;
-    const has = !topProduct && !!meta.walk?.sizes[size];          // shirt products: no catwalk simulated yet
+    const has = topProduct ? !!topWalk?.sizes.includes(size) : !!meta.walk?.sizes[size];
     const show = (on: boolean) => {
       W.active = on; W.group.visible = on;
+      if (on && !W.runway) W.runway = makeRunway(S.THREE, 2.8);
+      if (S.floor) { S.floor.material.map = on ? W.runway : null; S.floor.material.needsUpdate = true; }
       if (S.bodyRoot) S.bodyRoot.visible = !on;
       for (const [sz, grp] of Object.entries(S.shirts)) if (typeof grp !== 'string') (grp as { visible: boolean }).visible = !on && shirtOn && sz === shirtKey;
       if (on) for (const g of Object.values(S.jeans || {})) if (g && typeof g !== 'string') (g as { visible: boolean }).visible = false;
@@ -424,10 +473,12 @@ function FitLab() {
       for (const [sz, jj] of Object.entries(W.jeans)) (jj as { root: { visible: boolean } }).root.visible = on && sz === js;
       // the basic pants of the walking body are swapped for the jeans
       for (const t of W.body || []) if (/pants/i.test(t.mesh.name) || /pants/i.test(t.mesh.parent?.name || '')) t.mesh.visible = !js;
+      // trousers win where the shoe or sock sits within about 1 cm of them (bits of sock showed through the back of a lifted leg); not for shorts: bare ankles
+      for (const t of W.body || []) if (/shoe/i.test(t.mesh.name) || /shoe/i.test(t.mesh.parent?.name || '')) { const m = t.mesh.material; m.polygonOffset = !!js && !W.productPants; m.polygonOffsetFactor = 0; m.polygonOffsetUnits = 350; }
     };
     if (!walking) { show(false); W.t0 = undefined; setReady(r => r + 1); return; }
-    if (!has) { setWalking(false); setWalkStatus(topProduct ? `The catwalk for ${topProduct.name} has not been simulated yet.` : `The ${size} catwalk is still being simulated.`); return; }
-    const dir = BODY_WALK_DIR;   // the shared walking body (garment walks come from selectWalk)
+    if (!has) { setWalking(false); setWalkStatus(topWalk ? `There is no catwalk for ${size} yet.` : topProduct ? `The catwalk for ${topProduct.name} has not been simulated yet.` : `The ${size} catwalk is still being simulated.`); return; }
+    const dir = women ? WOMEN_WALK_DIR : BODY_WALK_DIR;   // the shared walking body (garment walks come from selectWalk)
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const loadGlb = (u: string, packed = false) => new Promise<any>((res, rej) => {
       if (packed) loadPacked(THREE, S.loader, u + '.gz', res, undefined, rej);
@@ -449,11 +500,23 @@ function FitLab() {
             o.castShadow = o.receiveShadow = true;
             tracks.push(makeTrack(o, buf, m.offset, { n: m.n, min: m.min, scale: m.scale, frames: info.frames }));
           });
-          realisticSkin(g.scene, S.THREE); applySkinTone(g.scene, S.skinTone); hideCoveredFeet(g.scene);
+          realisticSkin(g.scene, S.THREE); applySkinTone(g.scene, S.skinTone, women); hideCoveredFeet(g.scene);
+          // her white trainers, worked out on the standing shoes (in the walk's file a step has already bent them)
+          const stand = women ? S.bodyMeshes?.find((m: { name: string }) => /^shoe/i.test(m.name))?.geometry.attributes : null;
+          if (stand) for (const { mesh: o } of tracks) if (/shoe/i.test(o.name + (o.parent?.name || ''))) {
+            const own = o.geometry.attributes, at = walkShoeAt(own.position.array, own.uv.array, stand.position.array, stand.uv.array);
+            if (at) { o.geometry.setAttribute('shoe', new THREE.BufferAttribute(at, 3)); trainers(o.material); }
+          }
+          // her leggings as in the still pictures: the standing ones' first layer has the same points in the same order
+          const legs = women ? S.bodyMeshes?.find((m: { name: string }) => /^pants/i.test(m.name))?.geometry.attributes : null;
+          if (legs) for (const { mesh: o } of tracks) if (/pants/i.test(o.name + (o.parent?.name || ''))) {
+            const uv = o.geometry.attributes.uv.array as Float32Array, n = uv.length / 2, rest = (legs.position.array as Float32Array).slice(0, n * 3);
+            if (rest.length === n * 3 && uv.every((v, i) => Math.abs(v - legs.uv.array[i]) < 1e-4)) { o.geometry.setAttribute('legRest', new THREE.BufferAttribute(rest, 3)); jerseyLegs(o.material, levelAnkles(rest.slice()), 0.455, true); }
+          }
           W.group.add(g.scene); W.fps = info.fps; W.frames = info.frames;
-          W.root = rootPath(tracks.find(t => /Body/.test(t.mesh.name) || /Body/.test(t.mesh.parent?.name)) || tracks[0]);
+          W.loop = info.loop;
           W.body = tracks;
-        });
+        }).catch(e => { delete W.loading.body; throw e; });   // so the next try downloads again
     }
     if (W.loading.body) jobs.push(W.loading.body);
     if (!W.shirts[sk] && !W.loading[sk]) {
@@ -473,8 +536,10 @@ function FitLab() {
             o.material = fabric;
             tracks.push(makeTrack(o, buf, 0, info, info.strain_offset, info.gap_offset));
           });
-          W.group.add(g.scene); W.shirts[sk] = { root: g.scene, tracks }; applyColourway(S);
-        });
+          let press;   // hers is painted as in the still pictures, its sewn edges pressed
+          if (women) { const sewn = sewTee(THREE, tracks.map(t => t.mesh), null, tracks); press = sewn.press; sewn.mats.forEach((m, i) => { tracks[i].mesh.userData.fabric = tracks[i].mesh.material = m; tracks[i].mesh.userData.fit = sewn.fits[i]; }); }
+          g.scene.visible = false; W.group.add(g.scene); W.shirts[sk] = { root: g.scene, tracks, press }; applyColourway(S);
+        }).catch(e => { delete W.loading[sk]; throw e; });   // so the next try downloads again
     }
     if (W.loading[sk]) jobs.push(W.loading[sk]);
     if (js && !W.jeans[js] && !W.loading['jeans_' + js]) {
@@ -494,8 +559,8 @@ function FitLab() {
             o.material = fabric;
             tracks.push(makeTrack(o, buf, 0, info, info.strain_offset, info.gap_offset));
           });
-          W.group.add(g.scene); W.jeans[js] = { root: g.scene, tracks }; applyPantsSkin(S);
-        });
+          g.scene.visible = false; W.group.add(g.scene); W.jeans[js] = { root: g.scene, tracks }; applyPantsSkin(S);
+        }).catch(e => { delete W.loading['jeans_' + js]; throw e; });   // so the next try downloads again
     }
     if (js && W.loading['jeans_' + js]) jobs.push(W.loading['jeans_' + js]);
     setWalkStatus('Loading the catwalk…');
@@ -503,7 +568,8 @@ function FitLab() {
     Promise.all(jobs).then(() => {
       if (stale) return;
       for (const t of [...W.shirts[sk].tracks, ...(js ? W.jeans[js].tracks : [])]) t.mesh.material = mode === 'fit' ? t.mesh.userData.fit : t.mesh.userData.fabric;
-      W.last = -1; show(true); setWalkStatus(null);
+      // only now switch over: until everything is here he keeps walking in the outfit he has on
+      W.size = sk; W.mode = mode; W.last = -1; W.jeansSize = js; W.productPants = originalWalk.packedPants; show(true); setWalkStatus(null); setReady(r => r + 1);   // (the look goes on the walking body too)
     }).catch(() => { if (!stale) { setWalking(false); setWalkStatus('Could not load the catwalk.'); } });
     return () => { stale = true; };
   }, [walking, size, mode, meta, loading, jeansSize, shirtOn, belt, pantsId, xinOn, product?.walk, product?.id, topProduct]);
@@ -517,7 +583,7 @@ function FitLab() {
     S.jeans ||= {};
     // the wanted state lives on S: a size that finishes loading later must follow what is wanted THEN (the body may
     // have changed meanwhile and these jeans be hidden now), not what was wanted when its download started
-    S.jeansWant = { key: jeansKey, hide: jeansHide, on: !!jeansSize };
+    S.jeansWant = { key: jeansKey, hide: jeansHide, on: !women && !!jeansSize };   // women's pants have their own picture: her leggings stay under the next tee
     const show = () => {
       const { key, hide, on } = S.jeansWant;
       // S.walkOn, not `walking`: this also runs when a size finishes loading, possibly after the catwalk started
@@ -564,7 +630,8 @@ function FitLab() {
     }
     // a pants product in another colour: that colour's photo textures (same pattern, same fit)
     const prod = pantsId !== 'xin' && product?.id === pantsId ? product : null;
-    S.pantsTint = pantsTint(prod, topColour);
+    const upants = !prod ? userColourProduct(it) : null;
+    S.pantsTint = prod ? pantsTint(prod, topColour) : upants ? topTint(upants, currentHex(upants, topColour)) : null;
     const files = prod ? pantsColourFiles(prod, topColour) : null;
     if (files) {
       const want = files.front;
@@ -636,9 +703,33 @@ function FitLab() {
   // ── shirt product colour: plain fabrics are recoloured from the simulated texture's colour ───────────
   useEffect(() => {
     const grp = sceneRef.current.shirts?.[shirtKey];
-    if (!grp || typeof grp === 'string' || !topProduct) return;
-    applyTopColour(grp.userData.parts, topProduct, currentHex(topProduct, topColour));
-  }, [shirtKey, topColour, topProduct, ready]);
+    const walkShirt = topProduct?.walk?.loop ? sceneRef.current.walk?.shirts?.[`${topProduct.walk.dir}/${size}`] : null;   // the same shirt on the catwalk
+    if (walkShirt && women) { for (const t of walkShirt.tracks as WalkTrack[]) dyeOne(t.mesh.userData.fabric, topColour[topProduct!.id] ? currentHex(topProduct!, topColour) : null); }
+    else if (walkShirt) applyTopColour(walkShirt.tracks.map((t: WalkTrack) => ({ fabric: t.mesh.userData.fabric })), topProduct, currentHex(topProduct!, topColour));
+    if (!grp || typeof grp === 'string') return;
+    if (topProduct) { applyTopColour(grp.userData.parts, topProduct, currentHex(topProduct, topColour)); return; }
+    // a user's own shirt in another of its colours (recoloured photo); none chosen / no colours: as photographed
+    const up = userColourProduct(items.find(i => i.id === activeId));
+    const t = up ? topTint(up, currentHex(up, topColour)) : null;
+    for (const part of grp.userData.parts ?? []) {
+      if (part.isJeans) continue;
+      const f = part.fabric;
+      f.userData.ownColor ||= f.color.clone();                       // the material's own colour (e.g. the Gon tee's)
+      if (t) f.color.setRGB(t[0], t[1], t[2]); else f.color.copy(f.userData.ownColor);
+      f.needsUpdate = true;
+    }
+  }, [shirtKey, size, topColour, topProduct, ready, activeId, items, women]);
+  // her skin in the still pictures' light (applySkinTone is worked out for the light of the men's room)
+  useEffect(() => {
+    if (!women || !looks) return;
+    const c = skinTint(looks, skinTone), S = sceneRef.current;
+    for (const root of [S.bodyRoot, S.walk?.group]) root?.traverse((o: { material?: { name?: string; color: { setRGB: (...v: number[]) => void } } }) => { if (/^Human\.body/i.test(o.material?.name ?? '')) o.material!.color.setRGB(...c); });
+  }, [women, looks, skinTone, ready, walking]);
+
+  // the body in the pose of the shown top (arms down / out); the morphs are re-applied by the effect below
+  useEffect(() => {
+    if (!loading) setBodyPose(sceneRef.current, pose === 'down', () => setReady(r => r + 1));
+  }, [pose, loading, ready]);   // ready: also after a rebuilt scene's body has loaded (setBodyPose is idempotent)
 
   // ── apply sliders: morph weights on body + shirt, blended fit map ───────────────
   useEffect(() => {
@@ -649,7 +740,12 @@ function FitLab() {
     const setMorphs = (mesh: any, isJeans = false) => {
       const dict = mesh.morphTargetDictionary || {};
       mesh.morphTargetInfluences?.fill(0);
-      for (const [k, v] of Object.entries(w)) if (k in dict) mesh.morphTargetInfluences[dict[k]] = v;
+      // a body this garment was not simulated on (a few % at the edge of its range) is dropped and the rest
+      // re-weighted, like jeansState does, so the shape and the fit numbers match
+      // (the centre body is the file's base shape, not a named target)
+      const miss = Object.entries(w).filter(([k]) => k !== meta.centre && !(k in dict)).reduce((t, [, v]) => t + v, 0);
+      const scale = miss > 0 && miss < 0.1 ? 1 / (1 - miss) : 1;
+      for (const [k, v] of Object.entries(w)) if (k in dict) mesh.morphTargetInfluences[dict[k]] = v * scale;
       if (isJeans) {                                    // waist x belly versions, incl. the combined bodies
         for (const [n, x] of Object.entries(jeansVarWeights(vw, n => n in dict))) mesh.morphTargetInfluences[dict[n]] = x;
         return;
@@ -698,8 +794,27 @@ function FitLab() {
     const shirtParts: any[] = grp && typeof grp !== 'string' ? grp.userData.parts : [];
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const jeansParts: any[] = jg && typeof jg !== 'string' ? jg.userData.parts : [];
-    applyStaticLayers(shirtParts, jeansParts, shirtOn);
-  }, [meta, height, chest, shoulderNow, waistNow, shirtKey, mode, ready, jeansKey, bellyNow, jeansHide, shirtOn]);
+    // pants placed relative to the body surface: no skin through the denim, no squeezed legs between bodies
+    applyStaticLayers(shirtParts, jeansParts, shirtOn, bodyRelativePantsAll(S, jeansParts, meta.centre));
+    S.shaped = { grp, body: S.bodyRoot };   // these have this body's shape
+    S.offSkin = false;   // the shirt has its simulated shape again: shirtOffSkin (below) may move it once
+    // women's tops were simulated on the skin: moved out over the body's basic leggings, or those poke through the
+    // hem (the shop widget does the same: app/fit-widget/page.tsx)
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const legs = women && shirtOn && shirtParts.length && !jeansParts.length ? S.bodyMeshes?.find((m: any) => /pants/i.test(m.name)) : null;
+    if (legs) {
+      legs.userData.basePos ||= (legs.geometry.attributes.position.array as Float32Array).slice();
+      const legPos = cpuMorphed(legs, legs.userData.basePos);
+      for (const p of shirtParts) {
+        const a = cpuMorphed(p.mesh, p.basePos);
+        pushOutside(a, legPos);
+        pushOutsideLegs(a, legPos);   // the biggest sizes hang below the crotch: the thighs, each leg on its own
+        const pos = p.mesh.geometry.attributes.position; pos.array.set(a); pos.needsUpdate = true;
+        p.mesh.morphTargetInfluences?.fill(0); p.layered = true;   // applyStaticLayers puts the simulated shape back
+      }
+      refreshStaticNormals(shirtParts);
+    }
+  }, [meta, height, chest, shoulderNow, waistNow, shirtKey, mode, ready, jeansKey, bellyNow, jeansHide, shirtOn, women]);
 
   // ── numbers for the panel (blended from the simulated grid points) ───────────────
   const sb = meta ? solveBody(meta, height, chest, shoulderNow, waistNow, bellyNow) : null;
@@ -713,6 +828,58 @@ function FitLab() {
     + (sb?.ok ? VARIANTS.reduce((s, v) => s + sb.vw[v] * blend(w, k => (meta!.shape![k][v]?.[m] ?? 0)), 0) : 0);
   const bodyNow = meta && { chest: tape('chest'), waist: tape('waist'), hip: tape('hip'), shoulder: sb?.ok ? tape('shoulder') : null,
     belly: meta && Object.keys(w).every(k => meta.body[k].belly !== undefined) ? tape('belly') : null };
+  // women's pants (WomenPants.tsx): their own bodies and picture, worn instead of a tee; the size follows the suggestion
+  // until she picks one herself. Her waist and hips: typed here or on the Profile page, else guessed from height + bust
+  const womenList = useWomenBottoms(women);
+  const [herTape, setHerTape] = useStored<{ waist?: number | null; hip?: number | null; inseam?: number | null }>(`fitlab_women_tape_${userId}`, {});
+  // 186 cm on her Profile: the slider stops at 180, the hem in words is worked out for 186 (until she moves the slider)
+  const herH = profileH !== null && height === clamp(profileH, 145, 180) ? profileH : height;
+  const herGiven = { waist: herTape.waist ?? tapeM.waist ?? null, hip: herTape.hip ?? tapeM.hip ?? null };
+  // her inside leg: typed here, or in her profile; one that cannot be true for her height is not used
+  const herLeg = (v => (v && v >= herH * 0.39 && v <= herH * 0.54 ? v : null))(herTape.inseam ?? tapeM.inseam ?? null);
+  // she gave one of the two: the other is read from it, not from her bust
+  const herGuess = meta && (herGiven.waist !== null || herGiven.hip !== null) ? guessTape(meta, { height: herH, bust: chest, ...herGiven }) : bodyNow;
+  const herWant = { height: herH, bust: chest, waist: herGiven.waist ?? (herGuess ? Math.round(herGuess.waist) : null), hip: herGiven.hip ?? (herGuess ? Math.round(herGuess.hip) : null) };
+  const herPants = useWomenPants(womenList, women && jeansSize ? pantsId : null, belt, herWant), herPantsOn = women && !!jeansSize && !!herPants.item;
+  const [autoSize, setAutoSize] = useState(true);
+  useEffect(() => {
+    const j = herPants.judged, z = herPants.info?.sizes; if (!j || !z || !autoSize) return;
+    setJeansSize(j.suggested ?? z[Math.max(0, j.states.findLastIndex(s => !!s?.now))]);
+  }, [herPants.judged, herPants.info, autoSize]);
+  // a tee with light files is worn over them; any other top (the Gon tee, a photo shirt) still takes the pants off
+  const herTees = useWomenTees(women), teeDir = (topProduct && herTees?.[topProduct.id]) || null;
+  const teeHex = topProduct && topColour[topProduct.id] ? currentHex(topProduct, topColour) : null;
+  const herTee = React.useMemo(() => (herPantsOn && shirtOn && teeDir ? { dir: teeDir, size, color: teeHex } : null), [herPantsOn, shirtOn, teeDir, size, teeHex]);
+  const teeOver = useTeeOver(herTee, herPants, herWant.bust);
+  useEffect(() => { if (women && shirtOn && herTees && !teeDir) setJeansSize(null); }, [women, shirtOn, herTees, teeDir]);
+  // a tee alone, plain or as fit map: the same picture as with pants (catwalk and the exact simulation stay in the main 3D)
+  const loneTee = React.useMemo(() => (women && roomOpen && !herPantsOn && !jeansSize && shirtOn && teeDir && !walking && !exact?.showing ? { dir: teeDir, size, color: teeHex } : null), [women, roomOpen, herPantsOn, jeansSize, shirtOn, teeDir, walking, exact?.showing, size, teeHex]);
+  const teeAlone = useTeeAlone(loneTee, height, chest), teePic = !!teeAlone && !!looks && !!look && !noLooks;
+  useEffect(() => { sceneRef.current.paused = !roomOpen || herPantsOn || teePic; }, [roomOpen, herPantsOn, teePic]);
+  // last, once the body and the clothes have their shape: no skin through a shirt mixed from several simulated bodies, then
+  // the look (long hair rests on the shirt). While a slider moves, the old look just follows the head (quick); the exact
+  // work (~0.15 s) waits until the slider rests
+  // her / his chosen look on the 3D body; hers waits while the light view is shown over it (it made all her hair twice)
+  useEffect(() => {
+    const S = sceneRef.current; if (!S.bodyRoot || !meta) return;
+    if (!walking) followHead(S);
+    const id = setTimeout(() => {
+      const grp = S.shirts?.[shirtKey], worn = shirtOn && grp && typeof grp !== 'string';
+      // a shirt or body that arrived a moment ago has no shape yet: moved off the skin now it would stay torn for good
+      // (its moved points were taken for the simulated ones). Its arrival draws again, and this runs then
+      if (!walking && (S.shaped?.body !== S.bodyRoot || (worn && S.shaped?.grp !== grp))) return;
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const join = (f: (p: any) => Float32Array) => { const l = (worn ? grp.userData.parts : []).map(f) as Float32Array[], a = new Float32Array(l.reduce((s, x) => s + x.length, 0)); let o = 0; for (const x of l) { a.set(x, o); o += x.length; } return a.length ? a : null; };
+      const fail = (e: unknown) => console.warn('look', e);
+      if (walking) { if (look && S.walk?.active) applyWalkLook(S, look, women, join(p => p.basePos ?? p.mesh.geometry.attributes.position.array)).catch(fail); return; }   // on the walk's own (centre) body
+      const { w, vw } = solveBody(meta, height, chest, shoulderNow, waistNow, bellyNow);
+      const mixed = Object.values(w).filter(x => x > 1e-3).length > 1 || Object.values(vw).some(x => x);
+      const fresh = !S.offSkin; S.offSkin = true;
+      if (worn && grp.visible && mixed && fresh && shirtOffSkin(S, grp.userData.parts, m => cpuMorphed(m, m.geometry.attributes.position.array))) refreshStaticNormals(grp.userData.parts);
+      if (look && !(women && S.paused)) applyLabLook(S, look, women, worn && grp.visible ? join(p => cpuMorphed(p.mesh, p.mesh.geometry.attributes.position.array)) : null).catch(fail);
+    }, 80);
+    return () => clearTimeout(id);
+  }, [look, women, skinTone, meta, height, chest, shoulderNow, waistNow, shirtKey, mode, ready, jeansKey, bellyNow, shirtOn, walking, roomOpen, herPantsOn, teePic]);
   const varDelta = (v: Variant, m: keyof ShirtNums) => {
     const g = meta!.shirt_var_grid?.[size];
     return g && Object.keys(w).every(k => g[k]?.[v]) ? blend(w, k => g[k][v]![m]) : (meta!.shirt_var?.[size]?.[v]?.[m] ?? 0);
@@ -776,18 +943,18 @@ function FitLab() {
     if (CHECK_SAME_CUT && worst > SAME_CUT_MAX) return `These pants differ from the Xin cut by ${(worst * 100).toFixed(0)} % in shape (leg width / crotch height), so the sizes would be wrong. They need their own simulation (a new style), not a photo swap.`;
     return { id, brand, name, frontUrl: URL.createObjectURL(front), backUrl: URL.createObjectURL(back), tex: { front: tf, back: tb } };
   };
-  const addItem = async (d: { brand: string; name: string; front: File; back: File; kind?: 'shirt' | 'pants'; chart?: SizeChartData; chartMode?: string; savedSize?: string }) => {
+  const addItem = async (d: { brand: string; name: string; front: File; back: File; kind?: 'shirt' | 'pants'; chart?: SizeChartData; chartMode?: string; savedSize?: string; colours?: GarmentColour[] }) => {
     const id = `item_${crypto.randomUUID()}`;
     if (d.kind === 'pants') {
       try {
         const it = await buildPants(id, d.brand, d.name, d.front, d.back);
         if (typeof it === 'string') return it;
-        const record = { id, ownerId: userId, brand: d.brand, name: d.name, front: d.front, back: d.back, created: Date.now(), kind: 'pants' as const, chart: d.chart, chartMode: d.chartMode };
+        const record = { id, ownerId: userId, brand: d.brand, name: d.name, front: d.front, back: d.back, created: Date.now(), kind: 'pants' as const, chart: d.chart, chartMode: d.chartMode, ...(d.colours ? { colours: d.colours } : {}) };
         await saveWardrobeItem(userId, record);
         let sizeWarning = '';
         if (d.savedSize) { try { await sizeRecords.saveSize(id, d.savedSize); } catch { sizeWarning = ' Its size could not sync. Open the item to retry.'; } }
         await storeItem({ ...record, cloudSynced: true }).catch(() => undefined);
-        setPantsItems(x => [...x, { ...it, chart: d.chart }]);
+        setPantsItems(x => [...x, { ...it, chart: d.chart, colours: d.colours }]);
         setToast(`Added "${d.name}". Tap it to try it on.${sizeWarning}`);
         return null;
       } catch (e) { return (e as Error).message || 'Could not use these photos.'; }
@@ -796,19 +963,19 @@ function FitLab() {
       const it = await buildItem(id, d.brand, d.name, d.front, d.back);
       if (typeof it === 'string') return it;
       if (!it.tex) return 'Could not prepare this shirt for the fitting room.';
-      const record = { id, ownerId: userId, brand: d.brand, name: d.name, front: d.front, back: d.back, uv: await saveUvMap(it.tex.front, it.tex.back), created: Date.now(), kind: 'shirt' as const, chart: d.chart, chartMode: d.chartMode };
+      const record = { id, ownerId: userId, brand: d.brand, name: d.name, front: d.front, back: d.back, uv: await saveUvMap(it.tex.front, it.tex.back), created: Date.now(), kind: 'shirt' as const, chart: d.chart, chartMode: d.chartMode, ...(d.colours ? { colours: d.colours } : {}) };
       await saveWardrobeItem(userId, record);
       let sizeWarning = '';
       if (d.savedSize) { try { await sizeRecords.saveSize(id, d.savedSize); } catch { sizeWarning = ' Its size could not sync. Open the item to retry.'; } }
       await storeItem({ ...record, cloudSynced: true }).catch(() => undefined);
-      setItems(x => [...x, { ...it, chart: d.chart }]);
+      setItems(x => [...x, { ...it, chart: d.chart, colours: d.colours }]);
       setToast(`Added "${d.name}". Tap it to try it on.${sizeWarning}`);
       return null;
     } catch (e) { return (e as Error).message || 'Could not use these photos.'; }
   };
   // Restore account clothes and migrate existing browser-only copies.
   useEffect(() => {
-    if (!meta) return;
+    if (!meta || women) return;   // photo garments are drawn on the men's simulations only
     let stop = false;
     // Show the original loading tile while a saved garment's prepared UV texture is being restored.
     // A browser-cached UV map bypasses the alignment work and goes straight to the garment card.
@@ -841,8 +1008,8 @@ function FitLab() {
             const it = await buildPants(r.id, r.brand, r.name, r.front, r.back);
             if (typeof it === 'string') throw new Error(it);
             if (!stop) setPantsItems(x => x.some(y => y.id === it.id)
-              ? x.map(y => y.id === it.id ? { ...it, chart: r.chart } : y)
-              : [...x, { ...it, chart: r.chart }]);
+              ? x.map(y => y.id === it.id ? { ...it, chart: r.chart, colours: r.colours } : y)
+              : [...x, { ...it, chart: r.chart, colours: r.colours }]);
           } else {
             const cached = await restoreUvMap(r);
             const it = cached
@@ -850,8 +1017,8 @@ function FitLab() {
               : await buildItem(r.id, r.brand, r.name, r.front, r.back);
             if (typeof it === 'string') throw new Error(it);
             if (!stop) setItems(x => x.some(y => y.id === it.id)
-              ? x.map(y => y.id === it.id ? { ...it, chart: r.chart } : y)
-              : [...x, { ...it, chart: r.chart }]);
+              ? x.map(y => y.id === it.id ? { ...it, chart: r.chart, colours: r.colours } : y)
+              : [...x, { ...it, chart: r.chart, colours: r.colours }]);
             if (!cached && it.tex) {
               const uv = await saveUvMap(it.tex.front, it.tex.back);
               const updated = { ...r, uv };
@@ -920,26 +1087,24 @@ function FitLab() {
   const checkFit = (it: LabItem, sz: Size) => {
     wear(it); setSize(sz); setShirtOn(true); setOpenItem(null); seen(it.id); openRoom();
   };
+  // the catwalk body is only borrowed: her / his own numbers come back however the walk ends (Stop, a size without a walk,
+  // a failed download, the room closed)
+  useEffect(() => {
+    const own = preWalkBody.current; if (walking || !own) return;
+    preWalkBody.current = null; setHeight(own.height); setChest(own.chest); setShoulder(own.shoulder); setWaist(own.waist);
+  }, [walking]);
   const toggleWalk = () => {
     if (!walking && walkBody) {
       preWalkBody.current = { height, chest, shoulder, waist };
       setHeight(walkBody.height); setChest(walkBody.chest); setShoulder(null); setWaist(null);
-    } else if (walking) {
-      const previous = preWalkBody.current;
-      if (hasProfile && savedBody.current) {
-        // The catwalk body is temporary. Restore the user's saved profile values when it stops.
-        const saved = savedBody.current;
-        setHeight(saved.height); setChest(saved.chest); setShoulder(saved.shoulder); setWaist(saved.waist);
-      } else if (previous) {
-        setHeight(previous.height); setChest(previous.chest); setShoulder(previous.shoulder); setWaist(previous.waist);
-      }
-      preWalkBody.current = null;
     }
     setWalkStatus(null); setWalking(w => !w);
   };
   const shRange = sb?.ok ? [Math.ceil(sb.range.shoulder[0] * 2) / 2, Math.floor(sb.range.shoulder[1] * 2) / 2] : null;
   const wRange = sb?.ok ? [Math.ceil(sb.range.waist[0]), Math.floor(sb.range.waist[1])] : null;
-  const ease = bodyNow && shirtNow ? shirtNow.chest - bodyNow.chest : null;
+  // her tee pulled wide over the bust has no more room for it: the chest of the tee as sold counts, or a smaller one if it lies in folds
+  const atRest = (sz: Size, cm: number) => (women && meta?.chart[sz] ? Math.min(cm, meta.chart[sz].chest * 2) : cm);
+  const ease = bodyNow && shirtNow ? atRest(size, shirtNow.chest) - bodyNow.chest : null;
   // style tier: chest ease as % of the body chest (the Gon Tee has a dropped shoulder, so "Oversized" is allowed)
   const verdictOf = (e: number) => fitTier(e, bodyNow?.chest ?? 100).label;
   const colorOf = (e: number) => fitTier(e, bodyNow?.chest ?? 100).color;
@@ -954,20 +1119,23 @@ function FitLab() {
     if (!m || !sh || !bodyNow || !Object.keys(w).every(k => sh[k])) return [sz, null];
     const g = m.shirt_var_grid?.[sz as Size];
     const vd = (v: Variant) => g && Object.keys(w).every(k => g[k]?.[v]) ? blend(w, k => g[k][v]!.chest_cm) : (m.shirt_var?.[sz as Size]?.[v]?.chest_cm ?? 0);
-    const e = blend(w, k => sh[k].chest_cm) + VARIANTS.reduce((t, v) => t + (sb?.vw[v] ?? 0) * vd(v), 0) - bodyNow.chest;
+    const on = blend(w, k => sh[k].chest_cm) + VARIANTS.reduce((t, v) => t + (sb?.vw[v] ?? 0) * vd(v), 0), chart = women ? m.chart?.[sz as Size]?.chest : undefined;
+    const e = (chart ? Math.min(on, chart * 2) : on) - bodyNow.chest;
     return [sz, { ease: e, verdict: verdictOf(e), color: colorOf(e) }];
   })) as SizeFit;
   const sizeFit = fitsOf(meta, topSizes);
   const topFitOf = (it: LabItem | null | undefined) => it?.topDir ? fitsOf(baseMeta && withShirt(baseMeta, topProductOf(it)), sizesOfTop(it)) : fitsOf(baseMeta, SIZES);
 
   // ── bottoms section of the wardrobe: Xin, its photo swaps, and pants with their own simulation (products) ──
-  const bottoms: LabItem[] = [
+  const bottoms: LabItem[] = women ? womenList.map(x => x.item) : [
     { id: 'xin', brand: 'TNT CO', name: '"Xin" Denim Biker Pants (grey)', frontUrl: XIN.front, backUrl: XIN.back, builtin: true },
     ...pantsItems.map(p => ({ id: p.id, brand: p.brand, name: p.name, frontUrl: p.frontUrl, backUrl: p.backUrl, pantsTex: p.tex ? { front: p.tex.front.canvas, back: p.tex.back.canvas } : undefined })),
     ...products.filter(p => p.id !== 'xin_check').map(p => ({ id: p.id, brand: p.brand, name: p.name, frontUrl: `${p.dir}/front.png`, backUrl: `${p.dir}/back.png`, builtin: true })),
   ];
   const bottomOn = !jeansSize ? '' : pantsId === 'xin' ? (pantsSkin ?? 'xin') : pantsId;
-  const putOnBottom = (it: LabItem, sz: string) => {
+  const putOnBottom = (it: LabItem, sz: string, top = topProduct) => {   // top: the one worn with it (its state may not be set yet)
+    if (women) { if (!womenList.find(x => x.row.id === it.id)?.info.sizes.includes(sz)) sz = '';   // not a size of these (any more): the suggested one
+      setWalking(false); setMode('fabric'); if (herTees && !herTees[top?.id ?? '']) setShirtOn(false); setAutoSize(!sz); setPantsId(it.id); setJeansSize(sz || '…'); return; }   // '…' = the suggested size, once it is known
     if (pantsItems.some(p => p.id === it.id)) { setPantsSkin(it.id); setPantsId('xin'); }
     else { setPantsSkin(null); setPantsId(it.id); }
     setJeansSize(sz);
@@ -986,8 +1154,8 @@ function FitLab() {
   const visTops = items.filter(it => !hidden.includes(it.id)), visBots = bottoms.filter(it => !hidden.includes(it.id));
   const activeTop = shirtOn ? items.find(i => i.id === activeId) ?? null : null;
   const activeBottom = jeansSize ? bottoms.find(b => b.id === bottomOn) ?? null : null;
-  const wearingLabel = [activeTop && `${activeTop.name} ${size}`, activeBottom && `${activeBottom.name} ${jeansSize}`].filter(Boolean).join(' + ');
-  const wearing = [activeTop && { name: activeTop.name, size }, activeBottom && { name: activeBottom.name, size: jeansSize! }].filter(Boolean) as { name: string; size: string }[];
+  const wearingLabel = [activeTop && `${activeTop.name} ${size}`, activeBottom && `${activeBottom.name} ${jeansSize?.replace('inch', '"')}`].filter(Boolean).join(' + ');
+  const wearing = [activeTop && { name: activeTop.name, size }, activeBottom && { name: activeBottom.name, size: jeansSize!.replace('inch', '"') }].filter(Boolean) as { name: string; size: string }[];
   const walkNote = walkStatus || `Walking ${shirtOn ? `in size ${size}` : 'without a shirt'}. Cloth physics replayed frame by frame on the ${walkBody?.height} cm / chest ${walkBody?.chest} cm body.`;
   const toggleFav = (id: string) => setFavs(f => f.includes(id) ? f.filter(x => x !== id) : [...f, id]);
   // a product's pants sizes are known once its product.json has loaded: keep the worn size one it has
@@ -1005,6 +1173,7 @@ function FitLab() {
   };
   const tapBottom = (it: LabItem) => {
     if (activeBottom?.id === it.id) { setJeansSize(null); return; }
+    if (women) { putOnBottom(it, sizeRecords.sizes[it.id] ?? ''); seen(it.id); return; }
     const m = pantsMatch(it), want = sizeRecords.sizes[it.id] ?? recommendBottom(it) ?? '';
     const available = Object.keys(sizeCatalog[it.id]?.belt ?? pantsRef).filter(q => canWear(m, q));
     const z = initialSize(want, recommendBottom(it), available);
@@ -1063,17 +1232,19 @@ function FitLab() {
     let t = tops.length ? pick(tops) : null, b = bots.length ? pick(bots) : null;
     for (let i = 0; i < 8 && tops.length * Math.max(1, bots.length) > 1 && t?.it.id === activeTop?.id && b?.it.id === activeBottom?.id; i++) { t = tops.length ? pick(tops) : null; b = bots.length ? pick(bots) : null; }
     if (t) { wear(t.it); setSize(t.z); setShirtOn(true); seen(t.it.id); } else setShirtOn(false);
-    if (b) { putOnBottom(b.it, b.z); setBelt(b.belt); seen(b.it.id); } else setJeansSize(null);
-    setToast(`🎲 ${t ? `${t.it.name} (${t.z})` : 'No top fits you'} + ${b ? `${b.it.name} (${b.z}${b.belt ? ', belt' : ''})` : 'no bottoms fit you'}: sizes picked for your body. Tap ♡ Save outfit to keep it.`);
+    if (b) { putOnBottom(b.it, b.z); setBelt(b.belt); seen(b.it.id); } else if (!women) setJeansSize(null);   // her pants are not in the draw: she keeps them on
+    if (women) setToast(t ? `🎲 ${t.it.name} (${t.z}): size picked for your body.` : 'No top in your wardrobe fits this body yet.');
+    else setToast(`🎲 ${t ? `${t.it.name} (${t.z})` : 'No top fits you'} + ${b ? `${b.it.name} (${b.z}${b.belt ? ', belt' : ''})` : 'no bottoms fit you'}: sizes picked for your body. Tap ♡ Save outfit to keep it.`);
     openRoom();
   };
 
   // ── outfits ──
   const saveOutfit = () => {
     if (!activeTop && !activeBottom) { setToast('Put something on first, then save the outfit.'); return; }
+    if (jeansSize === '…') { setToast('One moment: still finding your size.'); return; }
     const o: Outfit = { id: `o_${Date.now()}`, name: [activeTop?.name, activeBottom?.name].filter(Boolean).join(' + '),
       top: activeTop?.id ?? null, topSize: activeTop ? size : null, bottom: activeBottom?.id ?? null, bottomSize: activeBottom ? jeansSize : null,
-      belt: activeBottom ? belt : false, created: Date.now() };
+      belt: activeBottom ? belt : false, created: Date.now(), ...(women && { women }) };
     if (outfits.some(x => x.top === o.top && x.topSize === o.topSize && x.bottom === o.bottom && x.bottomSize === o.bottomSize && !!x.belt === !!o.belt)) {
       setToast('This outfit is already in Outfits.'); return;
     }
@@ -1083,7 +1254,7 @@ function FitLab() {
     const t = o.top ? items.find(i => i.id === o.top) : null, b = o.bottom ? bottoms.find(i => i.id === o.bottom) : null;
     if ((o.top && !t) || (o.bottom && !b)) setToast('Part of this outfit was removed from the wardrobe.');
     if (t && o.topSize) { wear(t); setSize(o.topSize as Size); setShirtOn(true); } else setShirtOn(false);
-    if (b && o.bottomSize) { putOnBottom(b, o.bottomSize); setBelt(!!o.belt); } else setJeansSize(null);
+    if (b && o.bottomSize) { putOnBottom(b, o.bottomSize, t ? topProductOf(t) : null); setBelt(!!o.belt); } else setJeansSize(null);
     openRoom();
   };
   // the open bottom's simulation: Xin (and its photo swaps) from the grid, other cuts from their product folder
@@ -1092,7 +1263,10 @@ function FitLab() {
         note: openPants.id === 'xin' ? 'Chart from the brand. Every size was cloth-simulated on real body shapes, so "Check My Fit" shows where the waistband sits, how the legs hang and where the hem lands on your body.'
           : 'Same cut as the Xin jeans: your photos are wrapped on the Xin simulation, so sizes, drape and fit are those of the Xin jeans.' } : null)
     : openProduct && openProduct.id === openPants?.id ? { sims: openProduct.belt, glb: (z: string) => `${openProduct.dir}/belt/jeans_${z}.glb.gz`,
-        note: 'Its own cloth simulation, built automatically from the brand size chart and photos; so far on the 175 cm / chest 101 cm body only.' } : null;
+        // one body simulated so far (a new product's preview run) vs. the whole grid of body shapes
+        note: Object.keys(Object.values(openProduct.belt ?? {})[0]?.bodies ?? {}).length > 1
+          ? 'Its own cloth simulation, built automatically from the brand size chart and photos, on every body shape in the fitting room.'
+          : 'Its own cloth simulation, built automatically from the brand size chart and photos; so far on the 175 cm / chest 101 cm body only.' } : null;
   const pantsFits = Object.fromEntries(Object.entries(pm?.sims ?? {}).map(([z]) => {
     if (!meta || !pm) return [z, null];
     const state = jeansState(meta, { name: openPants?.name ?? 'Pants', sizes: pm.sims, belt: pm.sims,
@@ -1128,7 +1302,8 @@ function FitLab() {
   // wardrobe lists for the current tab: Favourite = starred, Recent = last tried on (newest first)
   const listFor = (list: LabItem[]) => tab === 'fav' ? list.filter(i => favs.includes(i.id))
     : tab === 'recent' ? recent.map(id => list.find(i => i.id === id)).filter((x): x is LabItem => !!x) : list;
-  const shownTops = kindFilter === 'bottoms' ? [] : listFor(visTops), shownBots = kindFilter === 'tops' || !meta?.jeans ? [] : listFor(visBots);
+  const hasBottoms = !!meta?.jeans || womenList.length > 0;
+  const shownTops = kindFilter === 'bottoms' ? [] : listFor(visTops), shownBots = kindFilter === 'tops' || !hasBottoms ? [] : listFor(visBots);
   const favCount = [...visTops, ...visBots].filter(i => favs.includes(i.id)).length;
   const topWarn = (it: LabItem) => anyWear(topMatch(it)) ? null : 'Own size chart · not simulated';
   const botWarn = (it: LabItem) => anyWear(pantsMatch(it)) ? null : 'Own size chart · not simulated';
@@ -1148,9 +1323,15 @@ function FitLab() {
       ))}
     </div>
   );
-  const TABS: [typeof tab, React.ReactNode][] = [['all', <>All<span className="hidden sm:inline"> items</span> ({visTops.length + (meta?.jeans ? visBots.length : 0)})</>],
+  const TABS: [typeof tab, React.ReactNode][] = [['all', <>All<span className="hidden sm:inline"> items</span> ({visTops.length + (hasBottoms ? visBots.length : 0)})</>],
     ['fav', `Favourite (${favCount})`], ['recent', 'Recent'], ['outfits', `Outfits (${outfits.length})`]];
 
+  // women's pants card: straight under the clothes while she wears pants, below the tops when she does not
+  const herBottoms = hasBottoms && <section className="rounded-2xl p-5 shadow-sm space-y-3" style={{ background: '#fff' }}>
+    <h2 className="font-semibold">Bottoms</h2>
+    <WomenPantsPanel tee={teeOver} p={herPants} size={herPantsOn ? jeansSize : null} onSize={z => { setAutoSize(false); setJeansSize(z); }} belt={belt} onBelt={setBelt} want={herWant} given={{ ...herGiven, inseam: herLeg }} onTape={t => setHerTape(h => ({ ...h, ...t }))} />
+    {herPantsOn && herPants.info && <SavedSizeControl key={pantsId} itemId={pantsId} name={herPants.info.name} sizes={herPants.info.sizes} recommended={herPants.judged?.suggested ?? null} savedSize={sizeRecords.sizes[pantsId]} previewSize={jeansSize ?? undefined} onSave={sizeRecords.saveSize} syncError={sizeRecords.error} />}
+  </section>;
   return (
     <>
     <main style={{ background: C.cream, minHeight: '100dvh' }} className="px-4 pb-32 pt-5 md:px-10 md:pb-16">
@@ -1194,16 +1375,18 @@ function FitLab() {
                 info={it => { const z = sizesOfTop(it); return `${topProductOf(it)?.intended_fit === 'Oversized' ? 'Oversized T-shirt' : 'Short Sleeve Shirt'} · ${z.length} sizes (${z[0]}–${z[z.length - 1]})`; }} items={shownTops} activeId={shirtOn ? activeId : ''} loadingIds={tab === 'all' ? loadingIds.filter(id => !pantsLoading.includes(id)) : []} onOpen={setOpenItem}
                 onAdd={tab === 'all' ? () => setAddKind('shirt') : undefined} onDelete={it => it.builtin ? hideBuiltin(it, true) : removeItem(it)}
                 favs={favs} onFav={it => toggleFav(it.id)} warn={topWarn}
+                colourOf={it => { const p = topProductOf(it) ?? userColourProduct(it), h = p && (p.colours?.length ?? 0) > 1 ? currentHex(p, topColour) : null; return h ? { hex: h, name: p!.colours!.find(c => c.hex === h)?.name ?? '', card: colourCard(p!, h, it.frontUrl) } : null; }}
                 subtitle=""
                 hiddenCount={tab === 'all' ? items.filter(it => hidden.includes(it.id)).length : 0} onRestore={() => saveHidden(hidden.filter(id => !items.some(it => it.id === id)))} />
             )}
-            {meta?.jeans && kindFilter !== 'tops' && (
-              <WardrobeGrid sizeSummary={it => ({ recommended: recommendBottom(it), saved: sizeRecords.sizes[it.id] })} title="BOTTOMS" subtitle=""
-                addLabel="Add Bottom" onAdd={tab === 'all' ? () => setAddKind('pants') : undefined} items={shownBots} activeId={bottomOn} loadingIds={tab === 'all' ? pantsLoading : []} onOpen={setOpenPants}
+            {hasBottoms && kindFilter !== 'tops' && (
+              <WardrobeGrid sizeSummary={it => ({ recommended: women ? 'tap to see' : recommendBottom(it), saved: sizeRecords.sizes[it.id] })} title="BOTTOMS" subtitle=""
+                addLabel="Add Bottom" onAdd={tab === 'all' && !women ? () => setAddKind('pants') : undefined} items={shownBots} activeId={bottomOn} loadingIds={tab === 'all' ? pantsLoading : []} onOpen={it => { if (!women) { setOpenPants(it); return; } if (activeBottom?.id !== it.id) tapBottom(it); openRoom(); }}
                 onDelete={it => { const p = pantsItems.find(x => x.id === it.id); if (p) removePants(p); else hideBuiltin(it, false); }}
                 favs={favs} onFav={it => toggleFav(it.id)} warn={botWarn}
+                colourOf={it => { const up = userColourProduct(pantsItems.find(p => p.id === it.id)); if (up) { const h = currentHex(up, topColour); return h ? { hex: h, name: up.colours!.find(c => c.hex === h)?.name ?? '', card: colourCard(up, h, it.frontUrl) } : null; } const pc = sizeCatalog[it.id] as unknown as PantsColours | undefined; if (!pc?.colours || pc.colours.length < 2) return null; const c = pc.colours.find(x => x.hex === topColour[it.id]) ?? pc.colours.find(x => x.base); return c ? { hex: c.hex, name: c.name, card: c.card ? `${pc.dir}/${c.card}` : null } : null; }}
                 hiddenCount={tab === 'all' ? bottoms.filter(it => hidden.includes(it.id)).length : 0} onRestore={() => saveHidden(hidden.filter(id => !bottoms.some(it => it.id === id)))}
-                info={it => it.id === 'xin' ? 'Denim pants · M–2XL' : pantsItems.some(p => p.id === it.id) ? 'Pants · Xin cut, photo swap · M–2XL' : 'Pants · own simulation'}
+                info={it => women ? (z => z ? `Pants · ${z.length} sizes (${z[0]}–${z[z.length - 1]})`.replaceAll('inch', '"') : 'Pants')(womenList.find(x => x.item.id === it.id)?.info.sizes) : it.id === 'xin' ? 'Denim pants · M–2XL' : pantsItems.some(p => p.id === it.id) ? 'Pants · Xin cut, photo swap · M–2XL' : 'Pants · own simulation'}
                 badge="Wearing" />
             )}
           </>}
@@ -1280,20 +1463,22 @@ function FitLab() {
           <div className="relative min-h-0 flex-1 overflow-hidden" style={{ background: '#fff' }}>
           {/* absolute: the canvas's own pixel size never feeds back into the layout */}
           <canvas ref={canvasRef} className="absolute inset-0 block h-full w-full touch-none" />
+          {herPantsOn && roomOpen && <WomenPantsView tee={teeOver} p={herPants} size={jeansSize!} belt={belt} looks={looks} look={look} noLooks={noLooks} tone={skinTone} height={herH} leg={herLeg} />}
+          {teePic && <WomenTeeView tee={teeAlone!} looks={looks!} look={look!} tone={skinTone} height={height} bust={chest} heat={mode === 'fit'} />}
             {(loading || error) && (
                 <div className="absolute inset-0 flex items-center justify-center text-sm" style={{ color: error ? C.red : C.navy }}>
                   {error || <ModelSkeleton />}
                 </div>
               )}
-              <div className="absolute left-3 top-3 flex rounded-full p-1 text-sm shadow" style={{ background: '#fff' }}>
+              {!herPantsOn && <div className="absolute left-3 top-3 flex rounded-full p-1 text-sm shadow" style={{ background: '#fff' }}>
                 {(['fabric', 'fit'] as ViewMode[]).map(m => (
                   <button key={m} onClick={() => setMode(m)} className="rounded-full px-4 py-1.5 font-medium transition"
                     style={mode === m ? { background: C.navy, color: '#fff' } : { color: C.navy }}>
                     {m === 'fabric' ? 'Fabric' : 'Fit map'}
                   </button>
                 ))}
-              </div>
-              {meta?.walk && (
+              </div>}
+              {meta?.walk && (!women || (!herPantsOn && topProduct?.walk?.loop)) && (
                 <div className="absolute right-3 top-3 flex flex-col items-end gap-2">
                   <button onClick={toggleWalk} className="rounded-full px-4 py-1.5 text-sm font-semibold shadow transition"
                     style={walking ? { background: C.pink, color: C.navy } : { background: C.navy, color: '#fff' }}>
@@ -1306,7 +1491,7 @@ function FitLab() {
                   )}
                 </div>
               )}
-              {shirtOn && !walking && shirtProg?.size === size && (
+              {shirtOn && !walking && !teePic && shirtProg?.size === size && (
                 <div className="pointer-events-none absolute left-1/2 top-1/2 flex -translate-x-1/2 -translate-y-1/2 items-center gap-2 whitespace-nowrap rounded-full px-4 py-2 text-xs font-semibold shadow" style={{ background: '#fff', color: C.navy }}>
                   <span className="h-4 w-4 animate-spin rounded-full border-2" style={{ borderColor: C.navy, borderTopColor: 'transparent' }} />
                   Putting on size {shirtProg.size}…{shirtProg.pct > 0 && ` ${shirtProg.pct} %`}
@@ -1345,6 +1530,15 @@ function FitLab() {
               {(walkStatus || walking) && <p>🚶 {walkNote}</p>}
             </div>
           )}
+          <div className="flex items-stretch gap-2">
+          {hasWomen && <div className="flex flex-1 gap-1 rounded-xl p-1 shadow-sm" style={{ background: '#fff' }} role="group" aria-label="Body set">
+            {([['Men', false], ['Women', true]] as const).map(([label, w]) => (
+              <button key={label} onClick={() => { if (w !== women) onBody(w); }} aria-pressed={w === women}
+                className="min-h-[40px] flex-1 rounded-lg text-sm font-semibold" style={w === women ? { background: C.navy, color: '#fff' } : { background: 'transparent', color: C.navy }}>{label}</button>
+            ))}
+          </div>}
+            <button onClick={() => lookCard.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })} className="rounded-xl px-4 text-sm font-semibold shadow-sm" style={{ background: '#fff', color: C.navy }}>Look</button>
+          </div>
           <section className="rounded-2xl p-4 shadow-sm md:p-5" style={{ background: '#fff' }}>
             <div className="flex items-center justify-between gap-2">
               <h2 className="font-semibold">Change clothes</h2>
@@ -1352,7 +1546,7 @@ function FitLab() {
             </div>
             <div className="mt-2 text-[11px] font-bold uppercase tracking-wider" style={{ opacity: 0.5 }}>Tops</div>
             <div className="mt-1">{strip(visTops, activeTop?.id, tapTop, topWarn)}</div>
-            {meta?.jeans && <>
+            {hasBottoms && <>
               <div className="mt-3 text-[11px] font-bold uppercase tracking-wider" style={{ opacity: 0.5 }}>Bottoms</div>
               <div className="mt-1">{strip(visBots, activeBottom?.id, tapBottom, botWarn)}</div>
             </>}
@@ -1361,6 +1555,7 @@ function FitLab() {
               {wearing.length > 0 && <button onClick={saveOutfit} className="min-h-[36px] shrink-0 rounded-lg px-3 text-xs font-semibold" style={{ background: C.pink }}>♡ Save outfit</button>}
             </div>
           </section>
+              {herPantsOn && herBottoms}
               <section className="rounded-2xl p-5 shadow-sm" style={{ background: '#fff' }}>
                 <h2 className="font-semibold">Tops</h2>
                 {activeTop && <SavedSizeControl itemId={activeTop.id} name={activeTop.name} sizes={topProduct && activeTop.topDir ? topSizes : Object.keys(activeTop.chart ?? shirtRef)} recommended={recommendTop(activeTop)} savedSize={sizeRecords.sizes[activeTop.id]} previewSize={size} onSave={sizeRecords.saveSize} syncError={sizeRecords.error} />}
@@ -1374,8 +1569,8 @@ function FitLab() {
                       style={shirtOn && size === s ? { background: C.navy, color: '#fff' } : { background: C.cream }}>{s}</button>
                   ))}
                 </div>
-                {topProduct && <div className="mt-3"><ColourSwatches product={topProduct} chosen={topColour} onPick={pickTopColour} /></div>}
-                {meta?.walk && <div className="mt-2 text-xs" style={{ opacity: 0.6 }}>
+                {(!herPantsOn || !!teeDir) && (p => p && <div className="mt-3"><ColourSwatches product={p} chosen={topColour} onPick={pickTopColour} /></div>)(topProduct ?? userColourProduct(items.find(i => i.id === activeId)))}
+                {meta?.walk && !topProduct && <div className="mt-2 text-xs" style={{ opacity: 0.6 }}>
                   {SIZES.some(s => !meta.walk!.sizes[s]) && <> · still simulating: {SIZES.filter(s => !meta.walk!.sizes[s]).join(', ')}</>}
                 </div>}
                 {!shirtOn && <div className="mt-3 text-sm" style={{ opacity: 0.7 }}>Shirt off. Tap a size (or the same size again) to put it back on.</div>}
@@ -1388,7 +1583,7 @@ function FitLab() {
                 </div></>}
               </section>
 
-              <section className="rounded-2xl p-5 shadow-sm space-y-3" style={{ background: '#fff' }}>
+              {women ? !herPantsOn && herBottoms : <section className="rounded-2xl p-5 shadow-sm space-y-3" style={{ background: '#fff' }}>
                 <h2 className="font-semibold">Bottoms</h2>
                 {activeBottom && <SavedSizeControl itemId={activeBottom.id} name={activeBottom.name} sizes={Object.keys(activeBottom.chart ?? sizeCatalog[activeBottom.id]?.belt ?? pantsRef)} recommended={recommendBottom(activeBottom)} savedSize={sizeRecords.sizes[activeBottom.id]} previewSize={jeansSize ?? undefined} onSave={sizeRecords.saveSize} syncError={sizeRecords.error} />}
                 {products.length > 0 && (
@@ -1414,6 +1609,8 @@ function FitLab() {
                 {pantsId !== 'xin' && product?.id === pantsId && pantsSwatches(product) && (
                   <ColourSwatches product={pantsSwatches(product)!} chosen={topColour} onPick={pickTopColour} />
                 )}
+                {/* your own pants in the other colours you gave them (recoloured photo) */}
+                {pantsId === 'xin' && (up => up && <ColourSwatches product={up} chosen={topColour} onPick={pickTopColour} />)(userColourProduct(pantsItems.find(p => p.id === pantsSkin)))}
                 {pants && <p className="text-xs" style={{ opacity: 0.6 }}>{pants.name}, {pantsId === 'xin' ? 'rigid 100 % cotton denim' : product?.fabric.replace('_', ' ')}, estimated{pantsId === 'xin' || Object.keys(pants.drop?.[jeansSize ?? ''] ?.bodies ?? pants.sizes[jeansSize ?? '']?.bodies ?? {}).length > 1 ? ' fit preview' : ' (preview: 175 cm / chest 101 cm body only)'}{elasticW ? ', elastic waist' : jeansVariant !== 'held' && (belt ? ', held by a belt' : jeansHide ? '' : ', nothing holding them up but the body')}</p>}
                 {jeansNow && (
                   <div className="text-sm space-y-1">
@@ -1429,6 +1626,32 @@ function FitLab() {
                     {/* the rise is only flagged when this pants' brand did not publish it (TNT's chart has none) */}
                     {!(pantsId !== 'xin' && product && Object.values(product.source ?? {}).every(m => m.rise === 'chart')) &&
                       <div className="text-xs" style={{ opacity: 0.55 }}>Rise ({jeansNow.chart.rise} cm) is not in {pantsId !== 'xin' && product?.brand ? product.brand : 'TNT'}&apos;s size chart: estimated.</div>}
+                    {/* this size next to its neighbours on the same body: the room at the waist, the hem and the slip, so
+                        "one size up or down?" is answered by numbers (picture for look, numbers for size) */}
+                    {meta && pantsData && jeansSize && (() => {
+                      const zs = Object.keys(pantsData.sizes), i = zs.indexOf(jeansSize);
+                      const rows = zs.slice(Math.max(0, i - 1), i + 2).map(z => ({ z, st: jeansState(meta, pantsData, z, belt, height, chest, shoulderNow, waistNow, bellyNow, tapeM) }));
+                      if (rows.length < 2) return null;
+                      return (
+                        <div className="mt-2 rounded-xl p-2 text-xs" style={{ background: '#faf5ee' }}>
+                          <div className="font-semibold mb-1" style={{ opacity: 0.7 }}>Compare sizes on your body</div>
+                          {rows.map(({ z, st }) => {
+                            const n = st?.now, hidden = !st || st.hide;
+                            return (
+                              <button key={z} type="button" onClick={() => setJeansSize(z)} aria-pressed={z === jeansSize}
+                                className="w-full flex flex-wrap items-baseline gap-x-2 gap-y-0.5 rounded-lg px-2 py-1 text-left"
+                                style={{ background: z === jeansSize ? '#fff' : 'transparent', border: z === jeansSize ? '1px solid #e5dccb' : '1px solid transparent' }}>
+                                <span className="font-semibold" style={{ minWidth: '3.2rem' }}>{z}</span>
+                                <span style={{ color: n ? TONE[n.tone] : '#b91c1c' }}>{hidden ? (st?.reason ?? 'Not available').split('.')[0] : n?.label}</span>
+                                {n && !hidden && <span style={{ opacity: 0.65 }}>
+                                  waist {n.waistEase >= 0 ? '+' : ''}{n.waistEase.toFixed(1)} cm · {n.hem <= 0.5 ? 'hem on the shoes' : `hem ${n.hem.toFixed(0)} cm up`}{n.drop > 1 ? ` · slips ${n.drop.toFixed(0)} cm` : ''}
+                                </span>}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      );
+                    })()}
                   </div>
                 )}
                 {jeansSize && walking && <p className="text-xs" style={{ opacity: 0.6 }}>{pantsId !== 'xin' && product?.id === pantsId && product.walk?.sizes.includes(jeansSize)
@@ -1436,16 +1659,17 @@ function FitLab() {
                   : pantsId !== 'xin'
                   ? `The catwalk shows the basic pants: ${pants?.name ?? 'these pants'} have not been walked yet (each walk is a full one-hour cloth simulation).`
                   : meta?.walk?.jeans?.[jeansSize]
-                  ? `Walking in jeans ${jeansSize}: the denim was cloth-simulated through the whole walk (waistband held at the waist as if belted, legs swing freely).${shirtOn && meta.walk.layered?.[size] === jeansSize ? ` The ${size} shirt was simulated walking over these jeans, so its hem really rests on and swings over the denim.` : ''}`
+                  ? `Walking in jeans ${jeansSize}: the denim was cloth-simulated through the whole walk. ${!meta.walk.jeans[jeansSize + 'belt'] ? 'In this size the waistband stays up while walking, so a belt changes nothing.' : belt ? 'The belt holds the waistband at the waist.' : 'Without a belt this size sits low on the hips.'}${shirtOn && meta.walk.layered?.[size] === jeansSize ? ` The ${size} shirt was simulated walking over these jeans, so its hem really rests on and swings over the denim.` : ''}`
                   : `The catwalk shows the basic pants: jeans ${jeansSize} is still being walked.`}</p>}
-              </section>
+              </section>}
 
               <section className="rounded-2xl p-5 shadow-sm space-y-4" style={{ background: '#fff' }}>
                 <h2 className="font-semibold">Body</h2>
+                {women && <p className="text-xs" style={{ opacity: 0.7 }}>Women&apos;s bodies (preview): height 145-180 cm, bust 76-124 cm.</p>}
                 {walking && <p className="text-xs" style={{ opacity: 0.7 }}>The catwalk uses the {walkBody?.height} cm / chest {walkBody?.chest} cm body. Stop the animation to adjust the body size.</p>}
                 {meta && <>
                   <Slider label="Height" disabled={walking} value={height} min={meta.heights[0]} max={meta.heights[meta.heights.length - 1]} onChange={setHeight} />
-                  <Slider label="Chest" disabled={walking} value={chest} min={meta.chests[0]} max={meta.chests[meta.chests.length - 1]} onChange={setChest} />
+                  <Slider label={women ? 'Bust' : 'Chest'} disabled={walking} value={chest} min={meta.chests[0]} max={meta.chests[meta.chests.length - 1]} onChange={setChest} />
                   {sb?.ok && shRange && wRange && <>
                     <Slider label="Shoulder" disabled={walking || shirtLock} note={shirtLock ? 'natural (the shirt was not simulated with other shapes at this height / chest yet)' : shoulder === null ? 'natural' : 'across the back'} step={0.5}
                       value={clamp(half(shoulderNow ?? sb.natural.shoulder), shRange[0], shRange[1])} min={shRange[0]} max={shRange[1]} onChange={setShoulder} />
@@ -1494,6 +1718,12 @@ function FitLab() {
                 </p>}
               </section>
 
+              <section ref={lookCard} className="rounded-2xl p-5 shadow-sm space-y-4" style={{ background: '#fff' }}>
+                <h2 className="font-semibold">Look</h2>
+                <SkinTonePicker value={skinTone} onChange={pickSkinTone} />
+                {looks && look && <LookPicker index={looks} women={women} value={look} onChange={pickLook} />}
+              </section>
+
               {DEV_PANELS && <section className="rounded-2xl p-5 shadow-sm" style={{ background: '#fff' }}>
                 <h2 className="font-semibold">Size {size}: chart vs. draped</h2>
                 {meta && shirtNow ? (
@@ -1525,12 +1755,16 @@ function FitLab() {
       }} open={!!addKind} kind={addKind ?? 'shirt'} onClose={() => setAddKind(null)} onSubmit={addItem}
       refChart={addKind === 'pants' ? pantsRef : shirtRef} refName={addKind === 'pants' ? 'Xin jeans' : 'Gon Tee'} />
     {meta && bodyNow && (
-      <ItemModal recommended={recommendTop(openItem)} savedSize={openItem ? sizeRecords.sizes[openItem.id] : null} onSaveSize={sizeRecords.saveSize} sizeSyncError={sizeRecords.error} item={openItem} onClose={() => setOpenItem(null)} chart={(topProductOf(openItem)?.chart as unknown as Partial<typeof meta.chart>) ?? (openItem?.chart as unknown as Partial<typeof meta.chart>) ?? baseMeta!.chart} sizeFit={topFitOf(openItem)} size={size} gridDir={openItem?.topDir ? `${openItem.topDir}/grid` : GON_FILES.grid}
+      <ItemModal recommended={recommendTop(openItem)} savedSize={openItem ? sizeRecords.sizes[openItem.id] : null} onSaveSize={sizeRecords.saveSize} sizeSyncError={sizeRecords.error} item={openItem} onClose={() => setOpenItem(null)}
+        colour={(p => p && (p.colours?.length ?? 0) > 1 ? { product: p, saved: currentHex(p, topColour), onSave: (h: string) => { pickTopColour(p.id, h); setToast(`Saved: ${openItem?.name ?? p.name} in ${p.colours?.find(c => c.hex === h)?.name ?? 'this colour'}`); } } : undefined)(topProductOf(openItem) ?? userColourProduct(openItem))} chart={(topProductOf(openItem)?.chart as unknown as Partial<typeof meta.chart>) ?? (openItem?.chart as unknown as Partial<typeof meta.chart>) ?? baseMeta!.chart} sizeFit={topFitOf(openItem)} size={size} gridDir={openItem?.topDir ? `${openItem.topDir}/grid` : GON_FILES.grid}
         fav={!!openItem && favs.includes(openItem.id)} onFav={() => openItem && toggleFav(openItem.id)} match={topMatch(openItem)}
         body={{ height, chest: bodyNow.chest, waist: bodyNow.waist, shoulder: bodyNow.shoulder }} onCheckFit={checkFit} />
     )}
     {openPants && pm && bodyNow && (
       <PantsModal recommended={recommendBottom(openPants)} savedSize={sizeRecords.sizes[openPants.id]} onSaveSize={sizeRecords.saveSize} sizeSyncError={sizeRecords.error} item={openPants} onClose={() => setOpenPants(null)} sizes={Object.keys(pm.sims)}
+        colour={(pc => pc ? { product: pantsSwatches(pc)!, saved: topColour[pc.id] ?? pc.colours?.find(c => c.base)?.hex ?? null, skinFor: (h: string | null) => (f => f && { ...f, tint: pantsTint(pc, { [pc.id]: h ?? '' }) })(pantsColourFiles(pc, { [pc.id]: h ?? '' })), onSave: (h: string) => { pickTopColour(pc.id, h); setToast(`Saved: ${openPants.name} in ${pc.colours?.find(c => c.hex === h)?.name ?? 'this colour'}`); } } : undefined)(openProduct && openProduct.id === openPants.id && pantsSwatches(openProduct as unknown as PantsColours) ? openProduct as unknown as PantsColours : null)
+          ?? (up => up ? { product: up, saved: currentHex(up, topColour), onSave: (h: string) => { pickTopColour(up.id, h); setToast(`Saved: ${openPants.name} in ${up.colours?.find(c => c.hex === h)?.name ?? 'this colour'}`); } } : undefined)(userColourProduct(pantsItems.find(p => p.id === openPants.id)))}
+        skin={openProduct && openProduct.id === openPants.id ? (f => f && { ...f, tint: pantsTint(openProduct as unknown as PantsColours, topColour) })(pantsColourFiles(openProduct as unknown as PantsColours, topColour)) : null}
         chart={Object.fromEntries(Object.entries(pm.sims).map(([z, J]) => [z, ({ ...J.chart, waist: J.chart.elastic_waist ?? J.chart.waist, ...openPants.chart?.[z] }) as PantsChart]))} fits={pantsFits} glb={pm.glb}
         fav={favs.includes(openPants.id)} onFav={() => toggleFav(openPants.id)} match={pantsMatch(openPants)}
         size={jeansSize ?? 'L'} body={{ height, chest: bodyNow.chest, waist: bodyNow.waist }} note={pm.note} onCheckFit={wearBottom} />

@@ -27,6 +27,12 @@ export function hexToLinear(hex: string): [number, number, number] {
 // from its own average colour to that. (Earlier: scaling relative to tone 5 looked right in a flat 2D preview but
 // rendered every tone ~40-50 sRGB steps too light in the lit 3D scene.)
 export const TEXTURE_AVG: [number, number, number] = [0.6245, 0.3595, 0.2395];   // body skin texture average, linear
+// The swatches are flat, yellowish paint; on a whole woman that read as unwell (30 Dec 2026 review). A third of the way back to the skin
+// picture's own warm hue, exactly as light or dark as the chosen tone. (Women only: the men's skin is the founder-approved one.)
+export function warmer(f: readonly number[]): [number, number, number] {
+  const light = (v: readonly number[]) => 0.2126 * v[0] * TEXTURE_AVG[0] + 0.7152 * v[1] * TEXTURE_AVG[1] + 0.0722 * v[2] * TEXTURE_AVG[2], even = light(f) / light([1, 1, 1]);
+  return f.map(v => v + (even - v) * 0.35) as [number, number, number];
+}
 export function toneFactor(toneHexValue: string): [number, number, number] {
   const a = fabricFor(hexToLinear(toneHexValue), SKIN);
   return a.map((v, i) => v / TEXTURE_AVG[i]) as [number, number, number];
@@ -52,7 +58,7 @@ export function realisticSkin(root: any, THREE: any) {
 
 // Set (or reset with null) the skin tone on every skin material under root (a three.js Object3D).
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export function applySkinTone(root: any, id: SkinToneId | null | undefined) {
+export function applySkinTone(root: any, id: SkinToneId | null | undefined, women = false) {
   const hex = toneHex(id);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   root?.traverse?.((o: any) => {
@@ -60,7 +66,7 @@ export function applySkinTone(root: any, id: SkinToneId | null | undefined) {
     for (const m of mats) {
       if (!m || !/^Human\.body/i.test(m.name || '')) continue;
       if (!hex) { m.color.setRGB(1, 1, 1); m.needsUpdate = true; continue; }
-      const f = toneFactor(hex);
+      const f = women ? warmer(toneFactor(hex)) : toneFactor(hex);
       m.color.setRGB(f[0], f[1], f[2]);
       m.needsUpdate = true;
     }

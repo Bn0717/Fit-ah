@@ -24,7 +24,7 @@ export function useStored<T>(key: string, init: T): [T, (v: T | ((x: T) => T)) =
 
 export interface Outfit {
   id: string; name: string; top: string | null; topSize: string | null; bottom: string | null; bottomSize: string | null;
-  belt?: boolean; fav?: boolean; created: number;
+  belt?: boolean; fav?: boolean; created: number; women?: boolean;
 }
 
 // ─── size charts ─────────────────────────────────────────────────────────────────

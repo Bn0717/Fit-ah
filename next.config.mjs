@@ -10,6 +10,12 @@ const nextConfig = {
           { key: 'Cross-Origin-Embedder-Policy', value: 'credentialless' },
         ],
       },
+      // 3D models + their textures: the URLs carry no version, so not "immutable"; an hour fresh, then served from the
+      // cache while it is checked again in the background. Production only (in dev a re-export shows at once)
+      ...(process.env.NODE_ENV === 'production' ? [{
+        source: '/models/:path*',
+        headers: [{ key: 'Cache-Control', value: 'public, max-age=3600, stale-while-revalidate=86400' }],
+      }] : []),
     ];
   },
 
