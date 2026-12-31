@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { layerShirtOverPants, pushOutside, pushOutsideLegs } from '../fit-lab/engine';
 import { crashedBefore, lastCrash, note, reloadLighter } from './crashGuard';
 import { beltGroup, type BeltLoop } from './beltMesh';
+import { drawRound, roundFresh } from './round';
 import { evenOut, floorShade, hairShadow, skyShade, softTurn, underHem } from './shade';
 import { hemDistance, turnBack } from './stitch';
 import { easeOver, keepSleeves, overSeat, uncoveredSkin } from './outfit';
@@ -581,7 +582,7 @@ export function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, fr
       const ctl = new OrbitControls(cam, cv); ctl.enablePan = false; ctl.enableZoom = false;
       ctl.minPolarAngle = ctl.maxPolarAngle = Math.PI / 2 - 0.02;
       // one frame; with damping on, ctl.update() asks for the next frame (via 'change') only while the view still moves
-      const frame = () => { raf = 0; if (dead) return; if (ctl.enableDamping) ctl.update(); drawView(r, scene, cam, to); };
+      const frame = () => { raf = 0; if (dead) return; if (ctl.enableDamping) ctl.update(); if (soft) roundFresh(THREE, scene); drawView(r, scene, cam, to); };
       const render = () => { if (!raf && !dead) raf = requestAnimationFrame(frame); };
       ctl.addEventListener('change', render);
       addEventListener(GL_RESTORED, render); onGone = () => removeEventListener(GL_RESTORED, render);
@@ -744,7 +745,7 @@ export function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, fr
         const ms: import('three').Mesh[] = []; g.traverse(o => { const m = o as import('three').Mesh; if (m.isMesh && m.visible && m.position.lengthSq() === 0 && m.geometry.index && m.geometry.getAttribute('normal')) ms.push(m); });
         shadeAll(THREE, ms, `${garment} ${bodyDir} ${bodyKey} ${tee ? `${tee.garment} ${tee.key}` : ''} ${belt} ${worn}`, both?.tee.P ?? null);
         const Ps = ms.map(m => m.geometry.getAttribute('position').array as Float32Array); let lo = Infinity; for (const P of Ps) for (let i = 1; i < P.length; i += 3) lo = Math.min(lo, P[i]);
-        g.add(floorMesh(THREE, Ps, lo));
+        g.add(floorMesh(THREE, Ps, lo)); for (const m of ms) if (!m.name.startsWith('belt')) drawRound(THREE, m);
       }
       // shaders compiled (in parallel where the GPU driver can) before the swap: the first draw of a new product used
       // to stall the page while ~8 shader variants compiled on the main thread

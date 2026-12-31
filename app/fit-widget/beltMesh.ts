@@ -175,7 +175,7 @@ export function loopOver(c: Cloth, l: BeltLoop, B: BeltShape): { pos: Float32Arr
 export function beltGroup(T: typeof import('three'), P: ArrayLike<number>, cloth: (Cloth & { mat: import('three').Material })[] = [], loops: BeltLoop[] = []) {
   const B = beltOf(P); if (!B) return null;
   const g = new T.Group(); let geo = new T.BufferGeometry();
-  geo.setAttribute('position', new T.BufferAttribute(B.pos, 3)); geo.setIndex(B.idx); geo.computeVertexNormals(); geo = geo.toNonIndexed(); geo.setAttribute('strap', new T.BufferAttribute(strapAt(B), 2));
+  geo.setAttribute('position', new T.BufferAttribute(B.pos, 3)); geo.setIndex(B.idx); geo.computeVertexNormals(); geo = geo.toNonIndexed(); geo.setIndex(B.idx.map((_, i) => i)); geo.setAttribute('strap', new T.BufferAttribute(strapAt(B), 2));
   const leather = leatherLook(new T.MeshStandardMaterial({ color: 0x55382a, roughness: 0.55, side: T.DoubleSide })), strap = new T.Mesh(geo, leather); strap.name = 'belt'; g.add(strap);
   for (const l of loops) {
     const c = cloth[l.part], o = c && loopOver(c, l, B); if (!o) continue;
