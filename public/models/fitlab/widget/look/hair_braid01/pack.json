@@ -105,5 +105,4 @@
   0.0046,
   0.0037
  ],
- "layout": "per part: uint16 indices, uint16 uv x2 (/65535), 6 float32 (min xyz, step xyz) + uint16 xyz = head-frame local position"
-}
+ "layout": "per part: uint16 indices, uint16 uv x2 (/65535), 6 float32 (min xyz, step xyz) + uint16 xyz = head-frame local position","strands":"strands.jpg"}

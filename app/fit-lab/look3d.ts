@@ -3,7 +3,7 @@
 // choices for the men's and the women's body. Looks only: no body, garment or size number ever changes.
 // Hair comes from the shop widget's look packs (public/models/fitlab/widget/look, app/fit-widget/look.ts): each hair is
 // stored relative to 64 skull points, and every body (men, women, arms up or down) has the same points, so one file fits all.
-import { headFrame, HAIR_COLOURS, hairShade, nearHair, paintHairline, pushHairOut, scalpColour, browColour, lashColour, type LookIndex } from '../fit-widget/look';
+import { headFrame, HAIR_COLOURS, hairShade, nearHair, paintHairline, pushHairOut, scalpColour, browColour, lashColour, type LookIndex, strandHair } from '../fit-widget/look';
 import { packMeshes, scalpShell, type LookPack } from '../fit-widget/lookMesh';
 import { hairlineHairs, hairsMesh, looseHairs, paintedFlow } from '../fit-widget/strands';
 import { cpuMorphed } from './engine';
@@ -41,13 +41,13 @@ export function saveLabLook(c: LabLook, women: boolean) { try { localStorage.set
 
 let index: Promise<LookIndex> | null = null;
 export const loadLooks = () => (index ??= fetch(`${LOOK_DIR}/index.json`).then(r => { if (!r.ok) throw new Error(`looks ${r.status}`); return r.json(); }).catch(e => { index = null; throw e; }));
-type Loaded = { pk: LookPack; tex: Map<string, any> };
+type Loaded = { pk: LookPack; tex: Map<string, any>; dir: string; strandFile: string | null; strands?: Promise<any> };
 const packs = new Map<string, Promise<Loaded>>();
 /** The 3D scene is going away: its picture memory is given back (the pictures themselves stay for the next scene). */
 export function releaseLook(S: any) {
   for (const g of [S.look, S.walk?.look]) if (g) { g.removeFromParent(); dispose(g); }
   S.look = null; if (S.walk) S.walk.look = null;
-  for (const p of packs.values()) p.then(({ tex }) => tex.forEach(t => t.dispose())).catch(() => {});
+  for (const p of packs.values()) p.then(({ tex, strands }) => { tex.forEach(t => t.dispose()); return strands?.then(t => t?.dispose()); }).catch(() => {});
 }
 // the old look goes a moment after the new one is on screen, so the drawing programs they share are not rebuilt
 const retire = (g: any) => { g.removeFromParent(); setTimeout(() => dispose(g), 500); };
@@ -63,7 +63,7 @@ function loadPack(THREE: any, id: string): Promise<Loaded> {
         const t = await new THREE.TextureLoader().loadAsync(`${dir}/${n}`); t.flipY = false; t.colorSpace = THREE.SRGBColorSpace;
         return [n, t] as const;
       })));
-      return { pk: { base: { parts: j.parts }, bin, dir, scalp: j.scalp ?? [], scalpColor: j.scalp_color ?? null }, tex };
+      return { pk: { base: { parts: j.parts }, bin, dir, scalp: j.scalp ?? [], scalpColor: j.scalp_color ?? null }, tex, dir, strandFile: j.strands ?? null };
     })();
     p.catch(() => packs.delete(id)); packs.set(id, p);
   }
@@ -219,12 +219,16 @@ function headMeshes(meshes: any[]): Head {
   return own;
 }
 
+// the single hairs of a style (only her room draws them); without the picture the hair is as painted
+const strandsOf = (THREE: any, l: Loaded) => (l.strands ??= !l.strandFile ? Promise.resolve(null)
+  : new THREE.TextureLoader().loadAsync(`${l.dir}/${l.strandFile}`).then((t: any) => { t.flipY = false; t.anisotropy = 8; return t; }, () => { l.strands = undefined; return null; }));
+
 // what a look needs, downloaded
 async function lookParts(THREE: any, L: LabLook, women: boolean) {
   const ix = await loadLooks(), style = hairStyles(ix, women).find(s => s.id === L.hair);
   const [hp, fp] = await Promise.all([style?.pack ? loadPack(THREE, style.pack) : style?.id === 'buzz' ? loadPack(THREE, 'hair_short02') : null,
     loadPack(THREE, ix.face.pack).catch(() => null)]);
-  return { ix, style, hp, fp };
+  return { ix, style, hp, fp, strands: women && hp ? await strandsOf(THREE, hp) : null };
 }
 
 // single fine hairs over the cards and along the hairline (strands.ts), in the hair's own colour
@@ -241,12 +245,12 @@ function looseOn(THREE: any, hp: Loaded, hair: any, skin: any, P: Float32Array, 
     out.push(hairsMesh(THREE, looseHairs(o.geometry.attributes.position.array, o.geometry.attributes.uv.array, o.geometry.index.array, f, FLOW, c, top), c, colour || shade.recolour ? shade.base : f.mean));
   });
   const near = skin.geometry.attributes.nearHair?.array;
-  if (near) out.push(hairsMesh(THREE, hairlineHairs(P, I, near, c, c[1]), c, root));
+  if (near) out.push(hairsMesh(THREE, hairlineHairs(P, I, near, c, c[1], top[1] - 0.042), c, root));
   return out;
 }
 /** The look as meshes for a body whose skin points are P and eye points E; own = that body's own head parts, hidden or tinted. */
 function dressHead(THREE: any, own: Head, P: Float32Array, E: Float32Array | null, L: LabLook, women: boolean, tone: string | null, shirt: Float32Array | null,
-  { ix, style, hp, fp }: Awaited<ReturnType<typeof lookParts>>) {
+  { ix, style, hp, fp, strands }: Awaited<ReturnType<typeof lookParts>>) {
   const I = own.skin.geometry.index.array, fr = headFrame(P, ix.head_frame.indices);
   const toneIx = Math.max(0, SKIN_TONES.findIndex(t => t.id === tone)), toneT = tone ? toneIx / (SKIN_TONES.length - 1) : 0.3;
   // a natural buzz cut is as dark as his classic hair
@@ -255,6 +259,7 @@ function dressHead(THREE: any, own: Head, P: Float32Array, E: Float32Array | nul
   const applyTex = (m: any, t: any) => { m.map = t; };
   if (style?.pack && hp) {
     const h = packMeshes(THREE, style.pack, hp.pk, hp.tex, applyTex, fr, shirt && style.push !== false ? (Q: Float32Array) => { pushHairOut(Q, shirt); } : null, { bodyP: P, toneT, colour });
+    if (strands) strandHair(h, strands);
     h.add(scalpShell(THREE, style.pack, hp.pk, { bodyP: P, bodyIdx: I }, fr, toneT, colour)); g.add(h);
   }
   // painted on the skin: the soft hairline round the hair's roots, or the whole scalp for a buzz cut, and a beard

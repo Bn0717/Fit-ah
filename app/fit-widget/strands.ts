@@ -72,7 +72,8 @@ export function looseHairs(P: ArrayLike<number>, uv: ArrayLike<number>, idx: Arr
     let t = lo, u = rand(), v = rand(); if (u + v > 1) { u = 1 - u; v = 1 - v; }
     let b: V = [1 - u - v, u, v]; if (flow.a[at(t, b)] < 0.8) continue;
     const want = 0.035 + 0.09 * rand(), Q: V[] = [], place = (): V => { const [a, c, d] = [p(idx[t * 3]), p(idx[t * 3 + 1]), p(idx[t * 3 + 2])]; return [0, 1, 2].map(j => a[j] * b[0] + c[j] * b[1] + d[j] * b[2]) as V; };
-    let dir: V = unit(sub(place(), crown)), len = 0, off = false; Q.push(place());
+    const from = sub(place(), crown); if (Math.hypot(...from) < 0.045) continue;   // on the crown the hair runs every way: hairs there were scribbles
+    let dir: V = unit(from), len = 0, off = false; Q.push(place());
     for (let step = 0; step < 40 && len < want; step++) {
       const g = way(t, at(t, b)); if (!g) break;
       const s = dot(g.d, dir) < 0 ? -1 : 1, x = g.db[0] * s, y = g.db[1] * s, z = -x - y; if (step && dot(g.d, dir) * s < 0.3) break;   // a sharp turn: another lock
@@ -99,14 +100,15 @@ export function looseHairs(P: ArrayLike<number>, uv: ArrayLike<number>, idx: Arr
   return ribbons(lines);
 }
 
-/** Short soft hairs from the skin along the hairline into the hair. near = per skin point 0..1 (1 = under the hair), above = only higher than this (m). */
-export function hairlineHairs(P: ArrayLike<number>, idx: ArrayLike<number>, near: ArrayLike<number>, centre: V, above: number, many = 700, seed = 11): Hairs {
+/** Short soft hairs from the skin along the hairline into the hair. near = per skin point 0..1 (1 = under the hair), above, below = only between these heights (m): on top of the head they were scribbles. */
+export function hairlineHairs(P: ArrayLike<number>, idx: ArrayLike<number>, near: ArrayLike<number>, centre: V, above: number, below = Infinity, many = 700, seed = 11): Hairs {
   const rand = rng(seed), tri: number[] = [], p = (i: number): V => [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]];
   for (let t = 0; t < idx.length; t += 3) { const q = [0, 1, 2].map(k => near[idx[t + k]]), y = P[idx[t] * 3 + 1]; if (y > above && Math.max(...q) > 0.62 && Math.min(...q) < 0.98 && Math.max(...q) - Math.min(...q) > 0.02) tri.push(t); }
   const lines: Parameters<typeof ribbons>[0] = []; if (!tri.length) return ribbons(lines);
-  for (let k = 0; k < many * 3 && lines.length < many; k++) {
+  for (let k = 0, left = 0; k < many * 3 && lines.length + left < many; k++) {
     const t = tri[Math.floor(rand() * tri.length)], [a, b, c] = [0, 1, 2].map(j => idx[t + j]); let u = rand(), v = rand(); if (u + v > 1) { u = 1 - u; v = 1 - v; }
     const g = near[a] * (1 - u - v) + near[b] * u + near[c] * v; if (g < 0.6 + 0.3 * rand()) continue;
+    if (P[a * 3 + 1] > below) { left++; continue; }   // left out, not drawn elsewhere instead: they would crowd into tufts
     // up the slope of `near`: the shortest way into the hair
     const A = p(a), e = sub(p(b), A), f = sub(p(c), A), ee = dot(e, e), ff = dot(f, f), ef = dot(e, f), D = ee * ff - ef * ef; if (D < 1e-14) continue;
     const x = near[b] - near[a], y = near[c] - near[a], s = (x * ff - y * ef) / D, r = (y * ee - x * ef) / D, d = unit([0, 1, 2].map(j => e[j] * s + f[j] * r) as V), q: V = [0, 1, 2].map(j => A[j] + e[j] * u + f[j] * v) as V;

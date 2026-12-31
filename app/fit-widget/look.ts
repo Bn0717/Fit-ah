@@ -344,18 +344,25 @@ export function hairMaterial(THREE: typeof import('three'), map: import('three')
   mat.userData.hair = u; setHairShade(mat, h);
   mat.onBeforeCompile = sh => {
     Object.assign(sh.uniforms, u);
+    if (mat.userData.strands) { sh.uniforms.hairStrands = { value: mat.userData.strands }; sh.fragmentShader = '#define HAIR_STRANDS\n' + sh.fragmentShader; }
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nattribute float hairDist;\nattribute vec3 hairFlow;\nattribute vec3 hairVol;\nvarying float vHairDist;\nvarying vec3 vHairFlow;\nvarying vec3 vHairVol;')
       .replace('#include <project_vertex>', '#include <project_vertex>\n\tvHairDist = hairDist;\n\tvHairFlow = normalize( ( modelViewMatrix * vec4( hairFlow, 0.0 ) ).xyz );\n\tvHairVol = normalize( ( modelViewMatrix * vec4( hairVol, 0.0 ) ).xyz );');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform vec3 hairBase;\nuniform vec4 hairShade;\nuniform vec2 hairVolume;\nvarying float vHairDist;\nvarying vec3 vHairFlow;\nvarying vec3 vHairVol;')
+      .replace('#include <common>', '#include <common>\nuniform vec3 hairBase;\nuniform vec4 hairShade;\nuniform vec2 hairVolume;\n#ifdef HAIR_STRANDS\nuniform sampler2D hairStrands;\n#endif\nvarying float vHairDist;\nvarying vec3 vHairFlow;\nvarying vec3 vHairVol;')
       .replace('#include <map_fragment>', `
 	vec4 hTex = texture2D( map, vMapUv );
+	float hS = 0.0;   // which single hair: -1 a dark one lying deeper, 1 a light one on top
+	#ifdef HAIR_STRANDS
+	hS = clamp( texture2D( hairStrands, vMapUv ).g * 2.0 - 1.0, -1.0, 1.0 );
+	hTex.a = clamp( hTex.a + 0.5 * hS * smoothstep( 0.0, 0.25, hTex.a ) * ( 1.0 - smoothstep( 0.75, 1.0, hTex.a ) ), 0.0, 1.0 );   // it ends in hairs
+	#endif
 	float hL = dot( hTex.rgb, vec3( 0.2126, 0.7152, 0.0722 ) );
 	vec3 hCol = mix( hTex.rgb, hairBase * clamp( pow( hL / hairShade.y, 0.3 ), 0.75, 1.35 ), hairShade.x );
 	hCol = mix( hairBase, hCol, smoothstep( 0.3, 0.9, hTex.a ) );   // edge texels: the hair colour (no light fringe)
 	hCol *= mix( 0.8, 1.0, hairShade.x );   // a brown texture's painted light + the rounder lighting: a touch deeper
 	hCol *= mix( hairVolume.y, 1.0, smoothstep( 0.0, 0.035, vHairDist ) ) * mix( 1.0, 1.04, smoothstep( 0.05, 0.16, vHairDist ) );
+	hCol *= 1.0 + 0.45 * hS;
 	diffuseColor.rgb *= hCol; diffuseColor.a *= hTex.a;`)
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n\tvec3 hGeoN = normal;\n\tnormal = normalize( mix( faceforward( normal, -vHairVol, normal ), vHairVol, hairVolume.x ) );')
       .replace('#include <alphatest_fragment>', edge
@@ -366,7 +373,7 @@ export function hairMaterial(THREE: typeof import('three'), map: import('three')
 	{
 		vec3 hV = normalize( vViewPosition ), hN = hGeoN;
 		vec3 hT = vHairFlow - dot( vHairFlow, hN ) * hN; hT = length( hT ) > 1e-3 ? normalize( hT ) : vec3( 0.0, 1.0, 0.0 );
-		vec3 hT1 = normalize( hT - 0.08 * hN ), hT2 = normalize( hT + 0.12 * hN );
+		vec3 hT1 = normalize( hT + ( 0.16 * hS - 0.08 ) * hN ), hT2 = normalize( hT + ( 0.12 + 0.2 * hS ) * hN );
 		vec3 hSpec = vec3( 0.0 );
 		for ( int i = 0; i < NUM_DIR_LIGHTS; i ++ ) {
 			vec3 hLd = directionalLights[ i ].direction, hH = normalize( hLd + hV );
@@ -379,8 +386,12 @@ export function hairMaterial(THREE: typeof import('three'), map: import('three')
 	}
 	#endif`);
   };
-  mat.customProgramCacheKey = () => `fitah-hair-${edge ? 'edge' : 'body'}`;
+  mat.customProgramCacheKey = () => `fitah-hair-${edge ? 'edge' : 'body'}${mat.userData.strands ? '-strands' : ''}`;
   return mat;
+}
+/** Single hairs over the pack's blurred painting (blender/hair_strands.py): in the colour, the shine and the cut ends. Before its first drawing. */
+export function strandHair(hair: import('three').Object3D, strands: import('three').Texture) {
+  hair.traverse(o => { const m = (o as import('three').Mesh).material as import('three').Material | undefined; if (m?.userData.hair) m.userData.strands = strands; });
 }
 export function setHairShade(mat: import('three').Material, h: HairShade) {
   const u = mat.userData.hair as { hairBase: { value: import('three').Color }; hairShade: { value: import('three').Vector4 }; hairVolume: { value: import('three').Vector2 } } | undefined;

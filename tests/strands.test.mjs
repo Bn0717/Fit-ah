@@ -23,8 +23,9 @@ test('loose hairs follow the painted strands, stay by the sheet and end a little
   assert.deepEqual(H.pos, looseHairs(P, uv, idx, paintedFlow(stripes(x => x * 1.1), n), n, [0, 0, 0], [0, 0.12, 0], 300).pos);   // the same every time
 });
 test('hairline hairs grow from the skin into the hair, only above the given height', () => {
-  const { P, idx } = sheet(), near = P.filter((_, i) => i % 3 === 1).map(y => Math.min(1, Math.max(0, (y - 0.0) / 0.08))), H = hairlineHairs(P, idx, near, [0, 0, 0], 0.02, 100);
+  const { P, idx } = sheet(), near = P.filter((_, i) => i % 3 === 1).map(y => Math.min(1, Math.max(0, (y - 0.0) / 0.08))), H = hairlineHairs(P, idx, near, [0, 0, 0], 0.02, Infinity, 100);
   assert.ok(H.count > 50, `${H.count}`); let up = 0; for (let i = 1; i < H.along.length; i += 3) up += H.along[i] / (H.along.length / 3);
   assert.ok(up > 0.7, `${up}`); for (let i = 1; i < H.pos.length; i += 3) assert.ok(H.pos[i] > 0.01);
-  assert.equal(hairlineHairs(P, idx, near.map(() => 1), [0, 0, 0], 0.02, 100).count, 0);
+  assert.equal(hairlineHairs(P, idx, near.map(() => 1), [0, 0, 0], 0.02, Infinity, 100).count, 0);
+  const low = hairlineHairs(P, idx, near, [0, 0, 0], 0.02, 0.071, 400), all = hairlineHairs(P, idx, near, [0, 0, 0], 0.02, Infinity, 400); assert.ok(low.count > 0 && low.count < all.count, `${low.count} of ${all.count}`);
 });
