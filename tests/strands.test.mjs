@@ -39,7 +39,7 @@ test('wisps fall over the forehead, off the skin, away from the parting; none wh
 });
 
 test('coils: small springs on the outside of an afro, none on the cards inside it', () => {
-  const quad = (z, o) => [[-0.05, -0.05, z], [0.05, -0.05, z], [0.05, 0.05, z], [-0.05, 0.05, z]].flat(), P = [...quad(0.12), ...quad(0.05)], idx = [0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7];
+  const quad = (z, w) => [[-w, -w, z], [w, -w, z], [w, w, z], [-w, w, z]].flat(), P = [...quad(0.12, 0.06), ...quad(0.05, 0.01)], idx = [0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7];
   const h = coils(P, idx, [0, 0, 0], 200);
   assert.equal(h.count, 200);
   for (let i = 2; i < h.pos.length; i += 3) assert.ok(h.pos[i] > 0.1 && h.pos[i] < 0.14, `z ${h.pos[i]}`);

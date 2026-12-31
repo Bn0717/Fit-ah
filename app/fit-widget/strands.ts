@@ -151,13 +151,18 @@ export function wisps(P: ArrayLike<number>, idx: ArrayLike<number>, near: ArrayL
 export function coils(P: ArrayLike<number>, idx: ArrayLike<number>, centre: V, many = 5000, seed = 31): Hairs {
   const rand = rng(seed), p = (i: number): V => [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]], far = new Map<string, number>(), lines: Parameters<typeof ribbons>[0] = [];
   const cell = (o: V) => `${Math.round(Math.atan2(o[0], o[2]) * 5)} ${Math.round(Math.asin(Math.max(-1, Math.min(1, o[1]))) * 5)}`;
-  for (let i = 0; i < P.length / 3; i++) { const v = sub(p(i), centre), k = cell(unit(v)); far.set(k, Math.max(far.get(k) ?? 0, Math.hypot(...v))); }
   const sum: number[] = []; let all = 0;   // by area: large cards get as many per cm2 as small ones
   for (let t = 0; t < idx.length; t += 3) { const a = p(idx[t]), e = sub(p(idx[t + 1]), a), f = sub(p(idx[t + 2]), a); all += Math.hypot(e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]); sum.push(all); }
-  for (let k = 0; k < many * 6 && lines.length < many; k++) {
+  const spots: { q: V; o: V; l: number }[] = [];   // places all over the cards; the farthest out in each direction is the outside
+  for (let k = 0; k < many * 6; k++) {
     const want = rand() * all; let lo = 0, hi = sum.length - 1; while (lo < hi) { const m = (lo + hi) >> 1; if (sum[m] < want) lo = m + 1; else hi = m; }
     const [a, b, c] = [0, 1, 2].map(j => p(idx[lo * 3 + j])); let u = rand(), v = rand(); if (u + v > 1) { u = 1 - u; v = 1 - v; }
-    const q = [0, 1, 2].map(j => a[j] + (b[j] - a[j]) * u + (c[j] - a[j]) * v) as V, w = sub(q, centre), l = Math.hypot(...w), o = unit(w); if (l < 0.7 * (far.get(cell(o)) ?? 0)) continue;   // only what is seen
+    const q = [0, 1, 2].map(j => a[j] + (b[j] - a[j]) * u + (c[j] - a[j]) * v) as V, w = sub(q, centre), l = Math.hypot(...w), o = unit(w), at = cell(o);
+    spots.push({ q, o, l }); far.set(at, Math.max(far.get(at) ?? 0, l));
+  }
+  for (const { q, o, l } of spots) {
+    if (lines.length >= many) break;
+    if (l < 0.7 * far.get(cell(o))!) continue;   // only what is seen
     const d = unit([o[0] * 0.5 + rand() - 0.5, o[1] * 0.5 + rand() - 0.5, o[2] * 0.5 + rand() - 0.5]), x = unit([d[1] - d[2], d[2] - d[0], d[0] - d[1]]), y: V = [d[1] * x[2] - d[2] * x[1], d[2] * x[0] - d[0] * x[2], d[0] * x[1] - d[1] * x[0]];
     const r = 0.0012 + 0.0016 * rand(), len = 0.004 + 0.007 * rand(), turns = 1.2 + 1.3 * rand(), at = rand() * 6.28, L: V[] = [];
     for (let i = 0; i <= 14; i++) { const z = i / 14, g = at + z * turns * 6.28; L.push([0, 1, 2].map(j => q[j] + o[j] * 0.0012 + d[j] * len * z + (x[j] * Math.cos(g) + y[j] * Math.sin(g)) * r) as V); }
