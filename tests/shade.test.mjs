@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { evenOut, floorShade, hairShadow, skyShade, softTurn, underHem } from '../app/fit-widget/shade.ts';
+import { evenOut, floorShade, hairShadow, skyShade, softTurn, spareCloth, underHem } from '../app/fit-widget/shade.ts';
 // a flat square sheet of points, 1 cm apart, at height y, facing up or down
 const sheet = (half, y, ny) => { const P = [], N = []; for (let x = -half; x <= half; x += 0.01) for (let z = -half; z <= half; z += 0.01) { P.push(x, y, z); N.push(0, ny, 0); } return { P, N }; };
 const at = (s, v, x, z) => { let b = 0, d = 9; for (let i = 0; i < s.P.length; i += 3) { const q = Math.hypot(s.P[i] - x, s.P[i + 2] - z); if (q < d) { d = q; b = i / 3; } } return v[b]; };
@@ -43,4 +43,9 @@ test('hair throws a soft shadow on the skin under and behind it, none beside it 
   const [under, edge, below, above] = hairShadow(skin, fringe(0.01));
   assert.ok(under > 0.6 && edge > 0.1 && edge < under && below === 0 && above === 0, `${under} ${edge} ${below} ${above}`);
   assert.deepEqual([...hairShadow(skin, fringe(0.2))], [0, 0, 0, 0]); assert.deepEqual([...hairShadow(skin, [])], [0, 0, 0, 0]);
+});
+test('the spare cloth of a tee round her waist: its way round less hers; her arms do not count', () => {
+  const tube = (r, x0 = 0) => { const P = []; for (let y = 0.8; y <= 1.3; y += 0.01) for (let a = 0; a < 72; a++) P.push(x0 + r * Math.sin(a / 72 * 2 * Math.PI), y, r * Math.cos(a / 72 * 2 * Math.PI)); return P; };
+  const her = [...tube(0.12), ...tube(0.04, 0.3), ...tube(0.04, -0.3)];
+  assert.ok(Math.abs(spareCloth(tube(0.16), her) - 25.1) < 0.6, `${spareCloth(tube(0.16), her)}`); assert.ok(spareCloth(tube(0.122), her) < 1.5); assert.equal(spareCloth(tube(0.16), []), 0);
 });

@@ -8,7 +8,7 @@ import { ROOM, roomLight } from './light';
 import { crashedBefore, lastCrash, note, reloadLighter } from './crashGuard';
 import { beltGroup, type BeltLoop } from './beltMesh';
 import { drawRound, roundFresh } from './round';
-import { evenOut, floorShade, hairShadow, skyShade, softTurn, underHem } from './shade';
+import { evenOut, floorShade, hairShadow, skyShade, spareCloth, softTurn, underHem } from './shade';
 import { hemDistance, seamDistance, turnBack, type Seams, pressSeams } from './stitch';
 import { shoeAt, trainers } from './shoe';
 import { leanIn, stanceOf } from './stance';
@@ -250,7 +250,7 @@ function shapeCached<T>(k: string, make: () => T): T {
 // overM: drawn as if this many metres nearer the camera when compared with what is behind it (its place in the picture
 // does not change), so leggings a hair outside a shirt's hem do not show through as a dark notch (22 Dec 2026)
 // the cloth's inside: lit up a little, else it is black; women's tops: in the shade as in real life (wide sleeves' insides glowed white, 25 Dec 2026)
-const INSIDE = { lit: { glow: 0.55, shade: 1 }, shaded: { glow: 0, shade: 0.62 } };
+const INSIDE = { lit: { glow: 0.55, shade: 1 }, shaded: { glow: 0, shade: 0.4 } };
 // the page's tone curve takes away the 4 % surface shine real cloth has, but these lights give none: charcoal denim came out purple-black.
 // Given back, a dark cloth shows the colour of the brand's photo (women's pants, 27 Dec 2026)
 const SHEEN = 0.04;
@@ -266,10 +266,16 @@ float cottonNoise(vec3 p) {
 	return mix(mix(mix(cottonHash(i), cottonHash(i + vec3(1, 0, 0)), f.x), mix(cottonHash(i + vec3(0, 1, 0)), cottonHash(i + vec3(1, 1, 0)), f.x), f.y),
 		mix(mix(cottonHash(i + vec3(0, 0, 1)), cottonHash(i + vec3(1, 0, 1)), f.x), mix(cottonHash(i + vec3(0, 1, 1)), cottonHash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
 }
-float cottonHeight(vec3 p) { return cottonNoise(p * vec3(34.0, 9.0, 34.0) + 50.0) * 0.0024 + cottonNoise(p * vec3(85.0, 60.0, 85.0) + 90.0) * 0.00045; }`;
+uniform float clothTop;   // the tee's highest point (m)
+uniform float clothSpare;   // 0 lies on her .. 1 loose (spareCloth)
+float cottonHang(vec3 p) {   // 0..1: spare cloth hangs in a few long soft folds that open downwards; none above the bust, where it lies on her, few in the middle
+	float down = clothTop - p.y, open = 36.0 - 12.0 * smoothstep(0.2, 0.7, down);
+	float wide = cottonNoise(vec3(p.x * open, p.y * 2.6, p.z * open) + 20.0);
+	return clothSpare * smoothstep(0.25, 0.75, wide) * (0.5 + 0.5 * smoothstep(0.02, 0.12, abs(p.x))) * smoothstep(0.2, 0.42, down); }
+float cottonHeight(vec3 p) { return cottonHang(p) * 0.009 + cottonNoise(p * vec3(34.0, 9.0, 34.0) + 50.0) * 0.0024 + cottonNoise(p * vec3(85.0, 60.0, 85.0) + 90.0) * 0.00045; }`;
 const OVER = 0.005;   // 5 mm: the leggings were up to 4 mm outside (XS on 145 cm / bust 80); 3 mm left specks
 /** How cloth is painted: darker inside, its sewn hem and seams, small folds; still = its points stay where they are (not walking). */
-function clothLook(mat: import('three').MeshStandardMaterial, inside: { glow: number; shade: number }, overM: number, sheen: number, folds: number, sewn: Sewn | null, still = true) {
+function clothLook(mat: import('three').MeshStandardMaterial, inside: { glow: number; shade: number }, overM: number, sheen: number, folds: number, sewn: Sewn | null, still = true, top = 0, spare = 0) {
   mat.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n\tif (!gl_FrontFacing) { diffuseColor.rgb *= ${inside.shade.toFixed(2)}; totalEmissiveRadiance += diffuseColor.rgb * ${inside.glow.toFixed(2)}; }${sheen ? `\n\ttotalEmissiveRadiance += vec3(${sheen.toFixed(3)});` : ''}${folds ? `\n\ttotalEmissiveRadiance += vec3(${folds.toFixed(3)}) * (1.0 - min(1.0, 2.0 * dot(diffuseColor.rgb, vec3(0.33)))) * (0.25 + pow(max(dot(normal, vec3(0.51, 0.56, 0.65)), 0.0), 3.0));` : ''}`);
     if (sewn) {   // the sewn hem: a thin darker line 2 cm above the edge (lighter on black), softer the smaller the picture (a line under one pixel would flicker)
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float hemD;\nvarying float vHem;').replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvHem = hemD;');
@@ -283,7 +289,8 @@ function clothLook(mat: import('three').MeshStandardMaterial, inside: { glow: nu
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vCloth;').replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvCloth = position;');
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>${COTTON}`).replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
 \t{ float e = 0.003, h = cottonHeight(vCloth); vec3 lean = vec3(cottonHeight(vCloth + vec3(e, 0, 0)), cottonHeight(vCloth + vec3(0, e, 0)), cottonHeight(vCloth + vec3(0, 0, e))) - h;
-\tnormal = normalize(normal - mat3(viewMatrix) * (lean / e)); }`);
+\tnormal = normalize(normal - mat3(viewMatrix) * (lean / e)); diffuseColor.rgb *= 1.0 - 0.12 * clothSpare * smoothstep(0.2, 0.42, clothTop - vCloth.y) + 0.12 * cottonHang(vCloth); }`);
+      sh.uniforms.clothTop = { value: top }; sh.uniforms.clothSpare = { value: spare };
     }
     if (overM) sh.vertexShader = sh.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
 \tvec4 nearer = projectionMatrix * (mvPosition + vec4(0.0, 0.0, ${overM.toFixed(4)}, 0.0));
@@ -291,9 +298,11 @@ function clothLook(mat: import('three').MeshStandardMaterial, inside: { glow: nu
   };
   mat.customProgramCacheKey = () => `fitah-inside ${inside.glow} ${inside.shade} ${overM} ${sheen} ${folds} ${!!sewn} ${sewn?.seams?.neck.map(v => v.toFixed(3))} ${still}`;
 }
-function build(THREE: typeof import('three'), L: Loaded, sh: Shape, tex: Map<string, Tex | null>, inside: { glow: number; shade: number } | null = null, overM = 0, sheen = 0, folds = 0, sewn: Sewn | null = null) {
+/** How strongly a tee's loose folds are drawn: none up to 10 cm of spare cloth round her waist, all from 28 cm. */
+const hangs = (tee: ArrayLike<number>, skin: ArrayLike<number>) => { const t = Math.min(1, Math.max(0, (spareCloth(tee, skin) - 10) / 18)); return t * t * (3 - 2 * t); };
+function build(THREE: typeof import('three'), L: Loaded, sh: Shape, tex: Map<string, Tex | null>, inside: { glow: number; shade: number } | null = null, overM = 0, sheen = 0, folds = 0, sewn: Sewn | null = null, spare = 0) {
   const { P, N } = sh, arrays = arraysOf(L);
-  const group = new THREE.Group(); let vo = 0;
+  const group = new THREE.Group(); let vo = 0, top = -Infinity; if (folds) for (let i = 1; i < P.length; i += 3) top = Math.max(top, P[i]);
   L.base.parts.forEach((p, pi) => {
     const Np = N[pi];
     if (Np) {
@@ -303,7 +312,7 @@ function build(THREE: typeof import('three'), L: Loaded, sh: Shape, tex: Map<str
       g.setAttribute('normal', new THREE.BufferAttribute(Np, 3));
       const mat = new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0, side: THREE.DoubleSide, color: p.color ? new THREE.Color(p.color[0], p.color[1], p.color[2]) : 0xffffff });
       const t = p.texture ? tex.get(p.texture) : null; if (t) applyTex(mat, t);
-      if (inside) clothLook(mat, inside, overM, sheen, folds, sewn);
+      if (inside) clothLook(mat, inside, overM, sheen, folds, sewn, true, top, spare);
       const m = new THREE.Mesh(g, mat); m.name = p.mesh; m.userData.part = pi; m.userData.material = p.material; m.userData.texture = p.texture;
       group.add(m);
     }
@@ -793,7 +802,7 @@ export function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, fr
         skin.geometry.setAttribute('position', new THREE.BufferAttribute(d.pos, 3)); skin.geometry.setAttribute('normal', new THREE.BufferAttribute(d.nor, 3));
         topM.visible = false;
       }
-      g.add(bodyG); const lower = build(THREE, pantsL, gD, pantsT, INSIDE[soft && top ? 'shaded' : 'lit'], top ? OVER : 0, soft && !top ? SHEEN : 0, alone ? FOLDS : 0, soft && top ? sewn(pantsL, gD.P, alone) : null); lower.name = alone ? 'tee' : 'pants'; g.add(lower);
+      g.add(bodyG); const lower = build(THREE, pantsL, gD, pantsT, INSIDE[soft && top ? 'shaded' : 'lit'], top ? OVER : 0, soft && !top ? SHEEN : 0, alone ? FOLDS : 0, soft && top ? sewn(pantsL, gD.P, alone) : null, alone ? hangs(gD.P, partAt(bodyL, bodyD.P, 0)) : 0); lower.name = alone ? 'tee' : 'pants'; g.add(lower);
       if (alone && heatP) {
         // no numbers for this size: the plain tee, and it is said (a missing file took the whole picture away)
         const file = await heatP.catch(() => null); if (dead) { disposeTree(g); return; }
@@ -806,7 +815,7 @@ export function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, fr
         if (legs) { const Q = partAt(bodyL, bodyD.P, at).slice(), edge = levelAnkles(Q); legs.geometry.setAttribute('position', new THREE.BufferAttribute(Q, 3)); jerseyLegs(legs.material as import('three').MeshStandardMaterial, edge, 0.275 * heightM); }
       }
       if (both) {
-        const T = build(THREE, teeL!, both.tee, teeT!, INSIDE[soft ? 'shaded' : 'lit'], OVER, 0, FOLDS, sewn(teeL!, both.tee.P, full && soft)); T.name = 'tee'; dye(T, colourRef.current); g.add(T);
+        const T = build(THREE, teeL!, both.tee, teeT!, INSIDE[soft ? 'shaded' : 'lit'], OVER, 0, FOLDS, sewn(teeL!, both.tee.P, full && soft), hangs(both.tee.P, partAt(bodyL, bodyD.P, 0))); T.name = 'tee'; dye(T, colourRef.current); g.add(T);
         const skin = bodyG.children.find(o => o.userData.part === 0) as import('three').Mesh; skin.geometry.setIndex(new THREE.BufferAttribute(both.skin, 1));
         const pos = partAt(bodyL, bodyD.P, 0).slice(); feetIn(pos, bodyD.N[0]!); skin.geometry.setAttribute('position', new THREE.BufferAttribute(pos, 3));   // a copy: the body is shared
       }

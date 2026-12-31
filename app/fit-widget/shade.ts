@@ -146,3 +146,16 @@ export function hairShadow(P: ArrayLike<number>, hair: { P: ArrayLike<number>; i
   }
   return out;
 }
+
+/** How many cm the tee is wider round than she is, at her waist: its loose folds are drawn from this (none on a tee that lies on her).
+ *  Seen from the middle, the outermost point of cloth and skin in each of 24 directions; arms are outside the tee and left out. */
+export function spareCloth(tee: ArrayLike<number>, skin: ArrayLike<number>): number {
+  const S = 24; let top = -Infinity; for (let i = 1; i < tee.length; i += 3) top = Math.max(top, tee[i]);
+  const ring = (P: ArrayLike<number>, out: Float64Array | null) => { const r = new Float64Array(S); for (let i = 0; i < P.length; i += 3) {
+    const down = top - P[i + 1]; if (down < 0.32 || down > 0.42) continue;
+    const k = Math.floor((Math.atan2(P[i], P[i + 2]) / (2 * Math.PI) + 1) * S) % S, d = Math.hypot(P[i], P[i + 2]); if (!out || d < out[k] + 0.005) r[k] = Math.max(r[k], d);
+  } return r; };
+  const t = ring(tee, null), b = ring(skin, t); let sum = 0, n = 0;
+  for (let k = 0; k < S; k++) if (t[k] && b[k]) { sum += t[k] - b[k]; n++; }
+  return n < S / 2 ? 0 : (sum / n) * 2 * Math.PI * 100;
+}

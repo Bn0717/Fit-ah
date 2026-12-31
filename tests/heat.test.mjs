@@ -18,3 +18,9 @@ test('a walk: the mean over its frames, per mesh point, in the still file\'s uni
   const info = { n: 2, frames: 2 }, q = [...new Int16Array(walkHeat([{ vid: [1, 0, 1], strain: [10, 40, 30, 20], gap: [5, 20, 7, 40], info }, { vid: [0], info }]))];
   assert.deepEqual(q, [300, 200, 300, 0, 300, 60, 300, -1]);   // 3 % and 2 %; 3 cm and 0.6 cm
 });
+test('the room is that of a hand\'s width of cloth, but a tight place keeps its own', () => {
+  const spot = i => Math.hypot(P[i * 3] - P[mid * 3], P[i * 3 + 1] - P[mid * 3 + 1]) < 0.02 && front(i), room = file(() => 0, i => spot(i) ? 0.7 : 2.2);
+  const h = heatOf(room, P, idx, 0.7); assert.ok(at(h, mid)[1] > 1, `a resting spot: ${at(h, mid)}`);
+  const t = heatOf(file(() => 0.05, () => 0.72), P, idx, 0.7); assert.ok(at(t, mid)[1] < 0.05 && at(t, mid)[0] > 0.045, `held: ${at(t, mid)}`);
+  const own = heatOf(file(() => 0.05, i => spot(i) ? 0.7 : 0.9), P, idx, 0.7, () => false, [14, 8, 0]), wide = heatOf(file(() => 0.05, i => spot(i) ? 0.7 : 0.9), P, idx, 0.7); assert.ok(at(own, mid)[0] < 0.01 || at(wide, mid)[1] <= at(own, mid)[1] + 1e-6);
+});
