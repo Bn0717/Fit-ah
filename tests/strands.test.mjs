@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import ts from 'typescript';
 const js = ts.transpileModule(readFileSync(new URL('../app/fit-widget/strands.ts', import.meta.url), 'utf8'), { compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.ES2020 } }).outputText;
-const { paintedFlow, looseHairs, hairlineHairs, wisps } = await import(`data:text/javascript;base64,${Buffer.from(js).toString('base64')}`);
+const { paintedFlow, looseHairs, hairlineHairs, wisps, coils } = await import(`data:text/javascript;base64,${Buffer.from(js).toString('base64')}`);
 const n = 64, stripes = f => { const px = new Uint8Array(n * n * 4); for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const v = 128 + 80 * Math.sin(f(x, y)); px.set([v, v, v, 255], (y * n + x) * 4); } return px; };
 const angle = F => { const i = 32 * n + 32; return ((Math.atan2(F.s[i], F.c[i]) / 2) * 180 / Math.PI + 180) % 180; };
 test('the painted direction: upright, lying and slanting strands', () => {
@@ -36,4 +36,11 @@ test('wisps fall over the forehead, off the skin, away from the parting; none wh
   for (let i = 0; i < H.pos.length; i += 3) assert.ok(Math.hypot(H.pos[i], H.pos[i + 1], H.pos[i + 2]) > R * 0.985);
   const one = H.pos.length / 60; for (let k = 0; k < 60; k++) { const a = k * one, z = a + one - 3; assert.ok(H.pos[z + 1] < H.pos[a + 1], 'down'); const s = H.pos[a] < 0.02 ? -1 : 1; assert.ok((H.pos[z] - H.pos[a]) * s > 0, 'to its side'); }
   assert.equal(wisps(P, idx, near.map(() => 0), [0, 0, 0], 0).count, 0);
+});
+
+test('coils: small springs on the outside of an afro, none on the cards inside it', () => {
+  const quad = (z, o) => [[-0.05, -0.05, z], [0.05, -0.05, z], [0.05, 0.05, z], [-0.05, 0.05, z]].flat(), P = [...quad(0.12), ...quad(0.05)], idx = [0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7];
+  const h = coils(P, idx, [0, 0, 0], 200);
+  assert.equal(h.count, 200);
+  for (let i = 2; i < h.pos.length; i += 3) assert.ok(h.pos[i] > 0.1 && h.pos[i] < 0.14, `z ${h.pos[i]}`);
 });

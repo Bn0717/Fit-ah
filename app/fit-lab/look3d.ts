@@ -6,7 +6,7 @@
 import { headFrame, HAIR_COLOURS, hairShade, nearHair, paintHairline, pushHairOut, scalpColour, browColour, lashColour, type LookIndex, strandHair } from '../fit-widget/look';
 import { packMeshes, scalpShell, fadeShell, type LookPack } from '../fit-widget/lookMesh';
 import { livingSkin } from '../fit-widget/skin';
-import { hairlineHairs, hairsMesh, wisps, looseHairs, paintedFlow } from '../fit-widget/strands';
+import { hairlineHairs, hairsMesh, coils, wisps, looseHairs, paintedFlow } from '../fit-widget/strands';
 import { cpuMorphed } from './engine';
 import { SKIN_TONES } from './skinTone';
 
@@ -286,6 +286,15 @@ function dressHead(THREE: any, own: Head, P: Float32Array, E: Float32Array | nul
   }
   const root = scalpColour(hairShade(style?.pack ?? 'hair_short02', hp?.pk.scalpColor ?? null, toneT, 0, colour), !!colour);
   if (women && hp && style?.pack && style.id !== 'afro01') g.add(...looseOn(THREE, hp, g, own.skin, P, I, fr, root, colour, hairShade(style.pack, hp.pk.scalpColor ?? null, toneT, 0, colour), style.id));
+  if (women && hp && style?.id === 'afro01') {
+    const c = fr.o as [number, number, number], sh = hairShade(style.pack!, hp.pk.scalpColor ?? null, toneT, 0, colour), seen = new Set<unknown>(), at: any[] = [];
+    g.traverse((o: any) => { if (o.isMesh && o.material.userData.hair && !seen.has(o.geometry)) { seen.add(o.geometry); at.push(o.geometry); } });
+    for (const q of at) g.add(hairsMesh(THREE, coils(q.attributes.position.array, q.index.array, c, Math.round(12000 / at.length)), c, sh.base));
+    // and along her hairline, on the skin: there the hair ended like a cut edge
+    const near = skin.near as Float32Array | undefined, rim: number[] = [];
+    if (near) for (let t = 0; t < I.length; t += 3) { const q = [0, 1, 2].map(k => near[I[t + k]]); if (Math.max(...q) > 0.7 && Math.min(...q) < 0.98 && Math.min(...q) > 0.45) rim.push(I[t], I[t + 1], I[t + 2]); }
+    if (rim.length) g.add(hairsMesh(THREE, coils(P, rim, c, 1500), c, sh.base));
+  }
   if (hp || beard || buzz || bare) paintHairline(own.skin.material, L.hair === 'buzz' && colour ? colour : root, E ? foreheadSkin(own.skin.material, own.skin.geometry.attributes.uv.array, P, E) : undefined);
   if (own.hair) {
     own.hair.visible = L.hair === 'own';
