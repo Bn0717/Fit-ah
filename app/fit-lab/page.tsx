@@ -816,30 +816,6 @@ function FitLab({ women, startOpen, onBody }: { women: boolean; startOpen: boole
     }
   }, [meta, height, chest, shoulderNow, waistNow, shirtKey, mode, ready, jeansKey, bellyNow, jeansHide, shirtOn, women]);
 
-  // last, once the body and the clothes have their shape: no skin through a shirt mixed from several simulated bodies, then
-  // the look (long hair rests on the shirt). While a slider moves, the old look just follows the head (quick); the exact
-  // work (~0.15 s) waits until the slider rests
-  useEffect(() => {
-    const S = sceneRef.current; if (!S.bodyRoot || !meta) return;
-    if (!walking) followHead(S);
-    const id = setTimeout(() => {
-      const grp = S.shirts?.[shirtKey], worn = shirtOn && grp && typeof grp !== 'string';
-      // a shirt or body that arrived a moment ago has no shape yet: moved off the skin now it would stay torn for good
-      // (its moved points were taken for the simulated ones). Its arrival draws again, and this runs then
-      if (!walking && (S.shaped?.body !== S.bodyRoot || (worn && S.shaped?.grp !== grp))) return;
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const join = (f: (p: any) => Float32Array) => { const l = (worn ? grp.userData.parts : []).map(f) as Float32Array[], a = new Float32Array(l.reduce((s, x) => s + x.length, 0)); let o = 0; for (const x of l) { a.set(x, o); o += x.length; } return a.length ? a : null; };
-      const fail = (e: unknown) => console.warn('look', e);
-      if (walking) { if (look && S.walk?.active) applyWalkLook(S, look, women, join(p => p.basePos ?? p.mesh.geometry.attributes.position.array)).catch(fail); return; }   // on the walk's own (centre) body
-      const { w, vw } = solveBody(meta, height, chest, shoulderNow, waistNow, bellyNow);
-      const mixed = Object.values(w).filter(x => x > 1e-3).length > 1 || Object.values(vw).some(x => x);
-      const fresh = !S.offSkin; S.offSkin = true;
-      if (worn && grp.visible && mixed && fresh && shirtOffSkin(S, grp.userData.parts, m => cpuMorphed(m, m.geometry.attributes.position.array))) refreshStaticNormals(grp.userData.parts);
-      if (look) applyLabLook(S, look, women, worn && grp.visible ? join(p => cpuMorphed(p.mesh, p.mesh.geometry.attributes.position.array)) : null).catch(fail);
-    }, 80);
-    return () => clearTimeout(id);
-  }, [look, women, skinTone, meta, height, chest, shoulderNow, waistNow, shirtKey, mode, ready, jeansKey, bellyNow, shirtOn, walking]);
-
   // ── numbers for the panel (blended from the simulated grid points) ───────────────
   const sb = meta ? solveBody(meta, height, chest, shoulderNow, waistNow, bellyNow) : null;
   // jeans fit on this body (blended from the simulated grid bodies)
@@ -880,6 +856,30 @@ function FitLab({ women, startOpen, onBody }: { women: boolean; startOpen: boole
   const loneTee = React.useMemo(() => (women && roomOpen && !herPantsOn && !jeansSize && shirtOn && teeDir && !walking && !exact?.showing ? { dir: teeDir, size, color: teeHex } : null), [women, roomOpen, herPantsOn, jeansSize, shirtOn, teeDir, walking, exact?.showing, size, teeHex]);
   const teeAlone = useTeeAlone(loneTee, height, chest), teePic = !!teeAlone && !!looks && !!look && !noLooks;
   useEffect(() => { sceneRef.current.paused = !roomOpen || herPantsOn || teePic; }, [roomOpen, herPantsOn, teePic]);
+  // last, once the body and the clothes have their shape: no skin through a shirt mixed from several simulated bodies, then
+  // the look (long hair rests on the shirt). While a slider moves, the old look just follows the head (quick); the exact
+  // work (~0.15 s) waits until the slider rests
+  // her / his chosen look on the 3D body; hers waits while the light view is shown over it (it made all her hair twice)
+  useEffect(() => {
+    const S = sceneRef.current; if (!S.bodyRoot || !meta) return;
+    if (!walking) followHead(S);
+    const id = setTimeout(() => {
+      const grp = S.shirts?.[shirtKey], worn = shirtOn && grp && typeof grp !== 'string';
+      // a shirt or body that arrived a moment ago has no shape yet: moved off the skin now it would stay torn for good
+      // (its moved points were taken for the simulated ones). Its arrival draws again, and this runs then
+      if (!walking && (S.shaped?.body !== S.bodyRoot || (worn && S.shaped?.grp !== grp))) return;
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const join = (f: (p: any) => Float32Array) => { const l = (worn ? grp.userData.parts : []).map(f) as Float32Array[], a = new Float32Array(l.reduce((s, x) => s + x.length, 0)); let o = 0; for (const x of l) { a.set(x, o); o += x.length; } return a.length ? a : null; };
+      const fail = (e: unknown) => console.warn('look', e);
+      if (walking) { if (look && S.walk?.active) applyWalkLook(S, look, women, join(p => p.basePos ?? p.mesh.geometry.attributes.position.array)).catch(fail); return; }   // on the walk's own (centre) body
+      const { w, vw } = solveBody(meta, height, chest, shoulderNow, waistNow, bellyNow);
+      const mixed = Object.values(w).filter(x => x > 1e-3).length > 1 || Object.values(vw).some(x => x);
+      const fresh = !S.offSkin; S.offSkin = true;
+      if (worn && grp.visible && mixed && fresh && shirtOffSkin(S, grp.userData.parts, m => cpuMorphed(m, m.geometry.attributes.position.array))) refreshStaticNormals(grp.userData.parts);
+      if (look && !(women && S.paused)) applyLabLook(S, look, women, worn && grp.visible ? join(p => cpuMorphed(p.mesh, p.mesh.geometry.attributes.position.array)) : null).catch(fail);
+    }, 80);
+    return () => clearTimeout(id);
+  }, [look, women, skinTone, meta, height, chest, shoulderNow, waistNow, shirtKey, mode, ready, jeansKey, bellyNow, shirtOn, walking, roomOpen, herPantsOn, teePic]);
   const varDelta = (v: Variant, m: keyof ShirtNums) => {
     const g = meta!.shirt_var_grid?.[size];
     return g && Object.keys(w).every(k => g[k]?.[v]) ? blend(w, k => g[k][v]![m]) : (meta!.shirt_var?.[size]?.[v]?.[m] ?? 0);

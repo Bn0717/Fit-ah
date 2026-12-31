@@ -6,7 +6,7 @@
 import { headFrame, HAIR_COLOURS, hairShade, nearHair, paintHairline, pushHairOut, scalpColour, browColour, lashColour, type LookIndex, strandHair } from '../fit-widget/look';
 import { packMeshes, scalpShell, fadeShell, type LookPack } from '../fit-widget/lookMesh';
 import { livingSkin } from '../fit-widget/skin';
-import { hairlineHairs, hairsMesh, coils, wisps, looseHairs, paintedFlow } from '../fit-widget/strands';
+import { type Hairs, hairlineHairs, hairsMesh, coils, wisps, looseHairs, paintedFlow } from '../fit-widget/strands';
 import { cpuMorphed } from './engine';
 import { SKIN_TONES } from './skinTone';
 
@@ -232,6 +232,14 @@ async function lookParts(THREE: any, L: LabLook, women: boolean) {
   return { ix, style, hp, fp, strands: women && hp ? await strandsOf(THREE, hp) : null };
 }
 
+// the hairs last made (8 sets): a new hair colour, skin tone or pair of glasses changes none of them, and 14000 take 0.1 s and more
+const made = new Map<string, Hairs>();
+function hairsOnce(what: string, from: ArrayLike<number>[], make: () => Hairs): Hairs {
+  let h = 2166136261; for (const a of from) for (let i = 0; i < a.length; i++) h = Math.imul(h ^ Math.round(a[i] * 1e5), 16777619);
+  const k = `${what} ${from.map(a => a.length)} ${h}`, was = made.get(k), H = was ?? make(); made.delete(k); made.set(k, H);
+  if (made.size > 8) made.delete(made.keys().next().value!);
+  return H;
+}
 // single fine hairs over the cards and along the hairline (strands.ts), in the hair's own colour
 const flows = new WeakMap<object, ReturnType<typeof paintedFlow> & { mean: number[] }>(), FLOW = 512;
 // 14000 = the whole head in single hairs (0.2 s once): the painted sheets read as a helmet. Not the long bob (a tiny fringe grew) or the short cut (patchy).
@@ -244,7 +252,7 @@ function looseOn(THREE: any, hp: Loaded, hair: any, skin: any, P: Float32Array, 
     if (!f) { const cv = document.createElement('canvas'); cv.width = cv.height = FLOW; const x = cv.getContext('2d', { willReadFrequently: true }); if (!x) return; x.drawImage(im, 0, 0, FLOW, FLOW); 
       const px = x.getImageData(0, 0, FLOW, FLOW).data, mean = [0, 0, 0]; let n = 0; for (let i = 0; i < px.length; i += 52) if (px[i + 3] > 230) { n++; for (let k = 0; k < 3; k++) mean[k] += (px[i + k] / 255) ** 2.2; }
       flows.set(t, f = { ...paintedFlow(px, FLOW), mean: mean.map(v => v / Math.max(1, n)) }); }
-    out.push(hairsMesh(THREE, looseHairs(o.geometry.attributes.position.array, o.geometry.attributes.uv.array, o.geometry.index.array, f, FLOW, c, top, ['bob02', 'ponytail01', 'braid01'].includes(id) ? 14000 : 1500, 7, id === 'lob01' || id === 'bob02' ? 2500 : 0), c, colour || shade.recolour ? shade.base : f.mean));
+    out.push(hairsMesh(THREE, hairsOnce(`loose ${id}`, [o.geometry.attributes.position.array, c, top], () => looseHairs(o.geometry.attributes.position.array, o.geometry.attributes.uv.array, o.geometry.index.array, f!, FLOW, c, top, ['bob02', 'ponytail01', 'braid01'].includes(id) ? 14000 : 1500, 7, id === 'lob01' || id === 'bob02' ? 2500 : 0)), c, colour || shade.recolour ? shade.base : f.mean));
   });
   const near = skin.userData.near;
   if (near) out.push(hairsMesh(THREE, hairlineHairs(P, I, near, c, c[1] - (id === 'ponytail01' ? 0.02 : 0), top[1] - (id === 'ponytail01' ? 0.02 : 0.042), id === 'ponytail01' ? 2200 : 700), c, root));
@@ -295,7 +303,7 @@ function dressHead(THREE: any, own: Head, P: Float32Array, E: Float32Array | nul
   if (women && hp && style?.id === 'afro01') {
     const c = fr.o as [number, number, number], sh = hairShade(style.pack!, hp.pk.scalpColor ?? null, toneT, 0, colour), seen = new Set<unknown>(), at: any[] = [];
     g.traverse((o: any) => { if (o.isMesh && o.material.userData.hair && !seen.has(o.geometry)) { seen.add(o.geometry); at.push(o.geometry); } });
-    for (const q of at) g.add(hairsMesh(THREE, coils(q.attributes.position.array, q.index.array, c, Math.round(12000 / at.length)), c, sh.base));
+    for (const q of at) g.add(hairsMesh(THREE, hairsOnce('coils', [q.attributes.position.array, c], () => coils(q.attributes.position.array, q.index.array, c, Math.round(12000 / at.length))), c, sh.base));
     // and along her hairline, on the skin: there the hair ended like a cut edge
     const near = skin.near as Float32Array | undefined, rim: number[] = [];
     if (near) for (let t = 0; t < I.length; t += 3) { const q = [0, 1, 2].map(k => near[I[t + k]]); if (Math.max(...q) > 0.7 && Math.min(...q) < 0.98 && Math.min(...q) > 0.45) rim.push(I[t], I[t + 1], I[t + 2]); }

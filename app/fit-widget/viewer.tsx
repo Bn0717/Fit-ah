@@ -251,7 +251,8 @@ function shapeCached<T>(k: string, make: () => T): T {
 // overM: drawn as if this many metres nearer the camera when compared with what is behind it (its place in the picture
 // does not change), so leggings a hair outside a shirt's hem do not show through as a dark notch (22 Dec 2026)
 // the cloth's inside: lit up a little, else it is black; women's tops: in the shade as in real life (wide sleeves' insides glowed white, 25 Dec 2026)
-const INSIDE = { lit: { glow: 0.55, shade: 1 }, shaded: { glow: 0, shade: 0.4 } };
+type Inside = { glow: number; shade: number; hem?: number };
+const INSIDE = { lit: { glow: 0.55, shade: 1 }, shaded: { glow: 0, shade: 0.4 }, room: { glow: 0, shade: 0.4, hem: 0.2 } };   // room = the fitting room: most just above the hem (the back's was a pale strip between her legs)
 // the page's tone curve takes away the 4 % surface shine real cloth has, but these lights give none: charcoal denim came out purple-black.
 // Given back, a dark cloth shows the colour of the brand's photo (women's pants, 27 Dec 2026)
 const SHEEN = 0.04;
@@ -275,9 +276,9 @@ float cottonHang(vec3 p) {   // 0..1: spare cloth hangs in a few long soft folds
 	return clothSpare * smoothstep(0.25, 0.75, wide) * (0.5 + 0.5 * smoothstep(0.02, 0.12, abs(p.x))) * smoothstep(0.2, 0.42, down); }
 float cottonHeight(vec3 p) { return cottonHang(p) * 0.009 + cottonNoise(p * vec3(34.0, 9.0, 34.0) + 50.0) * 0.0024 + cottonNoise(p * vec3(85.0, 60.0, 85.0) + 90.0) * 0.00045; }`;
 const OVER = 0.005;   // 5 mm: the leggings were up to 4 mm outside (XS on 145 cm / bust 80); 3 mm left specks
-/** How cloth is painted: darker inside (most just above the hem: the back's was a pale strip between her legs), its sewn hem and seams, small folds; still = its points stay where they are (not walking). */
-function clothLook(mat: import('three').MeshStandardMaterial, inside: { glow: number; shade: number }, overM: number, sheen: number, folds: number, sewn: Sewn | null, still = true, top = 0, spare = 0) {
-  mat.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n\tif (!gl_FrontFacing) { diffuseColor.rgb *= ${sewn && inside.shade < 1 ? `mix(${(inside.shade * 0.5).toFixed(2)}, ${inside.shade.toFixed(2)}, smoothstep(0.025, 0.05, vHem))` : inside.shade.toFixed(2)}; totalEmissiveRadiance += diffuseColor.rgb * ${inside.glow.toFixed(2)}; }${sheen ? `\n\ttotalEmissiveRadiance += vec3(${sheen.toFixed(3)});` : ''}${folds ? `\n\ttotalEmissiveRadiance += vec3(${folds.toFixed(3)}) * (1.0 - min(1.0, 2.0 * dot(diffuseColor.rgb, vec3(0.33)))) * (0.25 + pow(max(dot(normal, vec3(0.51, 0.56, 0.65)), 0.0), 3.0));` : ''}`);
+/** How cloth is painted: darker inside, its sewn hem and seams, small folds; still = its points stay where they are (not walking). */
+function clothLook(mat: import('three').MeshStandardMaterial, inside: Inside, overM: number, sheen: number, folds: number, sewn: Sewn | null, still = true, top = 0, spare = 0) {
+  mat.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n\tif (!gl_FrontFacing) { diffuseColor.rgb *= ${sewn && inside.hem ? `mix(${inside.hem.toFixed(2)}, ${inside.shade.toFixed(2)}, smoothstep(0.025, 0.05, vHem))` : inside.shade.toFixed(2)}; totalEmissiveRadiance += diffuseColor.rgb * ${inside.glow.toFixed(2)}; }${sheen ? `\n\ttotalEmissiveRadiance += vec3(${sheen.toFixed(3)});` : ''}${folds ? `\n\ttotalEmissiveRadiance += vec3(${folds.toFixed(3)}) * (1.0 - min(1.0, 2.0 * dot(diffuseColor.rgb, vec3(0.33)))) * (0.25 + pow(max(dot(normal, vec3(0.51, 0.56, 0.65)), 0.0), 3.0));` : ''}`);
     if (sewn) {   // the sewn hem: a thin darker line 2 cm above the edge (lighter on black), softer the smaller the picture (a line under one pixel would flicker)
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float hemD;\nvarying float vHem;').replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvHem = hemD;');
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vHem;').replace('#include <map_fragment>', `#include <map_fragment>
@@ -300,11 +301,11 @@ function clothLook(mat: import('three').MeshStandardMaterial, inside: { glow: nu
 \tvec4 nearer = projectionMatrix * (mvPosition + vec4(0.0, 0.0, ${overM.toFixed(4)}, 0.0));
 \tgl_Position.z = nearer.z / nearer.w * gl_Position.w;`);
   };
-  mat.customProgramCacheKey = () => `fitah-inside ${inside.glow} ${inside.shade} ${overM} ${sheen} ${folds} ${!!sewn} ${sewn?.seams?.neck.map(v => v.toFixed(3))} ${still}`;
+  mat.customProgramCacheKey = () => `fitah-inside ${inside.glow} ${inside.shade} ${inside.hem ?? ''} ${overM} ${sheen} ${folds} ${!!sewn} ${sewn?.seams?.neck.map(v => v.toFixed(3))} ${still}`;
 }
 /** How strongly a tee's loose folds are drawn: none up to 10 cm of spare cloth round her waist, all from 28 cm. */
 const hangs = (tee: ArrayLike<number>, skin: ArrayLike<number>) => { const t = Math.min(1, Math.max(0, (spareCloth(tee, skin) - 10) / 18)); return t * t * (3 - 2 * t); };
-function build(THREE: typeof import('three'), L: Loaded, sh: Shape, tex: Map<string, Tex | null>, inside: { glow: number; shade: number } | null = null, overM = 0, sheen = 0, folds = 0, sewn: Sewn | null = null, spare = 0) {
+function build(THREE: typeof import('three'), L: Loaded, sh: Shape, tex: Map<string, Tex | null>, inside: Inside | null = null, overM = 0, sheen = 0, folds = 0, sewn: Sewn | null = null, spare = 0) {
   const { P, N } = sh, arrays = arraysOf(L);
   const group = new THREE.Group(); let vo = 0, top = -Infinity; if (folds) for (let i = 1; i < P.length; i += 3) top = Math.max(top, P[i]);
   L.base.parts.forEach((p, pi) => {
@@ -369,14 +370,14 @@ export function sewTee(THREE: typeof import('three'), parts: import('three').Mes
     const vo = first[i], n = pos[i].length / 3, own = m.material as import('three').MeshStandardMaterial, g = m.geometry;
     g.setAttribute('hemD', new THREE.BufferAttribute(at.hem.slice(vo, vo + n), 1)); g.setAttribute('seamD', new THREE.BufferAttribute(at.seams!.d.slice(vo * 3, (vo + n) * 3), 3)); g.setAttribute('rest', new THREE.BufferAttribute(P.slice(vo * 3, (vo + n) * 3), 3));
     const mat = new THREE.MeshStandardMaterial({ name: own.name, map: own.map, roughness: 0.85, metalness: 0, side: THREE.DoubleSide });
-    clothLook(mat, INSIDE.shaded, 0, 0, 0, at, false); dyeOne(mat, colour); return mat;
+    clothLook(mat, INSIDE.room, 0, 0, 0, at, false); dyeOne(mat, colour); return mat;
   });
   // its fit map: the still one's colours and rules
   const room = tracks[0]?.info.fit_collision_cm ?? 0.35, heat = heatOf(walkHeat(tracks), P, idx, room, i => (at.seams?.d[i * 3] ?? 1) < 0);
   const fits = parts.map((m, i) => {
     const vo = first[i], n = pos[i].length / 3, mat = new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0, side: THREE.DoubleSide });
     m.geometry.setAttribute('heat', new THREE.BufferAttribute(heat.slice(vo * 2, (vo + n) * 2), 2));
-    clothLook(mat, INSIDE.shaded, 0, 0, 0, at, false); heatLook(mat, FIT_LEGEND.map(q => q[0]), { ...FABRIC.jersey, collision: room, contact: FIT_CONTACT_CM }); return mat;
+    clothLook(mat, INSIDE.room, 0, 0, 0, at, false); heatLook(mat, FIT_LEGEND.map(q => q[0]), { ...FABRIC.jersey, collision: room, contact: FIT_CONTACT_CM }); return mat;
   });
   const press = (now: Float32Array[]) => { let o = 0; for (const a of now) { P.set(a, o); o += a.length; } flat(P); o = 0; for (const a of now) { a.set(P.subarray(o, o + a.length)); o += a.length; } };
   return { mats, fits, press };
@@ -506,7 +507,7 @@ type Stage = {
   ctl: import('three/addons/controls/OrbitControls.js').OrbitControls; content: import('three').Group | null; render: () => void;
   // the shown body, for the women's look: its positions (head frame), the product's (hair goes outside it), its skin
   // material (tint), its own eyebrows (hidden when the look's brows show) and the look's meshes (null = none yet)
-  ctx: { head: { own: Parameters<Dress['put']>[1]; P: Float32Array; E: Float32Array | null; turn: HeadTurn | null } | null; bodyP: Float32Array; bodyIdx: ArrayLike<number>; garmentP: Float32Array; shirtP: Float32Array | null; skin: import('three').MeshStandardMaterial | null; skinGeo: import('three').BufferGeometry | null; faceOwn: import('three').Object3D[]; ownTex: (name: string) => Promise<Tex | null>; look: import('three').Group | null; lookKey: string; seq: number; reframe: () => void } | null;
+  ctx: { head: { own: Parameters<Dress['put']>[1]; P: Float32Array; E: Float32Array | null; turn: HeadTurn | null; cheeks: ((Q: Float32Array) => void) | null } | null; bodyP: Float32Array; bodyIdx: ArrayLike<number>; garmentP: Float32Array; shirtP: Float32Array | null; skin: import('three').MeshStandardMaterial | null; skinGeo: import('three').BufferGeometry | null; faceOwn: import('three').Object3D[]; ownTex: (name: string) => Promise<Tex | null>; look: import('three').Group | null; lookKey: string; seq: number; reframe: () => void } | null;
 };
 export type LookProp = { idx: LookIndex; hair: string; skin: string; hairColor: string };
 // the fitting room shows pants on the whole person, head to floor, with the look chosen there (fit-lab/look3d.ts): put
@@ -550,11 +551,12 @@ async function applyLook(s: Stage, L: LookProp | null, alive: () => boolean, dre
     if (c.skin) { c.skin.color.setRGB(...dress.tint); if (c.skin.userData.flatMul) c.skin.color.multiply(c.skin.userData.flatMul); s.render(); }
     const still = () => alive() && s.ctx === c && c.seq === seq, g = await dress.put(s.THREE, c.head.own, c.head.P, c.head.E, still, c.shirtP).catch(e => { console.warn('look', e); return null; });   // no hair picture: the pants still show
     if (!g || !still()) { if (g) disposeTree(g); return; }
-    if (c.look) { c.look.removeFromParent(); disposeTree(c.look); }
+    const old = c.look; old?.removeFromParent();   // freed after the new one is drawn: they share their shaders
+    if (c.head.cheeks) { const cheeks = c.head.cheeks; g.traverse(o => { const m = o as import('three').Mesh; if (!m.isMesh || !(m.name === 'loose hairs' || m.userData.scalp || (m.material as { userData: { hair?: unknown } }).userData.hair)) return; const Q = Float32Array.from(m.geometry.getAttribute('position').array); cheeks(Q); m.geometry.setAttribute('position', new s.THREE.BufferAttribute(Q, 3)); }); }
     if (c.head.turn) headTurned(s.THREE, [g], c.head.turn);
     c.look = g; s.content?.add(g); hairShadeOn(s.THREE, c.head.own.skin, g);
     const locks: import('three').Mesh[] = []; g.traverse(o => { const m = o as import('three').Mesh; if (m.isMesh && m.geometry.index && (m.material as { userData: { hair?: unknown } }).userData.hair) locks.push(m); }); for (const m of locks) drawRound(s.THREE, m);
-    s.render(); return;
+    s.render(); if (old) disposeTree(old); return;
   }
   const tone = L.idx.skins.find(k => k.id === L.skin) ?? L.idx.skins[0];
   if (c.skin && tone) {
@@ -806,7 +808,7 @@ export function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, fr
         skin.geometry.setAttribute('position', new THREE.BufferAttribute(d.pos, 3)); skin.geometry.setAttribute('normal', new THREE.BufferAttribute(d.nor, 3));
         topM.visible = false;
       }
-      g.add(bodyG); const lower = build(THREE, pantsL, gD, pantsT, INSIDE[soft && top ? 'shaded' : 'lit'], top ? OVER : 0, soft && !top ? SHEEN : 0, alone ? FOLDS : 0, soft && top ? sewn(pantsL, gD.P, alone) : null, alone ? hangs(gD.P, partAt(bodyL, bodyD.P, 0)) : 0); lower.name = alone ? 'tee' : 'pants'; g.add(lower);
+      g.add(bodyG); const lower = build(THREE, pantsL, gD, pantsT, INSIDE[soft && top ? (full ? 'room' : 'shaded') : 'lit'], top ? OVER : 0, soft && !top ? SHEEN : 0, alone ? FOLDS : 0, soft && top ? sewn(pantsL, gD.P, alone) : null, alone ? hangs(gD.P, partAt(bodyL, bodyD.P, 0)) : 0); lower.name = alone ? 'tee' : 'pants'; g.add(lower);
       if (alone && heatP) {
         // no numbers for this size: the plain tee, and it is said (a missing file took the whole picture away)
         const file = await heatP.catch(() => null); if (dead) { disposeTree(g); return; }
@@ -819,7 +821,7 @@ export function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, fr
         if (legs) { const Q = partAt(bodyL, bodyD.P, at).slice(), edge = levelAnkles(Q); legs.geometry.setAttribute('position', new THREE.BufferAttribute(Q, 3)); jerseyLegs(legs.material as import('three').MeshStandardMaterial, edge, 0.275 * heightM); }
       }
       if (both) {
-        const T = build(THREE, teeL!, both.tee, teeT!, INSIDE[soft ? 'shaded' : 'lit'], OVER, 0, FOLDS, sewn(teeL!, both.tee.P, full && soft), hangs(both.tee.P, partAt(bodyL, bodyD.P, 0))); T.name = 'tee'; dye(T, colourRef.current); g.add(T);
+        const T = build(THREE, teeL!, both.tee, teeT!, INSIDE[soft ? (full ? 'room' : 'shaded') : 'lit'], OVER, 0, FOLDS, sewn(teeL!, both.tee.P, full && soft), hangs(both.tee.P, partAt(bodyL, bodyD.P, 0))); T.name = 'tee'; dye(T, colourRef.current); g.add(T);
         const skin = bodyG.children.find(o => o.userData.part === 0) as import('three').Mesh; skin.geometry.setIndex(new THREE.BufferAttribute(both.skin, 1));
         const pos = partAt(bodyL, bodyD.P, 0).slice(); feetIn(pos, bodyD.N[0]!); skin.geometry.setAttribute('position', new THREE.BufferAttribute(pos, 3));   // a copy: the body is shared
       }
@@ -830,7 +832,7 @@ export function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, fr
       }
       if (full && soft) {   // fuller cheeks on a fuller body (a copy: the body is shared)
         const skin = bodyG.children.find(o => o.userData.part === 0) as import('three').Mesh, pos = Float32Array.from(skin.geometry.getAttribute('position').array);
-        fullFace(pos, heightM, fullness(partAt(bodyL, bodyD.P, 0), heightM)); skin.geometry.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+        const own = partAt(bodyL, bodyD.P, 0); fullFace(own, heightM, fullness(own, heightM), pos); skin.geometry.setAttribute('position', new THREE.BufferAttribute(pos, 3));
       }
       const turn = full && soft ? headTurn(partAt(bodyL, bodyD.P, 0), heightM) : null; if (turn) headTurned(THREE, [bodyG], turn);   // her hair is put on the straight head, then turned the same way
       if (full && soft) {
@@ -874,7 +876,7 @@ export function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, fr
       };
       const meshOf = (f: (q: Part) => boolean) => (bodyG.children.find(o => f(parts[o.userData.part])) as import('three').Mesh | undefined) ?? null;
       const eyesAt = parts.findIndex(q => /^eyes/i.test(q.material ?? ''));
-      s.ctx = { head: full && skin ? { own: { skin, eyes: meshOf(q => /^eyes/i.test(q.material ?? '')), brow: meshOf(q => /eyebrow/i.test(q.mesh)), hair: null }, P: partAt(bodyL, bodyD.P, 0), E: eyesAt >= 0 ? partAt(bodyL, bodyD.P, eyesAt) : null, turn } : null,
+      s.ctx = { head: full && skin ? { own: { skin, eyes: meshOf(q => /^eyes/i.test(q.material ?? '')), brow: meshOf(q => /eyebrow/i.test(q.mesh)), hair: null }, P: partAt(bodyL, bodyD.P, 0), E: eyesAt >= 0 ? partAt(bodyL, bodyD.P, eyesAt) : null, turn, cheeks: soft ? (Q => { const P = partAt(bodyL, bodyD.P, 0); fullFace(P, heightM, fullness(P, heightM), Q); }) : null } : null,
         bodyP: bodyD.P, bodyIdx: arraysOf(bodyL)[0].idx, garmentP: gD.P, shirtP: both?.tee.P ?? null, skin: (skin?.material as import('three').MeshStandardMaterial) ?? null, skinGeo: top ? skin?.geometry ?? null : null,
         faceOwn, ownTex: n => loadTex(THREE, `${bodyL.dir}/${n}`), look: null, lookKey: '', seq: 0,
         reframe: () => { if (dead) return; const o = s.cam.position.clone().sub(s.ctl.target); aim(Math.atan2(o.x, o.z)); } };
