@@ -6,7 +6,7 @@ import ts from 'typescript';
 
 const code = ts.transpileModule(readFileSync(new URL('../app/fit-widget/bandeau.ts', import.meta.url), 'utf8'),
   { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
-const { torsoMask, bandOf, drapeTop, tuckFeet, SKIN_VERTS } = await import(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`);
+const { torsoMask, bandOf, drapeTop, levelAnkles, tuckFeet, SKIN_VERTS } = await import(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`);
 
 test('torsoMask: one 0 / 1 per skin vertex, bits read lowest first', () => {
   assert.deepEqual([...torsoMask(btoa(String.fromCharCode(0b101, 1)), 9)], [1, 0, 1, 0, 0, 0, 0, 0, 1]);
@@ -52,4 +52,11 @@ test('tuckFeet: only the skin below the sock edge goes in', () => {
   const pos = new Float32Array([1, 0.05, 0, 1, 0.5, 0]), nor = new Float32Array([1, 0, 0, 1, 0, 0]);
   tuckFeet(pos, nor, 0.2);
   assert.ok(Math.abs(pos[0] - 0.99) < 1e-6); assert.equal(pos[3], 1);
+});
+
+test('leggings: a corner hanging below the ankle hem goes up to the hem; nothing above it moves, each leg on its own', () => {
+  const P = []; for (const s of [-1, 1]) for (let r = 0; r < 40; r++) for (let a = 0; a < 30; a++) P.push(s * (0.1 + 0.03 * Math.cos(a / 30 * 6.28)), 0.12 + (s > 0 ? 0.004 : 0) + r * 0.012, 0.03 * Math.sin(a / 30 * 6.28));
+  const Q = Float32Array.from(P); Q[1] = 0.11; const edge = levelAnkles(Q), left = [], right = [];
+  for (let i = 0; i < Q.length; i += 3) { (Q[i] < 0 ? left : right).push(Q[i + 1]); if (P[i + 1] > 0.13) assert.equal(Q[i + 1], Math.fround(P[i + 1])); }
+  assert.ok(Math.abs(edge - 0.12) < 1e-6 && Math.abs(Math.min(...left) - 0.12) < 1e-6 && Math.abs(Math.min(...right) - 0.124) < 1e-6);
 });

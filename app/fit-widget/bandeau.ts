@@ -114,6 +114,39 @@ export function drapeTop(P: Float32Array, idx: ArrayLike<number>, N0: Float32Arr
   }
   return { pos, nor };
 }
+/** The leggings' lower edge made level on each leg (one corner hung 1 cm lower: a spike at the ankle). Changes P (metres); returns the edge's height. */
+export function levelAnkles(P: Float32Array): number {
+  let edge = Infinity;
+  for (const side of [-1, 1]) {
+    const ys: number[] = []; for (let i = 0; i < P.length; i += 3) if (P[i] * side > 0) ys.push(P[i + 1]);
+    if (ys.length < 50) continue;
+    ys.sort((a, b) => a - b); const at = ys[Math.floor(ys.length * 0.008) + 1];   // the ring at the edge is about 3 % of a leg's points
+    for (let i = 0; i < P.length; i += 3) if (P[i] * side > 0 && P[i + 1] < at + 0.006) P[i + 1] = at;
+    edge = Math.min(edge, at);
+  }
+  return edge;
+}
+/** Leggings in the fitting room (30 Dec 2026 reviews: "a near-black flat shape"): the lighter navy of her top, a sewn ankle hem, stretch creases at the
+ *  knee and ankle, and jersey's soft light along the outline. Light and colour only. */
+export function jerseyLegs(mat: MeshStandardMaterial, edge: number, knee: number) {
+  mat.color.multiplyScalar(1.6);
+  mat.onBeforeCompile = sh => {
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vLeg;').replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvLeg = position;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+varying vec3 vLeg;
+float crease(vec3 p) {
+	float k = exp(-pow((p.y - ${knee.toFixed(4)}) / 0.045, 2.0)) + 0.8 * exp(-pow((p.y - ${(edge + 0.035).toFixed(4)}) / 0.03, 2.0));
+	float side = p.x < 0.0 ? -1.0 : 1.0;
+	return k * 0.0011 * (sin(p.y * 330.0 + p.x * side * 55.0 + 3.0 * sin(p.z * 26.0)) + 0.6 * sin(p.y * 205.0 - p.x * side * 80.0 + 2.0 * sin(p.z * 41.0 + 1.0)));
+}`).replace('#include <color_fragment>', `#include <color_fragment>
+	float legW = max(fwidth(vLeg.y), 1e-5);
+	diffuseColor.rgb *= 1.0 - 0.4 * (1.0 - smoothstep(0.0005, 0.0005 + legW, abs(vLeg.y - ${(edge + 0.018).toFixed(4)})));`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+	{ float e = 0.002, h = crease(vLeg); vec3 lean = vec3(crease(vLeg + vec3(e, 0, 0)), crease(vLeg + vec3(0, e, 0)), crease(vLeg + vec3(0, 0, e))) - h; normal = normalize(normal - mat3(viewMatrix) * (lean / e)); }`)
+      .replace('#include <opaque_fragment>', '\toutgoingLight += diffuseColor.rgb * 0.7 * pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 3.0);\n\t#include <opaque_fragment>');
+  };
+  mat.customProgramCacheKey = () => `fitah-legs ${edge.toFixed(4)} ${knee.toFixed(4)}`;
+}
 // her feet inside her shoes: the skin below the sock's top edge goes 1 cm in (heels and ankles stood up to 8 mm out of the shoe). Changes pos.
 export function tuckFeet(pos: Float32Array, nor: Float32Array, shoeTop: number) {
   for (let i = 0; i < pos.length; i += 3) {
