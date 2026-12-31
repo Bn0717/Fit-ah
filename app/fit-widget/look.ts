@@ -209,6 +209,27 @@ export function easeArms(P: Float32Array, idx: ArrayLike<number>, heightM: numbe
   return moved;
 }
 
+export type HeadTurn = { from: number; full: number; z: number; yaw: number; tilt: number };
+/** Women's fitting room: her head a little to one side and tipped, not dead straight. The turn starts above her collar and is whole
+ *  at the chin; everything on her head (hair, brows, eyes) takes the same turn, so nothing shifts on it. P: her skin. */
+export function headTurn(P: ArrayLike<number>, heightM: number, yaw = 0.13, tilt = 0.045): HeadTurn {
+  let z = 0, n = 0; const lo = 0.85 * heightM, hi = 0.87 * heightM;   // the neck's middle
+  for (let i = 0; i < P.length; i += 3) if (P[i + 1] > lo && P[i + 1] < hi && Math.abs(P[i]) < 0.09) { z += P[i + 2]; n++; }
+  return { from: 0.835 * heightM, full: 0.9 * heightM, z: n ? z / n : 0, yaw, tilt };
+}
+/** Turns points P (and the ways they face, N) with her head. Changes them. */
+export function turnHead(P: Float32Array, N: Float32Array | null, h: HeadTurn) {
+  for (let i = 0; i < P.length; i += 3) {
+    const u = Math.min(1, (P[i + 1] - h.from) / (h.full - h.from)); if (u <= 0) continue;
+    const w = u * u * (3 - 2 * u), cy = Math.cos(h.yaw * w), sy = Math.sin(h.yaw * w), ct = Math.cos(h.tilt * w), st = Math.sin(h.tilt * w);
+    const go = (A: Float32Array, y0: number, z0: number) => {
+      const x = A[i] * cy + (A[i + 2] - z0) * sy, z = (A[i + 2] - z0) * cy - A[i] * sy, y = A[i + 1] - y0;
+      A[i] = x * ct + y * st; A[i + 1] = y0 + y * ct - x * st; A[i + 2] = z0 + z;
+    };
+    if (N) go(N, 0, 0); go(P, h.from, h.z);
+  }
+}
+
 /** Her sleeves, to ask whether a point of skin is outside the cloth next to it. */
 function sleeveGrid() {
   const C = 0.03, at = new Map<number, number[]>(), pts: number[] = [];   // x y z and the way the cloth faces

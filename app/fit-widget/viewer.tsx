@@ -10,7 +10,7 @@ import { evenOut, floorShade, hairShadow, skyShade, softTurn, underHem } from '.
 import { hemDistance, turnBack } from './stitch';
 import { easeOver, keepSleeves, overSeat, uncoveredSkin } from './outfit';
 import { SKIN_VERTS, bandOf, drapeTop, jerseyLegs, levelAnkles, paintBand, torsoMask, tuckFeet } from './bandeau';
-import { browColour, easeArms, HAIR_COLOURS, hairShade, nearHair, paintHairline, headFrame, lashColour, pushHairOut, relaxHands, scalpColour, setHairShade, type LookIndex } from './look';
+import { browColour, easeArms, HAIR_COLOURS, hairShade, nearHair, paintHairline, headFrame, headTurn, turnHead, type HeadTurn, lashColour, pushHairOut, relaxHands, scalpColour, setHairShade, type LookIndex } from './look';
 import { packMeshes, scalpShell, type LookPack } from './lookMesh';
 
 export const ROOT = '/models/fitlab/widget';
@@ -347,6 +347,15 @@ function shadeAll(THREE: typeof import('three'), meshes: import('three').Mesh[],
   });
 }
 /** Her hair's shade on her forehead, cheeks and neck, over the shade she has (the hair comes later, and changes). */
+/** Turns the points of these meshes with her head (own copies: a body's points are shared by every size). */
+function headTurned(THREE: typeof import('three'), of: import('three').Object3D[], h: HeadTurn) {
+  const done = new Set<unknown>();
+  for (const q of of) q.traverse(o => {
+    const g = (o as import('three').Mesh).geometry; if (!g || done.has(g)) return; done.add(g);
+    const P = Float32Array.from(g.getAttribute('position').array), n = g.getAttribute('normal'), N = n ? Float32Array.from(n.array) : null; turnHead(P, N, h);
+    g.setAttribute('position', new THREE.BufferAttribute(P, 3)); if (N) g.setAttribute('normal', new THREE.BufferAttribute(N, 3));
+  });
+}
 function hairShadeOn(THREE: typeof import('three'), skin: import('three').Mesh, look: import('three').Object3D) {
   const g = skin.geometry, c = g.getAttribute('color')?.array as Float32Array | undefined; if (!c) return;
   const own = (g.userData.shade ??= c.slice()) as Float32Array, P = g.getAttribute('position').array as Float32Array, N = g.getAttribute('normal').array as Float32Array;
@@ -440,7 +449,7 @@ type Stage = {
   ctl: import('three/addons/controls/OrbitControls.js').OrbitControls; content: import('three').Group | null; render: () => void;
   // the shown body, for the women's look: its positions (head frame), the product's (hair goes outside it), its skin
   // material (tint), its own eyebrows (hidden when the look's brows show) and the look's meshes (null = none yet)
-  ctx: { head: { own: Parameters<Dress['put']>[1]; P: Float32Array; E: Float32Array | null } | null; bodyP: Float32Array; bodyIdx: ArrayLike<number>; garmentP: Float32Array; shirtP: Float32Array | null; skin: import('three').MeshStandardMaterial | null; skinGeo: import('three').BufferGeometry | null; faceOwn: import('three').Object3D[]; ownTex: (name: string) => Promise<Tex | null>; look: import('three').Group | null; lookKey: string; seq: number; reframe: () => void } | null;
+  ctx: { head: { own: Parameters<Dress['put']>[1]; P: Float32Array; E: Float32Array | null; turn: HeadTurn | null } | null; bodyP: Float32Array; bodyIdx: ArrayLike<number>; garmentP: Float32Array; shirtP: Float32Array | null; skin: import('three').MeshStandardMaterial | null; skinGeo: import('three').BufferGeometry | null; faceOwn: import('three').Object3D[]; ownTex: (name: string) => Promise<Tex | null>; look: import('three').Group | null; lookKey: string; seq: number; reframe: () => void } | null;
 };
 export type LookProp = { idx: LookIndex; hair: string; skin: string; hairColor: string };
 // the fitting room shows pants on the whole person, head to floor, with the look chosen there (fit-lab/look3d.ts): put
@@ -485,6 +494,7 @@ async function applyLook(s: Stage, L: LookProp | null, alive: () => boolean, dre
     const still = () => alive() && s.ctx === c && c.seq === seq, g = await dress.put(s.THREE, c.head.own, c.head.P, c.head.E, still, c.shirtP).catch(e => { console.warn('look', e); return null; });   // no hair picture: the pants still show
     if (!g || !still()) { if (g) disposeTree(g); return; }
     if (c.look) { c.look.removeFromParent(); disposeTree(c.look); }
+    if (c.head.turn) headTurned(s.THREE, [g], c.head.turn);
     c.look = g; s.content?.add(g); hairShadeOn(s.THREE, c.head.own.skin, g);
     const locks: import('three').Mesh[] = []; g.traverse(o => { const m = o as import('three').Mesh; if (m.isMesh && m.geometry.index && (m.material as { userData: { hair?: unknown } }).userData.hair) locks.push(m); }); for (const m of locks) drawRound(s.THREE, m);
     s.render(); return;
@@ -747,6 +757,7 @@ export function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, fr
         const b = beltGroup(THREE, gD.P, cloth, loops); if (b) { g.add(b); worn = b.children.length; }
         if (dead) { disposeTree(g); return; }
       }
+      const turn = full && soft ? headTurn(partAt(bodyL, bodyD.P, 0), heightM) : null; if (turn) headTurned(THREE, [bodyG], turn);   // her hair is put on the straight head, then turned the same way
       if (full && soft) {   // parts moved into place (the belt's buckle) are left out: their points are not where they are seen
         const ms: import('three').Mesh[] = []; g.traverse(o => { const m = o as import('three').Mesh; if (m.isMesh && m.visible && m.position.lengthSq() === 0 && m.geometry.index && m.geometry.getAttribute('normal')) ms.push(m); });
         shadeAll(THREE, ms, `${garment} ${bodyDir} ${bodyKey} ${tee ? `${tee.garment} ${tee.key}` : ''} ${belt} ${worn}`, both?.tee.P ?? null);
@@ -776,7 +787,7 @@ export function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, fr
       };
       const meshOf = (f: (q: Part) => boolean) => (bodyG.children.find(o => f(parts[o.userData.part])) as import('three').Mesh | undefined) ?? null;
       const eyesAt = parts.findIndex(q => /^eyes/i.test(q.material ?? ''));
-      s.ctx = { head: full && skin ? { own: { skin, eyes: meshOf(q => /^eyes/i.test(q.material ?? '')), brow: meshOf(q => /eyebrow/i.test(q.mesh)), hair: null }, P: partAt(bodyL, bodyD.P, 0), E: eyesAt >= 0 ? partAt(bodyL, bodyD.P, eyesAt) : null } : null,
+      s.ctx = { head: full && skin ? { own: { skin, eyes: meshOf(q => /^eyes/i.test(q.material ?? '')), brow: meshOf(q => /eyebrow/i.test(q.mesh)), hair: null }, P: partAt(bodyL, bodyD.P, 0), E: eyesAt >= 0 ? partAt(bodyL, bodyD.P, eyesAt) : null, turn } : null,
         bodyP: bodyD.P, bodyIdx: arraysOf(bodyL)[0].idx, garmentP: gD.P, shirtP: both?.tee.P ?? null, skin: (skin?.material as import('three').MeshStandardMaterial) ?? null, skinGeo: top ? skin?.geometry ?? null : null,
         faceOwn, ownTex: n => loadTex(THREE, `${bodyL.dir}/${n}`), look: null, lookKey: '', seq: 0,
         reframe: () => { if (dead) return; const o = s.cam.position.clone().sub(s.ctl.target); aim(Math.atan2(o.x, o.z)); } };

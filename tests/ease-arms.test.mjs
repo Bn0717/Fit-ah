@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { easeArms } from '../app/fit-widget/look.ts';
+import { easeArms, headTurn, turnHead } from '../app/fit-widget/look.ts';
 // a tube from a to b (closed round, outward facing), radius r0 -> r1
 const tube = (a, b, r0, r1 = r0, sides = 12, rows = 40) => {
   const P = [], idx = [];
@@ -37,3 +37,14 @@ test('a long narrow sleeve holds the arm: no skin comes through it', () => {
   assert.ok(out(B.P) <= 4, `${out(B.P)} points through the sleeve (${out(free.P)} without looking)`);
 });
 test('a mesh without two free arms is left alone', () => { const T = join(tube([0, 0, 0], [0, 1.6, 0], 0.13)), was = T.P.slice(); assert.equal(easeArms(T.P, T.idx, 1.6), 0); assert.deepEqual(T.P, was); });
+test('her head turns and tips as one piece, her neck follows, nothing under the collar moves', () => {
+  const T = tube([0, 0, 0], [0, 1.6, 0], 0.06, 0.06, 12, 160), P = new Float32Array(T.P), was = P.slice(), h = headTurn(P, 1.6), N = new Float32Array(P.length); for (let i = 0; i < N.length; i += 3) N[i] = 1;
+  turnHead(P, N, h);
+  const d = (A, a, b) => Math.hypot(...[0, 1, 2].map(k => A[a * 3 + k] - A[b * 3 + k])), n = P.length / 3; let most = 0;
+  for (let i = 0; i < n; i++) {
+    if (was[i * 3 + 1] <= h.from) for (let k = 0; k < 3; k++) assert.equal(P[i * 3 + k], was[i * 3 + k]);
+    if (was[i * 3 + 1] >= h.full) assert.ok(Math.abs(d(P, i, n - 1) - d(was, i, n - 1)) < 1e-5, 'the head changed shape');
+    assert.ok(Math.abs(Math.hypot(N[i * 3], N[i * 3 + 1], N[i * 3 + 2]) - 1) < 1e-5); most = Math.max(most, d([...P.slice(i * 3, i * 3 + 3), ...was.slice(i * 3, i * 3 + 3)], 0, 1));
+  }
+  assert.ok(most > 0.006 && most < 0.03, `${most}`);
+});
