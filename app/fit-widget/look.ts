@@ -130,7 +130,7 @@ export function relaxHands(P: Float32Array, idx: ArrayLike<number>, heightM: num
 }
 
 /** The pieces of skin under yCut that are not joined to each other there: two arms and the rest. */
-function pieces(P: Float32Array, idx: ArrayLike<number>, yCut: number): number[][] {
+export function pieces(P: Float32Array, idx: ArrayLike<number>, yCut: number): number[][] {
   const n = P.length / 3, par = new Int32Array(n).map((_, i) => i);
   const find = (a: number): number => { while (par[a] !== a) { par[a] = par[par[a]]; a = par[a]; } return a; };
   const join = (a: number, b: number) => { a = find(a); b = find(b); if (a !== b) par[a] = b; };
@@ -207,6 +207,65 @@ export function easeArms(P: Float32Array, idx: ArrayLike<number>, heightM: numbe
     if (to) vs.forEach((i, n) => { const [x, y, z, w] = to![n]; if (!w) return; P[i * 3] = x; P[i * 3 + 1] = y; P[i * 3 + 2] = z; moved++; });
   }
   return moved;
+}
+
+/** Women's fitting room (31 Dec 2026 review: "stiff hands"): her palms faced back and the thumbs stood out to the sides. The forearm turns, as a real
+ *  one does, until the thumb points forward, and the thumb hangs beside the fingers. Skin only, below the elbow. Returns how many hands were found. */
+export function settleHands(P: Float32Array, idx: ArrayLike<number>, heightM: number, thumbIn = 0.35, close = 0.12): number {
+  const H = heightM, step = (a: number, b: number, v: number) => { const u = Math.min(1, Math.max(0, (v - a) / (b - a))); return u * u * (3 - 2 * u); };
+  type V = [number, number, number];
+  const mean = (vs: number[], Q: ArrayLike<number>): V => { const m: V = [0, 0, 0]; for (const i of vs) for (let k = 0; k < 3; k++) m[k] += Q[i * 3 + k] / vs.length; return m; };
+  const sub = (a: V, b: V): V => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], dot = (a: V, b: V) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const unit = (a: V): V => { const l = Math.hypot(...a) || 1; return [a[0] / l, a[1] / l, a[2] / l]; }, cross = (a: V, b: V): V => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const turned = (p: V, at: V, ax: V, g: number): V => { const v = sub(p, at), c = Math.cos(g), s = Math.sin(g), x = cross(ax, v), d = dot(ax, v) * (1 - c); return [at[0] + v[0] * c + x[0] * s + ax[0] * d, at[1] + v[1] * c + x[1] * s + ax[1] * d, at[2] + v[2] * c + x[2] * s + ax[2] * d]; };
+  // both arms, cut off as high as they hang free (held out on a full body they are high up)
+  let found = 0, arms: number[][] = [], high = 0.7;
+  for (; high > 0.55 && arms.length !== 2; high -= 0.03) arms = pieces(P, idx, high * H).filter(l => l.length < 3500 && l.length > 300 && Math.abs(mean(l, P)[0]) > 0.1 && l.reduce((m, i) => Math.min(m, P[i * 3 + 1]), 9) > 0.3 * H);
+  if (arms.length !== 2) return 0;
+  high += 0.03;
+  for (const vs of arms) {
+    // the arm on its own: a small mesh, cut lower and lower until the thumb comes free
+    // (points on a texture seam are there twice: taken as one, or the skin comes apart there)
+    const spot = new Map<string, number>(), own = new Map<number, number>(), pts: number[] = [], ix: number[] = [];
+    for (const v of vs) { const k = `${P[v * 3]} ${P[v * 3 + 1]} ${P[v * 3 + 2]}`; let i = spot.get(k); if (i === undefined) { spot.set(k, i = pts.length / 3); pts.push(P[v * 3], P[v * 3 + 1], P[v * 3 + 2]); } own.set(v, i); }
+    const Q = new Float32Array(pts);
+    for (let f = 0; f < idx.length; f += 3) { const a = own.get(idx[f]), b = own.get(idx[f + 1]), c = own.get(idx[f + 2]); if (a !== undefined && b !== undefined && c !== undefined) ix.push(a, b, c); }
+    const side = Math.sign(Q[0]), all = Array.from({ length: Q.length / 3 }, (_, i) => i), y = (i: number) => Q[i * 3 + 1]; let lo = Infinity; for (const i of all) lo = Math.min(lo, y(i));
+    const low = (l: number[]) => l.reduce((m, i) => Math.min(m, y(i)), Infinity);
+    let cut = lo + 0.09 * H, thumb: number[] | null = null, rest: number[] = [];
+    for (; cut > lo + 0.03 * H && !thumb; cut -= 0.0015) { const ps = pieces(Q, ix, cut).filter(l => l.length >= 12); if (ps.length < 2) continue; ps.sort((a, b) => low(b) - low(a)); thumb = ps[0]; rest = ps.slice(1).flat(); }
+    if (!thumb) continue;
+    const ring = (l: number[], h: number, r = 0.006) => l.filter(i => Math.abs(y(i) - h) < r), wrist = lo + 0.105 * H, elbow = Math.min(lo + 0.25 * H, (high - 0.01) * H);
+    const E = ring(all, elbow, 0.01), W = ring(all, wrist, 0.01), R = ring(rest, cut, 0.01); if (!E.length || !W.length || !R.length) continue;
+    const top = low(thumb), tips = thumb.filter(i => y(i) < top + 0.008); found++;
+    // the forearm's turn, all of it from the elbow to the wrist, none at the elbow
+    const wc = mean(W, Q), ax = unit(sub(mean(E, Q), wc)), t = sub(mean(tips, Q), mean(R, Q)), now = Math.atan2(-side * t[0], t[2]), by = Math.min(1.1, Math.max(0, now - thumbIn)) * side;
+    for (const i of all) { const w = 1 - step(wrist, elbow, y(i)); if (!w) continue; const p = turned([Q[i * 3], y(i), Q[i * 3 + 2]], wc, ax, by * w); Q.set(p, i * 3); }
+    // the thumb, round its root, toward the fingers. It lies nearly level, so a cut by height finds only its tip: the rest is what is near along the skin
+    const mid0 = mean(R, Q), far = (i: number) => Math.hypot(Q[i * 3] - mid0[0], Q[i * 3 + 2] - mid0[2]), tip = thumb.reduce((a, b) => (far(b) > far(a) ? b : a)), way = new Float32Array(all.length).fill(Infinity), reach = 0.038 * H; way[tip] = 0;
+    for (let again = true, r = 0; again && r < 200; r++) {
+      again = false;
+      for (let f = 0; f < ix.length; f += 3) for (let e = 0; e < 3; e++) { const a = ix[f + e], b = ix[f + (e + 1) % 3], l = Math.hypot(Q[a * 3] - Q[b * 3], y(a) - y(b), Q[a * 3 + 2] - Q[b * 3 + 2]); if (way[a] + l < way[b] && way[a] + l < reach) { way[b] = way[a] + l; again = true; } if (way[b] + l < way[a] && way[b] + l < reach) { way[a] = way[b] + l; again = true; } }
+    }
+    const isThumb = new Set(all.filter(i => way[i] < 0.03 * H)), root = all.filter(i => way[i] > 0.026 * H && way[i] < 0.031 * H);
+    if (root.length > 3) {
+      const base = mean(root, Q), dir = unit(sub(mean(all.filter(i => way[i] < 0.005 * H), Q), base)), fingers = unit(sub(mean(ring(rest, cut - 0.02 * H, 0.008), Q), mid0));   // the fingers before they curl
+      const apart = Math.acos(Math.min(1, dot(dir, fingers))), fold = Math.min(1, Math.max(0, apart - close)), hinge = unit(cross(dir, fingers));
+      if (fold > 0.02) for (const i of all) { const w = 1 - step(0.02 * H, reach, way[i]); if (w) Q.set(turned([Q[i * 3], y(i), Q[i * 3 + 2]], base, hinge, fold * w), i * 3); }
+    }
+    // the fingers closer together: each turns round its own root in the hand's plane, most of the way to the middle one's direction
+    let each: number[][] = [], h = cut; for (; h > lo + 0.012 * H && each.length < 4; h -= 0.0015) each = pieces(Q, ix, h).filter(l => l.length >= 10 && !isThumb.has(l[0]));
+    if (each.length >= 3) {
+      const roots = each.map(l => mean(ring(l, h, 0.006).length ? ring(l, h, 0.006) : l, Q)), ways = each.map((l, k) => { const e = low(l); return unit(sub(mean(l.filter(i => y(i) < e + 0.006), Q), roots[k])); });
+      const mid = unit(ways.reduce<V>((m, w) => [m[0] + w[0], m[1] + w[1], m[2] + w[2]], [0, 0, 0])), row = sub(roots.reduce((a, b) => (b[2] > a[2] ? b : a)), roots.reduce((a, b) => (b[2] < a[2] ? b : a))), off = dot(row, mid), across = unit([row[0] - off * mid[0], row[1] - off * mid[1], row[2] - off * mid[2]]), palm = unit(cross(mid, across));
+      each.forEach((l, k) => {   // seen flat on the palm: how far this finger points to one side
+        const g = Math.atan2(dot(ways[k], across), dot(ways[k], mid)) * 0.9;
+        for (const i of l) { const p: V = [Q[i * 3], Q[i * 3 + 1], Q[i * 3 + 2]], w = step(0, 0.012, roots[k][1] + 0.004 - p[1]); if (w) Q.set(turned(p, roots[k], palm, -g * w), i * 3); }
+      });
+    }
+    for (const [v, i] of own) for (let k = 0; k < 3; k++) P[v * 3 + k] = Q[i * 3 + k];
+  }
+  return found;
 }
 
 export type HeadTurn = { from: number; full: number; z: number; yaw: number; tilt: number };

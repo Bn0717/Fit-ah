@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { easeArms, headTurn, turnHead } from '../app/fit-widget/look.ts';
+import { easeArms, headTurn, settleHands, turnHead } from '../app/fit-widget/look.ts';
 // a tube from a to b (closed round, outward facing), radius r0 -> r1
 const tube = (a, b, r0, r1 = r0, sides = 12, rows = 40) => {
   const P = [], idx = [];
@@ -47,4 +47,12 @@ test('her head turns and tips as one piece, her neck follows, nothing under the 
     assert.ok(Math.abs(Math.hypot(N[i * 3], N[i * 3 + 1], N[i * 3 + 2]) - 1) < 1e-5); most = Math.max(most, d([...P.slice(i * 3, i * 3 + 3), ...was.slice(i * 3, i * 3 + 3)], 0, 1));
   }
   assert.ok(most > 0.006 && most < 0.03, `${most}`);
+});
+// a forearm and flat hand with the thumb out to her other side (toward the middle), its root sewn to the arm
+const thumbed = s => { const a = tube([s * 0.27, 1.3, 0], [s * 0.27, 0.72, 0], 0.03, 0.03, 12, 58), t = tube([s * 0.245, 0.83, 0], [s * 0.19, 0.79, 0], 0.008, 0.008, 12, 12), m = join(a, t), o = a.P.length / 3, r = 47 * 12; for (let k = 0; k < 12; k++) m.idx.push(o + k, o + (k + 1) % 12, r + k); return m; };
+test('her thumbs come forward and down; her upper arms stay; an arm without a thumb is left alone', () => {
+  const B = join(tube([0, 0, 0], [0, 1.6, 0], 0.13), thumbed(-1), thumbed(1)), was = B.P.slice(), one = 59 * 12 + 13 * 12, trunk = 41 * 12; assert.equal(settleHands(B.P, B.idx, 1.6), 2);
+  [-1, 1].forEach((s, k) => { const i = trunk + (k + 1) * one - 6; assert.ok(B.P[i * 3 + 2] > was[i * 3 + 2] + 0.02, 'forward'); assert.ok(B.P[i * 3] * s > was[i * 3] * s + 0.01, 'away from her thigh'); });
+  for (let i = 0; i < was.length; i += 3) if (was[i + 1] > 1.13 || Math.abs(was[i]) < 0.131) for (const c of [0, 1, 2]) assert.equal(B.P[i + c], was[i + c]);
+  const C = body(), c0 = C.P.slice(); assert.equal(settleHands(C.P, C.idx, 1.6), 0); assert.deepEqual(C.P, c0);
 });

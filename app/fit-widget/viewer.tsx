@@ -14,7 +14,7 @@ import { shoeAt, trainers } from './shoe';
 import { leanIn, stanceOf } from './stance';
 import { easeOver, evenCloth, keepSleeves, overSeat, uncoveredSkin } from './outfit';
 import { SKIN_VERTS, bandOf, drapeTop, jerseyLegs, levelAnkles, paintBand, torsoMask, tuckFeet } from './bandeau';
-import { browColour, easeArms, HAIR_COLOURS, hairShade, nearHair, paintHairline, headFrame, headTurn, turnHead, type HeadTurn, lashColour, pushHairOut, relaxHands, scalpColour, setHairShade, type LookIndex } from './look';
+import { browColour, easeArms, settleHands, HAIR_COLOURS, hairShade, nearHair, paintHairline, headFrame, headTurn, turnHead, type HeadTurn, lashColour, pushHairOut, relaxHands, scalpColour, setHairShade, type LookIndex } from './look';
 import { packMeshes, scalpShell, type LookPack } from './lookMesh';
 
 export const ROOT = '/models/fitlab/widget';
@@ -711,6 +711,7 @@ export function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, fr
         if (relax) relaxHands(partOf(bodyL, D.P, bodyL.base.parts[0].mesh)!, arraysOf(bodyL)[0].idx, heightM, soft ? 0.6 : 1.0, full ? 0.34 : 0.2);
         if (ease) easeArms(partOf(bodyL, D.P, bodyL.base.parts[0].mesh)!, arraysOf(bodyL)[0].idx, heightM, [[pantsP, pantsL], [teeP, teeL]].flatMap(([q, l]) => q && l ? [{ P: decode(q as ArrayBuffer).P, idx: wholeIdx(l as Loaded) }] : []), ...(held ? [HELD.bend, HELD.inward] as const : []));
         if (held && ease) relaxHands(partOf(bodyL, D.P, bodyL.base.parts[0].mesh)!, arraysOf(bodyL)[0].idx, heightM, 0.6, 0.34);   // the hands hang down only now
+        if (ease) settleHands(partOf(bodyL, D.P, bodyL.base.parts[0].mesh)!, arraysOf(bodyL)[0].idx, heightM);
         return shapeOf(bodyL, D, hide);
       });
       // tee over pants: the tee moves out over the pants as one sheet and the waistband is pressed in under it, as the men's outfits
