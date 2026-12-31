@@ -70,7 +70,12 @@ export function heatLook(mat: import('three').MeshStandardMaterial, legend: read
 	vec3 hot = mix(mix(mix(${touching}, ${snug}, heatStep(${L.snug.toFixed(4)}, vHeat.x)), ${tight}, heatStep(${L.tight.toFixed(4)}, vHeat.x)), ${tooTight}, heatStep(${L.tooTight.toFixed(4)}, vHeat.x));
 	diffuseColor.rgb = mix(mix(mix(hot, ${regular}, heatStep(${L.contact.toFixed(4)}, vHeat.y)), ${loose}, heatStep(1.5, vHeat.y)), ${very}, heatStep(2.5, vHeat.y));
 ${sh.fragmentShader.includes('float seen =') ? '\n\tdiffuseColor.rgb *= 1.0 - 0.3 * seen;   // the hem\'s stitch line (clothLook), drawn again over the colours' : ''}
-	#include <color_fragment>`);
+	vec3 legendOwn = diffuseColor.rgb;
+	#include <color_fragment>
+	diffuseColor.rgb = mix(legendOwn, diffuseColor.rgb, 0.4);   // a map's colours must be found in the legend: in full shade 'touching' was a grey that is not in it`)
+      .replace('#include <opaque_fragment>', `
+	outgoingLight = mix(outgoingLight, legendOwn * 0.92, 0.45);   // the same for the light: enough stays to see the folds
+	#include <opaque_fragment>`);
   };
   mat.customProgramCacheKey = () => `${key} heat`;
 }
