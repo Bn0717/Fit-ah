@@ -775,6 +775,7 @@ function FitLab({ women, startOpen, onBody }: { women: boolean; startOpen: boole
     const jeansParts: any[] = jg && typeof jg !== 'string' ? jg.userData.parts : [];
     // pants placed relative to the body surface: no skin through the denim, no squeezed legs between bodies
     applyStaticLayers(shirtParts, jeansParts, shirtOn, bodyRelativePantsAll(S, jeansParts, meta.centre));
+    S.shaped = { grp, body: S.bodyRoot };   // these have this body's shape
     S.offSkin = false;   // the shirt has its simulated shape again: shirtOffSkin (below) may move it once
     // women's tops were simulated on the skin: moved out over the body's basic leggings, or those poke through the
     // hem (the shop widget does the same: app/fit-widget/page.tsx)
@@ -802,6 +803,9 @@ function FitLab({ women, startOpen, onBody }: { women: boolean; startOpen: boole
     if (!walking) followHead(S);
     const id = setTimeout(() => {
       const grp = S.shirts?.[shirtKey], worn = shirtOn && grp && typeof grp !== 'string';
+      // a shirt or body that arrived a moment ago has no shape yet: moved off the skin now it would stay torn for good
+      // (its moved points were taken for the simulated ones). Its arrival draws again, and this runs then
+      if (!walking && (S.shaped?.body !== S.bodyRoot || (worn && S.shaped?.grp !== grp))) return;
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const join = (f: (p: any) => Float32Array) => { const l = (worn ? grp.userData.parts : []).map(f) as Float32Array[], a = new Float32Array(l.reduce((s, x) => s + x.length, 0)); let o = 0; for (const x of l) { a.set(x, o); o += x.length; } return a.length ? a : null; };
       const fail = (e: unknown) => console.warn('look', e);
