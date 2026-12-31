@@ -5,6 +5,7 @@
 // stored relative to 64 skull points, and every body (men, women, arms up or down) has the same points, so one file fits all.
 import { headFrame, HAIR_COLOURS, hairShade, nearHair, paintHairline, pushHairOut, scalpColour, browColour, lashColour, type LookIndex } from '../fit-widget/look';
 import { packMeshes, scalpShell, type LookPack } from '../fit-widget/lookMesh';
+import { hairlineHairs, hairsMesh, looseHairs, paintedFlow } from '../fit-widget/strands';
 import { cpuMorphed } from './engine';
 import { SKIN_TONES } from './skinTone';
 
@@ -226,6 +227,23 @@ async function lookParts(THREE: any, L: LabLook, women: boolean) {
   return { ix, style, hp, fp };
 }
 
+// single fine hairs over the cards and along the hairline (strands.ts), in the hair's own colour
+const flows = new WeakMap<object, ReturnType<typeof paintedFlow> & { mean: number[] }>(), FLOW = 512;
+function looseOn(THREE: any, hp: Loaded, hair: any, skin: any, P: Float32Array, I: ArrayLike<number>, fr: { o: number[] }, root: readonly number[], colour: readonly number[] | null, shade: ReturnType<typeof hairShade>) {
+  const out: any[] = [], c = fr.o as [number, number, number], seen = new Set<unknown>();
+  let top: [number, number, number] = [0, -Infinity, 0]; for (const v of hp.pk.scalp) if (P[v * 3 + 1] > top[1]) top = [P[v * 3], P[v * 3 + 1], P[v * 3 + 2]];
+  hair.traverse((o: any) => {
+    const t = o.isMesh && o.material.userData.hair && o.material.map, im = t?.image; if (!im || seen.has(o.geometry)) return; seen.add(o.geometry);
+    let f = flows.get(t);
+    if (!f) { const cv = document.createElement('canvas'); cv.width = cv.height = FLOW; const x = cv.getContext('2d', { willReadFrequently: true }); if (!x) return; x.drawImage(im, 0, 0, FLOW, FLOW); 
+      const px = x.getImageData(0, 0, FLOW, FLOW).data, mean = [0, 0, 0]; let n = 0; for (let i = 0; i < px.length; i += 52) if (px[i + 3] > 230) { n++; for (let k = 0; k < 3; k++) mean[k] += (px[i + k] / 255) ** 2.2; }
+      flows.set(t, f = { ...paintedFlow(px, FLOW), mean: mean.map(v => v / Math.max(1, n)) }); }
+    out.push(hairsMesh(THREE, looseHairs(o.geometry.attributes.position.array, o.geometry.attributes.uv.array, o.geometry.index.array, f, FLOW, c, top), c, colour || shade.recolour ? shade.base : f.mean));
+  });
+  const near = skin.geometry.attributes.nearHair?.array;
+  if (near) out.push(hairsMesh(THREE, hairlineHairs(P, I, near, c, c[1]), c, root));
+  return out;
+}
 /** The look as meshes for a body whose skin points are P and eye points E; own = that body's own head parts, hidden or tinted. */
 function dressHead(THREE: any, own: Head, P: Float32Array, E: Float32Array | null, L: LabLook, women: boolean, tone: string | null, shirt: Float32Array | null,
   { ix, style, hp, fp }: Awaited<ReturnType<typeof lookParts>>) {
@@ -253,6 +271,7 @@ function dressHead(THREE: any, own: Head, P: Float32Array, E: Float32Array | nul
   const bare = L.hair !== 'own' && !!E;
   if (!!skin.bald !== bare) { skin.bald = bare; put('bald', bare ? buzzMask(P, E!, fr, 0.16) : new Float32Array(P.length / 3)); }
   const root = scalpColour(hairShade(style?.pack ?? 'hair_short02', hp?.pk.scalpColor ?? null, toneT, 0, colour), !!colour);
+  if (women && hp && style?.pack && style.id !== 'afro01') g.add(...looseOn(THREE, hp, g, own.skin, P, I, fr, root, colour, hairShade(style.pack, hp.pk.scalpColor ?? null, toneT, 0, colour)));
   if (hp || beard || buzz || bare) paintHairline(own.skin.material, L.hair === 'buzz' && colour ? colour : root, E ? foreheadSkin(own.skin.material, own.skin.geometry.attributes.uv.array, P, E) : undefined);
   if (own.hair) {
     own.hair.visible = L.hair === 'own';
