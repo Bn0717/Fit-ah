@@ -274,7 +274,10 @@ float cottonHang(vec3 p) {   // 0..1: spare cloth hangs in a few long soft folds
 	float down = clothTop - p.y, open = 36.0 - 12.0 * smoothstep(0.2, 0.7, down);
 	float wide = cottonNoise(vec3(p.x * open, p.y * 2.6, p.z * open) + 20.0);
 	return clothSpare * smoothstep(0.25, 0.75, wide) * (0.5 + 0.5 * smoothstep(0.02, 0.12, abs(p.x))) * smoothstep(0.2, 0.42, down); }
-float cottonHeight(vec3 p) { return cottonHang(p) * 0.009 + cottonNoise(p * vec3(34.0, 9.0, 34.0) + 50.0) * 0.0024 + cottonNoise(p * vec3(85.0, 60.0, 85.0) + 90.0) * 0.00045; }`;
+float cottonHeight(vec3 p) { return cottonHang(p) * 0.009 + cottonNoise(p * vec3(34.0, 9.0, 34.0) + 50.0) * 0.0024 + cottonNoise(p * vec3(85.0, 60.0, 85.0) + 90.0) * 0.00045; }
+float armCrease(vec3 p) {   // small sharp creases that run across the armhole and lean up towards the neck, as cloth gathers under an arm
+	vec3 q = vec3(p.x * 14.0, (p.y + 0.55 * abs(p.x)) * 75.0, p.z * 38.0); q.y += 1.6 * cottonNoise(p * 26.0 + 11.0);
+	float r = 1.0 - abs(2.0 * cottonNoise(q + 30.0) - 1.0); return r * r; }`;
 const OVER = 0.005;   // 5 mm: the leggings were up to 4 mm outside (XS on 145 cm / bust 80); 3 mm left specks
 /** How cloth is painted: darker inside, its sewn hem and seams, small folds; still = its points stay where they are (not walking). */
 function clothLook(mat: import('three').MeshStandardMaterial, inside: Inside, overM: number, sheen: number, folds: number, sewn: Sewn | null, still = true, top = 0, spare = 0) {
@@ -294,7 +297,9 @@ function clothLook(mat: import('three').MeshStandardMaterial, inside: Inside, ov
 \ttransformed += normalize(vec3(normal.x, 0.0, normal.z) + 1e-5) * 0.009 * hang * low; transformed.y += (0.4 - hang) * 0.009 * low; }`);
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>${COTTON}`).replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
 \t{ float e = 0.003, h = cottonHeight(vCloth); vec3 lean = vec3(cottonHeight(vCloth + vec3(e, 0, 0)), cottonHeight(vCloth + vec3(0, e, 0)), cottonHeight(vCloth + vec3(0, 0, e))) - h;
-\tnormal = normalize(normal - mat3(viewMatrix) * (lean / e)); diffuseColor.rgb *= 1.0 - 0.12 * clothSpare * smoothstep(0.2, 0.42, clothTop - vCloth.y) + 0.12 * cottonHang(vCloth); }`);
+${sewn?.seams && still ? `	float gather = 0.0019 * mix(vSeam.x < 0.0 ? 0.55 : 0.0, 1.0, 1.0 - smoothstep(0.006, 0.0285, abs(vSeam.x)))   /* below 0 = the sleeve: a little all the way down */ * smoothstep(0.05, 0.16, clothTop - vCloth.y);
+	if (gather > 0.00005) { float c = armCrease(vCloth), k = 0.0015; lean += gather * (e / k) * (vec3(armCrease(vCloth + vec3(k, 0, 0)), armCrease(vCloth + vec3(0, k, 0)), armCrease(vCloth + vec3(0, 0, k))) - c); }
+` : ''}\tnormal = normalize(normal - mat3(viewMatrix) * (lean / e)); diffuseColor.rgb *= 1.0 - 0.12 * clothSpare * smoothstep(0.2, 0.42, clothTop - vCloth.y) + 0.12 * cottonHang(vCloth); }`);
       sh.uniforms.clothTop = { value: top }; sh.uniforms.clothSpare = { value: spare };
     }
     if (overM) sh.vertexShader = sh.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
