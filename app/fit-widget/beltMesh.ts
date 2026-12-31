@@ -2,7 +2,7 @@
 // Picture only: a taut leather strip round the simulated waistband, which was already pulled in by the same belt in the
 // simulation. No garment point and no fit number is changed.
 const BINS = 120, TAU = Math.PI * 2;
-export const BELT = { width: 0.032, below: 0.006, gap: 0.0015, thick: 0.0025 };   // metres: 3.2 cm wide, 6 mm under the waistband's edge
+export const BELT = { width: 0.032, below: 0.006, gap: 0.001, thick: 0.0022 };   // metres: 3.2 cm wide, 6 mm under the waistband's edge
 
 // the outline's outermost distance from the middle in every direction: a pulled strap goes straight over the hollows
 function reach(pts: [number, number][]) {
@@ -61,14 +61,31 @@ export function beltOf(P: ArrayLike<number>): BeltShape | null {
   const edge = level(raw.map((v, b) => { for (let k = 0; v === -Infinity && k < BINS / 2; k++) v = Math.max(raw[(b + k) % BINS], raw[(b + BINS - k) % BINS]); return v; }));
   // the cloth under each row of the strap: it hugs the waistband and leans with the hips, and nothing sticks through it.
   // (30 Dec 2026: two halves only, each as wide as its widest cloth, stood 1 cm off her at the sides)
-  const step = BELT.width / (ROWS - 1), rows: [number, number][][] = Array.from({ length: ROWS }, () => []);
+  // (31 Dec 2026: each row reaches a row up and down for its cloth, and took it as wide as it is there: the lower edge stood 6 mm
+  // off her sides. So twice: the second time each point counts as wide as the cloth's own slope makes it at the row's height)
+  const step = BELT.width / (ROWS - 1);
+  const hug = (was: Float32Array[] | null) => {
+    const rows: [number, number][][] = Array.from({ length: ROWS }, () => []);
+    for (let i = 0; i < P.length; i += 3) {
+      const b = at(i), d = (edge[b] - BELT.below - P[i + 1]) / step;
+      if (d < -0.3 || d > ROWS - 0.7) continue;   // cloth past the strap's edges does not push it out
+      const x = P[i] - cx, z = P[i + 2] - cz, r = Math.hypot(x, z) || 1;
+      for (let k = 0; k < ROWS; k++) if (Math.abs(d - k) < 1) {
+        const lean = was ? (was[Math.min(ROWS - 1, k + 1)][b] - was[Math.max(0, k - 1)][b]) / (Math.min(ROWS - 1, k + 1) - Math.max(0, k - 1)) : 0, f = 1 - Math.max(0, lean * (d - k)) / r;
+        rows[k].push([x * f, z * f]);
+      }
+    }
+    return rows.some(h => h.length < 12) ? null : rows.map(h => smooth(reach(h), 2));
+  };
+  const first = hug(null), R = first && hug(first); if (!R) return null;
+  // and where a gather would still come through, the strap lies over it
   for (let i = 0; i < P.length; i += 3) {
-    const d = (edge[at(i)] - BELT.below - P[i + 1]) / step;
-    if (d < -0.3 || d > ROWS - 0.7) continue;   // cloth past the strap's edges does not push it out
-    for (let k = 0; k < ROWS; k++) if (Math.abs(d - k) < 1) rows[k].push([P[i] - cx, P[i + 2] - cz]);
+    const x = P[i] - cx, z = P[i + 2] - cz, u = turn(x, z), b = Math.floor(u) % BINS, c = (b + 1) % BINS, f = u - Math.floor(u), d = (edge[b] * (1 - f) + edge[c] * f - BELT.below - P[i + 1]) / step;
+    if (d < -0.3 || d > ROWS - 0.7) continue;
+    const k = Math.min(ROWS - 1.001, Math.max(0, d)), j = Math.floor(k), g = k - j, on = (q: Float32Array) => q[b] * (1 - f) + q[c] * f, more = Math.hypot(x, z) - on(R[j]) * (1 - g) - on(R[j + 1]) * g - BELT.gap;
+    if (more > 0) for (const q of [R[j], R[j + 1]]) for (let e = -2; e < 4; e++) q[(b + e + BINS) % BINS] += more * (e === 0 || e === 1 ? 1 : e === -1 || e === 2 ? 0.6 : 0.25);
   }
-  if (rows.some(h => h.length < 12)) return null;
-  const R = rows.map(h => smooth(reach(h), 2)), S = ROWS + 2, pos = new Float32Array(BINS * S * 3), idx: number[] = [];
+  const S = ROWS + 2, pos = new Float32Array(BINS * S * 3), idx: number[] = [];
   // the section: in at the upper edge, down the face (its first and last row a little lower: a rounded edge), in again
   for (let b = 0; b < BINS; b++) {
     const sx = Math.sin((b / BINS) * TAU), sz = Math.cos((b / BINS) * TAU), y1 = edge[b] - BELT.below;

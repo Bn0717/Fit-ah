@@ -18,14 +18,13 @@ test('the belt closes round the waistband and no gathered cloth sticks through i
   assert.ok(B);
   assert.ok(B.pos.every(Number.isFinite));
   assert.equal(B.idx.length, 120 * 6 * 6);
-  const out = new Map();   // the belt's outer distance per direction
-  for (let i = 0; i < B.pos.length; i += 3) { const b = Math.floor(i / 21); out.set(b, Math.max(out.get(b) ?? 0, Math.hypot(B.pos[i] - 0.02, B.pos[i + 2]))); }
-  const ys = [...B.pos].filter((_, i) => i % 3 === 1), lo = Math.min(...ys), hi = Math.max(...ys);
+  let behind = 0; const off = [];   // every point of cloth at the strap's own height there
   for (let i = 0; i < P.length; i += 3) {
-    if (P[i + 1] < lo || P[i + 1] > hi) continue;
-    const b = (Math.round((Math.atan2(P[i] - 0.02, P[i + 2]) / (Math.PI * 2)) * 120) + 120) % 120;
-    assert.ok(Math.hypot(P[i] - 0.02, P[i + 2]) < out.get(b) + 0.0005, `cloth outside the belt at ${b}`);
+    const x = P[i] - B.mid[0], z = P[i + 2] - B.mid[1], face = B.face(x, z, P[i + 1]); if (!face) continue;
+    behind++; off.push(face - Math.hypot(x, z)); assert.ok(off.at(-1) > 0, `cloth outside the belt at ${P[i + 1]}`);
   }
+  assert.ok(behind > 1000); off.sort((p, q) => p - q);
+  assert.ok(off[off.length >> 1] < 0.0095, `it stands ${off[off.length >> 1] * 1000} mm off the cloth`);   // gathers of 4 mm each way, and the leather
 });
 test('it sits just under the edge, level with the dipped front, buckle in front', () => {
   const B = beltOf(waistband(0));
