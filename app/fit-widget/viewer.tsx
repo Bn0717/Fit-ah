@@ -286,7 +286,10 @@ function clothLook(mat: import('three').MeshStandardMaterial, inside: { glow: nu
       if (sewn.seams) seamLook(sh, sewn.seams.neck, still);
     }
     if (folds) {
-      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vCloth;').replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvCloth = position;');
+      // the cloth goes with its folds, at most 9 mm out and never in; its hem waves up and down by 5 mm, so its length stays the same on the whole
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>${COTTON}`).replace('#include <begin_vertex>', `#include <begin_vertex>
+\tvCloth = position; { float hang = cottonHang(position), low = clothSpare * smoothstep(0.3, 0.6, clothTop - position.y);
+\ttransformed += normalize(vec3(normal.x, 0.0, normal.z) + 1e-5) * 0.009 * hang * low; transformed.y += (0.4 - hang) * 0.009 * low; }`);
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>${COTTON}`).replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
 \t{ float e = 0.003, h = cottonHeight(vCloth); vec3 lean = vec3(cottonHeight(vCloth + vec3(e, 0, 0)), cottonHeight(vCloth + vec3(0, e, 0)), cottonHeight(vCloth + vec3(0, 0, e))) - h;
 \tnormal = normalize(normal - mat3(viewMatrix) * (lean / e)); diffuseColor.rgb *= 1.0 - 0.12 * clothSpare * smoothstep(0.2, 0.42, clothTop - vCloth.y) + 0.12 * cottonHang(vCloth); }`);
