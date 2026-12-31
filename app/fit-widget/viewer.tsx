@@ -591,7 +591,7 @@ function setContent(s: Stage, g: import('three').Group | null) {
 /** key: the tee's own body (outfit.ts); color: the colour she chose (null = the tee's own) */
 export type Over = { garment: string; key: string; centre: string; bodyDir: string; color: string | null };
 export function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, frame, side, onReach, dress, belt = false, over = null, color = null, heat = false }: { heat?: boolean; color?: string | null; over?: Over | null; belt?: boolean; dress?: Dress | null; side?: { back: boolean; turn: () => void }; garment: string; top: boolean; bodyKey: string; centre: string; bodyDir: string; heightM: number; look?: LookProp | null; frame?: { bot?: number; r?: number; wide: boolean } | null; onReach?: (bot: number, r: number) => void }) {
-  const ref = useRef<HTMLDivElement>(null); const [err, setErr] = useState(''), [lookErr, setLookErr] = useState(false);
+  const ref = useRef<HTMLDivElement>(null); const [err, setErr] = useState(''), [lookErr, setLookErr] = useState(false), [heatErr, setHeatErr] = useState(false);
   const stage = useRef<Promise<Stage | null> | null>(null);
   const lookRef = useRef<LookProp | null>(null), dressRef = useRef<Dress | null>(null), colourRef = useRef<string | null>(null), full = !!dress;
   const backRef = useRef(!!side?.back);
@@ -680,7 +680,7 @@ export function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, fr
     const teeBase = tee && loadBase(tee.garment); teeBase?.catch(() => {});
     (async () => {
       const s = await ready; if (!s || dead) return;
-      setErr('');   // the size before may have failed
+      setErr(''); setHeatErr(false);   // the size before may have failed
       note(`picture ${garment.split('/').slice(-2).join('/')} on ${bodyKey}`);
       const THREE = s.THREE; if (top) prefetchLook(lookRef.current, THREE);
       const [bodyL, pantsL] = await bases;
@@ -786,8 +786,11 @@ export function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, fr
       }
       g.add(bodyG); const lower = build(THREE, pantsL, gD, pantsT, INSIDE[soft && top ? 'shaded' : 'lit'], top ? OVER : 0, soft && !top ? SHEEN : 0, alone ? FOLDS : 0, soft && top ? sewn(pantsL, gD.P, alone) : null); lower.name = alone ? 'tee' : 'pants'; g.add(lower);
       if (alone && heatP) {
-        const file = await heatP, h = shapeCached(`heat ${garment} ${bodyKey}`, () => heatOf(file, decode(pantsP).P, wholeIdx(pantsL), FIT_COLLISION_CM.jersey, i => (sewn(pantsL, gD.P, true).seams?.d[i * 3] ?? 1) < 0)); let vo = 0; if (dead) { disposeTree(g); return; }
-        pantsL.base.parts.forEach((p, i) => { const m = lower.children.find(o => o.userData.part === i) as import('three').Mesh | undefined; if (m) { m.geometry.setAttribute('heat', new THREE.BufferAttribute(h.slice(vo * 2, (vo + p.verts) * 2), 2)); heatLook(m.material as import('three').MeshStandardMaterial, FIT_LEGEND.map(q => q[0]), { ...FABRIC.jersey, collision: FIT_COLLISION_CM.jersey, contact: FIT_CONTACT_CM }); } vo += p.verts; });
+        // no numbers for this size: the plain tee, and it is said (a missing file took the whole picture away)
+        const file = await heatP.catch(() => null); if (dead) { disposeTree(g); return; }
+        if (!file) setHeatErr(true);
+        const h = file && shapeCached(`heat ${garment} ${bodyKey}`, () => heatOf(file, decode(pantsP).P, wholeIdx(pantsL), FIT_COLLISION_CM.jersey, i => (sewn(pantsL, gD.P, true).seams?.d[i * 3] ?? 1) < 0)); let vo = 0;
+        if (h) pantsL.base.parts.forEach((p, i) => { const m = lower.children.find(o => o.userData.part === i) as import('three').Mesh | undefined; if (m) { m.geometry.setAttribute('heat', new THREE.BufferAttribute(h.slice(vo * 2, (vo + p.verts) * 2), 2)); heatLook(m.material as import('three').MeshStandardMaterial, FIT_LEGEND.map(q => q[0]), { ...FABRIC.jersey, collision: FIT_COLLISION_CM.jersey, contact: FIT_CONTACT_CM }); } vo += p.verts; });
       }
       if (alone) { dye(lower, colourRef.current); const skin = bodyG.children.find(o => o.userData.part === 0) as import('three').Mesh, pos = partAt(bodyL, bodyD.P, 0).slice(), nor = bodyD.N[0]!.slice(); feetIn(pos, nor); skin.geometry.setAttribute('position', new THREE.BufferAttribute(pos, 3)); skin.geometry.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
         const at = parts.findIndex(p => p.mesh === 'Pants'), legs = bodyG.children.find(o => o.userData.part === at) as import('three').Mesh | undefined;
@@ -881,6 +884,7 @@ export function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, fr
     <div ref={ref} className={full ? 'h-full w-full' : 'w-full'} style={full ? { overflow: 'hidden' } : { aspectRatio: '3 / 4', background: '#f4efe7', borderRadius: 16, overflow: 'hidden' }}></div>
     {err && <p role="alert" className="absolute inset-0 flex items-center justify-center rounded-2xl p-6 text-center text-xs" style={{ background: '#f4efe7', color: '#b91c1c' }}>This picture could not be loaded. Check your connection and try again.</p>}
     {!err && lookErr && <p role="status" className="absolute left-2 top-2 rounded-lg px-2 py-1 text-[11px]" style={{ background: 'rgba(255,255,255,.92)', color: '#b91c1c' }}>That look could not be loaded. Try again.</p>}
+    {!err && heatErr && heat && <p role="status" className="absolute left-1/2 top-16 -translate-x-1/2 rounded-lg px-2 py-1 text-[11px]" style={{ background: 'rgba(255,255,255,.92)', color: '#b91c1c' }}>The fit map is not available for this size. Shown as fabric.</p>}
     {!err && <button type="button" onClick={turn} aria-label={side ? 'Turn every size around' : `Turn size ${garment.split('/').pop()} around`} className="absolute bottom-2 right-2 rounded-full px-2.5 py-1 text-xs before:absolute before:-inset-2.5 before:content-['']"
       style={{ background: 'rgba(255,255,255,.85)', boxShadow: '0 1px 3px rgba(0,0,0,.15)' }}>↻{/* phone, women's page: the words covered the hem and a shoe */}<span className={bodyDir.includes('women') ? 'hidden sm:inline' : ''}> Turn around</span></button>}
     {paused && <button type="button" onClick={reloadLighter} className="absolute inset-0 flex items-center justify-center p-4 text-center text-sm"

@@ -18,6 +18,17 @@ export function shoeAt(P: ArrayLike<number>): Float32Array {
   }
   return out;
 }
+/** The same for one walking shoe. The walk's file has the shoes in the middle of a stride (a lifted heel, a bent toe), so nothing can be measured
+ *  there: it is taken from the standing shoes, which have the same points in the same order. null = other shoes. */
+export function walkShoeAt(P: ArrayLike<number>, uv: ArrayLike<number>, standP: ArrayLike<number>, standUv: ArrayLike<number>): Float32Array | null {
+  const n = P.length / 3; let x = 0; for (let i = 0; i < n; i++) x += P[i * 3];
+  const all = shoeAt(standP), out = new Float32Array(n * 3); let k = 0;
+  for (let i = 0; i < standP.length / 3; i++) if (standP[i * 3] * x > 0) {
+    if (k >= n || Math.abs(standUv[i * 2] - uv[k * 2]) > 1e-4 || Math.abs(standUv[i * 2 + 1] - uv[k * 2 + 1]) > 1e-4) return null;
+    out.set(all.subarray(i * 3, i * 3 + 3), k++ * 3);
+  }
+  return k === n ? out : null;
+}
 /** Paints them. mat has the shoes' own picture: its dark parts above the sole are the socks. */
 export function trainers(mat: MeshStandardMaterial) {
   mat.roughness = 0.5;

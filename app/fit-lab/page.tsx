@@ -39,7 +39,7 @@ import { LookPicker } from './LookPicker';
 import { applyLabLook, releaseLook, applyWalkLook, followHead, loadLooks, readLabLook, saveLabLook, type LabLook } from './look3d';
 import type { LookIndex } from '../fit-widget/look';
 import { roomFloor, roomLight } from '../fit-widget/light';
-import { shoeAt, trainers } from '../fit-widget/shoe';
+import { trainers, walkShoeAt } from '../fit-widget/shoe';
 import { type GarmentColour } from './garmentColour';
 import { useTopColours, currentHex, applyTopColour, ColourSwatches, pantsSwatches, pantsColourFiles, loadPantsColour, pantsTint, colourCard, userColourProduct, topTint, type PantsColour, type PantsColours } from './ColourSwatches';
 import { hideCoveredFeet } from './bodyCover';
@@ -47,6 +47,7 @@ import { setBodyPose } from './armsPose';
 import { bodyRelativePantsAll, shirtOffSkin } from './pantsBlend';
 import { jeansState, wornBody, type PantsData, type TapeMeasures } from './jeansFit';
 import { makeRunway, playWalk } from './walkMotion';
+import { keepUnderTop } from './underTop';
 import { useStored, matchChart, notSimText, OutfitCard, UserGuideModal, type Outfit, type SizeChartData, type SizeMatch } from './WardrobeExtras';
 // a pants product made by blender/new_pants.sh (public/models/fitlab/brands/<brand>/<id>/product.json, listed in brands/index.json)
 // a pants photo swap: new photos on the simulated Xin jeans (pantsSwap.ts)
@@ -241,7 +242,7 @@ function FitLab({ women, startOpen, onBody }: { women: boolean; startOpen: boole
   const pickLook = (c: Partial<LabLook>) => setLook(cur => { if (!cur) return cur; const n = { ...cur, ...c }; saveLabLook(n, women); return n; });
   const pickSkinTone = async (id: SkinToneId | null) => {
     const S = sceneRef.current; setSkinTone(id);
-    S.skinTone = id; applySkinTone(S.bodyRoot, id, women); applySkinTone(S.walk?.group, id, women);
+    S.skinTone = id; if (!women || !looks) { applySkinTone(S.bodyRoot, id, women); applySkinTone(S.walk?.group, id, women); }   // hers: skinTint, below
     const r = await saveSkinTone(userId, id);
     setToast(r.success ? 'Skin tone saved' : 'Could not save the skin tone. Please try again.');
   };
@@ -394,6 +395,7 @@ function FitLab({ women, startOpen, onBody }: { women: boolean; startOpen: boole
         if (W?.active && W.body && W.shirts[W.size]) {
           playWalk(W, clock.getElapsedTime());
         }
+        if (women) keepUnderTop(S);
         controls.update(); renderer.render(scene, camera);
       };
       tick();
@@ -443,15 +445,6 @@ function FitLab({ women, startOpen, onBody }: { women: boolean; startOpen: boole
       () => { setShirtProg(null); setError(`Could not load size ${size}.`); });
   }, [shirtKey, meta, loading, shirtOn]);
 
-  // the women's body wears a basic top (sports bra) under the clothes: hidden under a shirt, as in the shop widget
-  useEffect(() => {
-    const S = sceneRef.current;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const roots = [S.bodyRoot, ...Object.values(S.bodySets ?? {}).map((b: any) => b?.root)];   // both poses
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    for (const r of roots) r?.traverse((o: any) => { if (o.isMesh && /^top/i.test(o.name)) o.visible = !shirtOn; });
-  }, [shirtOn, ready]);
-
   // ── catwalk: load the baked walk (body once, shirt per size) and switch the scene over ───
   useEffect(() => {
     const S = sceneRef.current;
@@ -481,7 +474,6 @@ function FitLab({ women, startOpen, onBody }: { women: boolean; startOpen: boole
       for (const t of W.body || []) if (/pants/i.test(t.mesh.name) || /pants/i.test(t.mesh.parent?.name || '')) t.mesh.visible = !js;
       // trousers win where the shoe or sock sits within about 1 cm of them (bits of sock showed through the back of a lifted leg); not for shorts: bare ankles
       for (const t of W.body || []) if (/shoe/i.test(t.mesh.name) || /shoe/i.test(t.mesh.parent?.name || '')) { const m = t.mesh.material; m.polygonOffset = !!js && !W.productPants; m.polygonOffsetFactor = 0; m.polygonOffsetUnits = 350; }
-      for (const t of W.body || []) if (/walktop/i.test(t.mesh.name + (t.mesh.parent?.name || ''))) t.mesh.visible = !shirtOn;   // her under-top
     };
     if (!walking) { show(false); W.t0 = undefined; setReady(r => r + 1); return; }
     if (!has) { setWalking(false); setWalkStatus(topWalk ? `There is no catwalk for ${size} yet.` : topProduct ? `The catwalk for ${topProduct.name} has not been simulated yet.` : `The ${size} catwalk is still being simulated.`); return; }
@@ -508,8 +500,12 @@ function FitLab({ women, startOpen, onBody }: { women: boolean; startOpen: boole
             tracks.push(makeTrack(o, buf, m.offset, { n: m.n, min: m.min, scale: m.scale, frames: info.frames }));
           });
           realisticSkin(g.scene, S.THREE); applySkinTone(g.scene, S.skinTone, women); hideCoveredFeet(g.scene);
-          // her white trainers, worked out from the shoes as they are in the file (before a step bends them)
-          if (women) for (const { mesh: o } of tracks) if (/shoe/i.test(o.name + (o.parent?.name || ''))) { o.geometry.setAttribute('shoe', new THREE.BufferAttribute(shoeAt(o.geometry.attributes.position.array), 3)); trainers(o.material); }
+          // her white trainers, worked out on the standing shoes (in the walk's file a step has already bent them)
+          const stand = women ? S.bodyMeshes?.find((m: { name: string }) => /^shoe/i.test(m.name))?.geometry.attributes : null;
+          if (stand) for (const { mesh: o } of tracks) if (/shoe/i.test(o.name + (o.parent?.name || ''))) {
+            const own = o.geometry.attributes, at = walkShoeAt(own.position.array, own.uv.array, stand.position.array, stand.uv.array);
+            if (at) { o.geometry.setAttribute('shoe', new THREE.BufferAttribute(at, 3)); trainers(o.material); }
+          }
           W.group.add(g.scene); W.fps = info.fps; W.frames = info.frames;
           W.loop = info.loop;
           W.body = tracks;

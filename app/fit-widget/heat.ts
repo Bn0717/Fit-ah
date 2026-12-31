@@ -51,6 +51,7 @@ export function heatLook(mat: import('three').MeshStandardMaterial, legend: read
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vHeat;\nfloat heatStep(float a, float v) { float w = max(fwidth(v), 0.22 * a);   // soft edges: a limit is not a line on the cloth\n\treturn smoothstep(a - w, a + w, v); }').replace('#include <color_fragment>', `
 	vec3 hot = mix(mix(mix(${touching}, ${snug}, heatStep(${L.snug.toFixed(4)}, vHeat.x)), ${tight}, heatStep(${L.tight.toFixed(4)}, vHeat.x)), ${tooTight}, heatStep(${L.tooTight.toFixed(4)}, vHeat.x));
 	diffuseColor.rgb = mix(mix(mix(hot, ${regular}, heatStep(${L.contact.toFixed(4)}, vHeat.y)), ${loose}, heatStep(1.5, vHeat.y)), ${very}, heatStep(2.5, vHeat.y));
+${sh.fragmentShader.includes('float seen =') ? '\n\tdiffuseColor.rgb *= 1.0 - 0.3 * seen;   // the hem\'s stitch line (clothLook), drawn again over the colours' : ''}
 	#include <color_fragment>`);
   };
   mat.customProgramCacheKey = () => `${key} heat`;
