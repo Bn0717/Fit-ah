@@ -7,7 +7,7 @@ import { crashedBefore, lastCrash, note, reloadLighter } from './crashGuard';
 import { beltGroup, type BeltLoop } from './beltMesh';
 import { drawRound, roundFresh } from './round';
 import { evenOut, floorShade, hairShadow, skyShade, softTurn, underHem } from './shade';
-import { hemDistance, turnBack } from './stitch';
+import { hemDistance, seamDistance, turnBack, type Seams } from './stitch';
 import { shoeAt, trainers } from './shoe';
 import { easeOver, evenCloth, keepSleeves, overSeat, uncoveredSkin } from './outfit';
 import { SKIN_VERTS, bandOf, drapeTop, jerseyLegs, levelAnkles, paintBand, torsoMask, tuckFeet } from './bandeau';
@@ -265,7 +265,7 @@ float cottonNoise(vec3 p) {
 }
 float cottonHeight(vec3 p) { return cottonNoise(p * vec3(34.0, 9.0, 34.0) + 50.0) * 0.0024 + cottonNoise(p * vec3(85.0, 60.0, 85.0) + 90.0) * 0.00045; }`;
 const OVER = 0.005;   // 5 mm: the leggings were up to 4 mm outside (XS on 145 cm / bust 80); 3 mm left specks
-function build(THREE: typeof import('three'), L: Loaded, sh: Shape, tex: Map<string, Tex | null>, inside: { glow: number; shade: number } | null = null, overM = 0, sheen = 0, folds = 0, sewn: Float32Array | null = null) {
+function build(THREE: typeof import('three'), L: Loaded, sh: Shape, tex: Map<string, Tex | null>, inside: { glow: number; shade: number } | null = null, overM = 0, sheen = 0, folds = 0, sewn: Sewn | null = null) {
   const { P, N } = sh, arrays = arraysOf(L);
   const group = new THREE.Group(); let vo = 0;
   L.base.parts.forEach((p, pi) => {
@@ -273,7 +273,7 @@ function build(THREE: typeof import('three'), L: Loaded, sh: Shape, tex: Map<str
     if (Np) {
       const g = new THREE.BufferGeometry(), { idx, uv } = arrays[pi];
       g.setAttribute('position', new THREE.BufferAttribute(P.subarray(vo * 3, (vo + p.verts) * 3), 3));
-      g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); if (sewn) g.setAttribute('hemD', new THREE.BufferAttribute(sewn.subarray(vo, vo + p.verts), 1)); g.setIndex(new THREE.BufferAttribute(sewn ? turnBack(P.subarray(vo * 3, (vo + p.verts) * 3), Np, idx) : idx, 1));
+      g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); if (sewn) { g.setAttribute('hemD', new THREE.BufferAttribute(sewn.hem.subarray(vo, vo + p.verts), 1)); if (sewn.seams) g.setAttribute('seamD', new THREE.BufferAttribute(sewn.seams.d.subarray(vo * 3, (vo + p.verts) * 3), 3)); } g.setIndex(new THREE.BufferAttribute(sewn ? turnBack(P.subarray(vo * 3, (vo + p.verts) * 3), Np, idx) : idx, 1));
       g.setAttribute('normal', new THREE.BufferAttribute(Np, 3));
       const mat = new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0, side: THREE.DoubleSide, color: p.color ? new THREE.Color(p.color[0], p.color[1], p.color[2]) : 0xffffff });
       const t = p.texture ? tex.get(p.texture) : null; if (t) applyTex(mat, t);
@@ -285,6 +285,7 @@ function build(THREE: typeof import('three'), L: Loaded, sh: Shape, tex: Map<str
 \tfloat px = max(fwidth(vHem), 1e-5), line = 1.0 - smoothstep(0.0, max(px, 0.0009), abs(vHem - 0.02));
 \tfloat seen = line * clamp(0.0022 / px, 0.4, 1.0), dark = 1.0 - smoothstep(0.02, 0.12, dot(diffuseColor.rgb, vec3(0.33)));
 \tdiffuseColor.rgb = diffuseColor.rgb * (1.0 - 0.3 * seen) + vec3(0.05) * seen * dark;`);
+            if (sewn.seams) seamLook(sh, sewn.seams.neck);
           }
           if (folds) {
             sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vCloth;').replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvCloth = position;');
@@ -296,7 +297,7 @@ function build(THREE: typeof import('three'), L: Loaded, sh: Shape, tex: Map<str
 \tvec4 nearer = projectionMatrix * (mvPosition + vec4(0.0, 0.0, ${overM.toFixed(4)}, 0.0));
 \tgl_Position.z = nearer.z / nearer.w * gl_Position.w;`);
         };
-        mat.customProgramCacheKey = () => `fitah-inside ${inside.glow} ${inside.shade} ${overM} ${sheen} ${folds} ${!!sewn}`;
+        mat.customProgramCacheKey = () => `fitah-inside ${inside.glow} ${inside.shade} ${overM} ${sheen} ${folds} ${!!sewn} ${sewn?.seams?.neck.map(v => v.toFixed(3))}`;
       }
       const m = new THREE.Mesh(g, mat); m.name = p.mesh; m.userData.part = pi; m.userData.material = p.material; m.userData.texture = p.texture;
       group.add(m);
@@ -315,12 +316,30 @@ function soften(L: Loaded, sh: Shape): Shape {
   const turn = softTurn(all, wholeIdx(L), sh.P); L.base.parts.forEach((p, i) => { sh.N[i] = turn.slice(vo * 3, (vo + p.verts) * 3); vo += p.verts; });
   return sh;
 }
-const sewnOf = new WeakMap<Float32Array, Float32Array>();
-/** The distance to the sewn edges for a tee's points (all its parts are one piece of cloth). */
-function sewn(L: Loaded, P: Float32Array) {
+type Sewn = { hem: Float32Array; seams: Seams | null };
+const sewnOf = new WeakMap<Float32Array, Sewn>();
+/** The distances to the sewn edges for a tee's points (all its parts are one piece of cloth), and with `seams` to its seams and collar. */
+function sewn(L: Loaded, P: Float32Array, seams = false) {
   let d = sewnOf.get(P);
-  if (!d) sewnOf.set(P, d = hemDistance(P, wholeIdx(L)));
+  if (!d || (seams && !d.seams)) { const idx = wholeIdx(L); sewnOf.set(P, d = { hem: d?.hem ?? hemDistance(P, idx), seams: seams ? seamDistance(P, idx) : null }); }
   return d;
+}
+/** A tee as it is sewn (31 Dec 2026 reviews: "smooth plastic"): a ribbed collar, its seams, and the hem's second line of stitching. Light and colour only. */
+function seamLook(sh: { vertexShader: string; fragmentShader: string }, neck: [number, number]) {
+  sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 seamD;\nvarying vec3 vSeam;\nvarying vec3 vSewn;').replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvSeam = seamD; vSewn = position;');
+  sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+varying vec3 vSeam;
+varying vec3 vSewn;
+float seamRib(vec3 p) { return sin(atan(p.x - (${neck[0].toFixed(4)}), p.z - (${neck[1].toFixed(4)})) * 150.0); }
+float seamStep(float d) { return 0.0009 * exp(-pow((abs(d) - 0.0035) / 0.0025, 2.0)) - 0.0009 * exp(-pow(d / 0.0014, 2.0)); }   // sunk at a seam, raised beside it
+float seamHigh(vec3 s, float hem) { return seamStep(s.x) + 0.7 * smoothstep(0.0, 0.004, s.x) * seamStep(s.y) + 0.0012 * (1.0 - smoothstep(0.0190, 0.0215, s.z)) + 0.0008 * (1.0 - smoothstep(0.018, 0.0215, hem)); }
+float seamLine(float d, float w, float least) { float px = max(fwidth(d), 1e-5); return (1.0 - smoothstep(w, w + max(px, 0.0008), abs(d))) * clamp(0.0022 / px, least, 1.0); }`).replace('#include <color_fragment>', `#include <color_fragment>
+	float band = 1.0 - smoothstep(0.0195, 0.0205, vSeam.z), fine = 1.0 - smoothstep(0.0005, 0.0013, length(fwidth(vSewn)));
+	diffuseColor.rgb *= (1.0 - 0.26 * seamLine(vSeam.x, 0.0003, 0.4)) * (1.0 - 0.2 * smoothstep(0.0, 0.002, vSeam.x) * seamLine(vSeam.y, 0.0002, 0.4)) * (1.0 - 0.3 * seamLine(vSeam.z - 0.0205, 0.0002, 0.4)) * (1.0 - 0.2 * seamLine(vHem - 0.0145, 0.0, 0.3));
+	diffuseColor.rgb *= 1.0 - band * (0.05 + 0.10 * fine * (0.5 + 0.5 * seamRib(vSewn)));`)
+    .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+	{ float h = seamHigh(vSeam, vHem); vec3 px3 = dFdx(-vViewPosition), py3 = dFdy(-vViewPosition), r1 = cross(py3, normal), r2 = cross(normal, px3); float det = dot(px3, r1), tilt = clamp(0.0016 / max(length(px3), 1e-6), 0.0, 1.0);
+	normal = normalize(abs(det) * normal - tilt * sign(det) * (dFdx(h) * r1 + dFdy(h) * r2)); }`);
 }
 
 // the tee in the colour she chose (null = as photographed / simulated); the shared texture itself is never changed
@@ -744,13 +763,13 @@ export function View({ garment, top, bodyKey, centre, bodyDir, heightM, look, fr
         skin.geometry.setAttribute('position', new THREE.BufferAttribute(d.pos, 3)); skin.geometry.setAttribute('normal', new THREE.BufferAttribute(d.nor, 3));
         topM.visible = false;
       }
-      g.add(bodyG); const lower = build(THREE, pantsL, gD, pantsT, INSIDE[soft && top ? 'shaded' : 'lit'], top ? OVER : 0, soft && !top ? SHEEN : 0, alone ? FOLDS : 0, soft && top ? sewn(pantsL, gD.P) : null); lower.name = alone ? 'tee' : 'pants'; g.add(lower);
+      g.add(bodyG); const lower = build(THREE, pantsL, gD, pantsT, INSIDE[soft && top ? 'shaded' : 'lit'], top ? OVER : 0, soft && !top ? SHEEN : 0, alone ? FOLDS : 0, soft && top ? sewn(pantsL, gD.P, alone) : null); lower.name = alone ? 'tee' : 'pants'; g.add(lower);
       if (alone) { dye(lower, colourRef.current); const skin = bodyG.children.find(o => o.userData.part === 0) as import('three').Mesh, pos = partAt(bodyL, bodyD.P, 0).slice(), nor = bodyD.N[0]!.slice(); feetIn(pos, nor); skin.geometry.setAttribute('position', new THREE.BufferAttribute(pos, 3)); skin.geometry.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
         const at = parts.findIndex(p => p.mesh === 'Pants'), legs = bodyG.children.find(o => o.userData.part === at) as import('three').Mesh | undefined;
         if (legs) { const Q = partAt(bodyL, bodyD.P, at).slice(), edge = levelAnkles(Q); legs.geometry.setAttribute('position', new THREE.BufferAttribute(Q, 3)); jerseyLegs(legs.material as import('three').MeshStandardMaterial, edge, 0.275 * heightM); }
       }
       if (both) {
-        const T = build(THREE, teeL!, both.tee, teeT!, INSIDE[soft ? 'shaded' : 'lit'], OVER, 0, FOLDS, sewn(teeL!, both.tee.P)); T.name = 'tee'; dye(T, colourRef.current); g.add(T);
+        const T = build(THREE, teeL!, both.tee, teeT!, INSIDE[soft ? 'shaded' : 'lit'], OVER, 0, FOLDS, sewn(teeL!, both.tee.P, full && soft)); T.name = 'tee'; dye(T, colourRef.current); g.add(T);
         const skin = bodyG.children.find(o => o.userData.part === 0) as import('three').Mesh; skin.geometry.setIndex(new THREE.BufferAttribute(both.skin, 1));
         const pos = partAt(bodyL, bodyD.P, 0).slice(); feetIn(pos, bodyD.N[0]!); skin.geometry.setAttribute('position', new THREE.BufferAttribute(pos, 3));   // a copy: the body is shared
       }

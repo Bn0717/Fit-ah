@@ -46,3 +46,55 @@ export function turnBack<T extends Uint16Array | Uint32Array>(P: ArrayLike<numbe
   }
   return out ?? idx;
 }
+
+export type Seams = { /** per point: metres to the nearest armhole seam (+ on the body, - on the sleeve), to the nearest shoulder or side seam (+ on the front), to the neck's edge */ d: Float32Array; /** the middle of the neck, x z */ neck: [number, number] };
+/** Where a tee is sewn together. The two largest pieces of its pattern are its front and back; a seam is where one of them meets another
+ *  piece. The mesh's own border there goes in small steps, a sewn line is a smooth curve: so each point is marked with its side of the
+ *  seam, the marks run into each other a little over the cloth, and the seam is where they are even. null = no such pieces. */
+export function seamDistance(P: ArrayLike<number>, idx: ArrayLike<number>, far = 0.03, passes = 16): Seams | null {
+  const n = P.length / 3, d = new Float32Array(n * 3).fill(far), up = Int32Array.from({ length: n }, (_, i) => i), root = (i: number) => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; };
+  for (let t = 0; t < idx.length; t += 3) { up[root(idx[t])] = root(idx[t + 1]); up[root(idx[t])] = root(idx[t + 2]); }
+  const many = new Map<number, [number, number]>(); for (let i = 0; i < n; i++) { const q = many.get(root(i)); if (q) { q[0]++; q[1] += P[i * 3 + 2]; } else many.set(root(i), [1, P[i * 3 + 2]]); }
+  const big = [...many].sort((a, b) => b[1][0] - a[1][0]).slice(0, 2); if (big.length < 2 || big[1][1][0] < n * 0.05) return null;
+  const [front, back] = big.sort((a, b) => b[1][1] / b[1][0] - a[1][1] / a[1][0]).map(q => q[0]);
+  // one point per spot of the cloth, marked by all the pieces that have it
+  const at = new Map<string, number>(), same = new Int32Array(n), body = new Float32Array(n), side = new Float32Array(n), held = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const k = `${P[i * 3].toFixed(4)},${P[i * 3 + 1].toFixed(4)},${P[i * 3 + 2].toFixed(4)}`, j = at.get(k) ?? i, r = root(i); at.set(k, j); same[i] = j;
+    held[j]++; body[j] += r === front || r === back ? 1 : -1; side[j] += r === front ? 1 : r === back ? -1 : 0;
+  }
+  for (let i = 0; i < n; i++) if (held[i]) { body[i] /= held[i]; side[i] /= held[i]; }
+  const seen = new Map<number, number>(), pairs: number[] = [], near = new Float32Array(n);
+  for (let t = 0; t < idx.length; t += 3) for (let e = 0; e < 3; e++) {
+    const a = same[idx[t + e]], b = same[idx[t + (e + 1) % 3]]; if (a === b) continue;
+    const k = Math.min(a, b) * n + Math.max(a, b), c = seen.get(k) ?? 0; seen.set(k, c + 1); if (!c) { pairs.push(a, b); near[a]++; near[b]++; }
+  }
+  const run = (f: Float32Array, times: number, still?: Set<number>) => {
+    const sum = new Float32Array(n);
+    for (let q = 0; q < times; q++) {
+      sum.fill(0); for (let e = 0; e < pairs.length; e += 2) { const a = pairs[e], b = pairs[e + 1], v = f[b] - f[a]; sum[a] += v; sum[b] -= v; }
+      for (let i = 0; i < n; i++) if (near[i] && !still?.has(i)) f[i] += (0.6 * sum[i]) / near[i];
+    }
+  };
+  // how fast the mark changes along the cloth turns it into metres
+  const metres = (f: Float32Array, col: number) => {
+    const g = new Float32Array(n), w = new Float32Array(n);
+    for (let t = 0; t < idx.length; t += 3) {
+      const [a, b, c] = [same[idx[t]], same[idx[t + 1]], same[idx[t + 2]]], u = [0, 1, 2].map(k => P[b * 3 + k] - P[a * 3 + k]), v = [0, 1, 2].map(k => P[c * 3 + k] - P[a * 3 + k]);
+      const uu = u[0] * u[0] + u[1] * u[1] + u[2] * u[2], vv = v[0] * v[0] + v[1] * v[1] + v[2] * v[2], uv = u[0] * v[0] + u[1] * v[1] + u[2] * v[2], D = uu * vv - uv * uv; if (D < 1e-14) continue;
+      const p = f[b] - f[a], q = f[c] - f[a], l = Math.sqrt(Math.max(0, (vv * p * p - 2 * uv * p * q + uu * q * q) / D)), area = Math.sqrt(D); for (const i of [a, b, c]) { g[i] += l * area; w[i] += area; }
+    }
+    for (let i = 0; i < n; i++) if (w[i]) g[i] /= w[i];
+    run(g, 2); for (let i = 0; i < n; i++) if (held[i]) d[i * 3 + col] = Math.max(-far, Math.min(far, f[i] / Math.max(g[i], 1e-3)));
+  };
+  run(body, passes); run(side, passes); metres(body, 0); metres(side, 1);
+  let hi = -Infinity; for (let i = 1; i < P.length; i += 3) hi = Math.max(hi, P[i]);
+  const neck = new Set<number>(); for (const [k, c] of seen) if (c === 1) for (const v of [Math.floor(k / n), k % n]) if (P[v * 3 + 1] > hi - 0.13 && Math.abs(P[v * 3]) < 0.13) neck.add(v);
+  let cx = 0, cz = 0; for (const v of neck) { cx += P[v * 3] / neck.size; cz += P[v * 3 + 2] / neck.size; }
+  // the collar: straight to the nearest place on its edge
+  const N = new Float32Array(n).fill(far * 2), rim = [...neck];
+  for (let i = 0; i < n; i++) if (held[i] && P[i * 3 + 1] > hi - 0.2 && Math.abs(P[i * 3]) < 0.18) for (const v of rim) { const l = Math.hypot(P[i * 3] - P[v * 3], P[i * 3 + 1] - P[v * 3 + 1], P[i * 3 + 2] - P[v * 3 + 2]); if (l < N[i]) N[i] = l; }
+  run(N, 2, neck); for (let i = 0; i < n; i++) d[i * 3 + 2] = Math.min(far, N[i]);
+  for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) d[i * 3 + k] = d[same[i] * 3 + k];
+  return { d, neck: [cx, cz] };
+}
